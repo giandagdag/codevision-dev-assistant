@@ -256,6 +256,9 @@
   "rule_check": {
     "conflicts": []
   },
+  "advisor": {
+    "advice": []
+  },
   "assumptions": {
     "assumptions": [
       {

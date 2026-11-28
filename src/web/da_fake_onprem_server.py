@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dotenv import dotenv_values  # noqa: E402
 
+from agents.da_advisor_agent import MARKER as ADVISOR_MARKER  # noqa: E402
 from agents.da_approach_agent import TASK_MARKERS, ScriptedApproachClient  # noqa: E402
 from agents.da_build_agent import (  # noqa: E402
     CODE_MARKER,
@@ -166,6 +167,8 @@ def reply_text(prompt: str, mode: str) -> str:
         # Fix G9: always readable, even in bad-json mode (a bad rule check blocks Confirm by design,
         # and the bad-json tests are about the interpreter's retry).
         return ScriptedUnderstandClient("rule_check").complete(prompt).text
+    if prompt.startswith(ADVISOR_MARKER):
+        return ScriptedUnderstandClient("advisor").complete(prompt).text
     approach = _approach_reply(prompt, mode)
     if approach is not None:
         # bad-json is bad on every try here, as in Discover, so the failure paths can be seen.
