@@ -80,6 +80,20 @@ def help_event_rows(conn: sqlite3.Connection, since: str | None) -> list[sqlite3
     ).fetchall()
 
 
+def event_counts(
+    conn: sqlite3.Connection, event_types: tuple[str, ...], since: str | None
+) -> dict[str, int]:
+    """How many audit events of each named type fall in the window."""
+    clause, params = _window("timestamp", since)
+    marks = ", ".join("?" for _ in event_types)
+    rows = conn.execute(
+        "SELECT event_type, COUNT(*) AS total FROM da_audit_events"
+        f" WHERE event_type IN ({marks}){clause} GROUP BY event_type",
+        (*event_types, *params),
+    ).fetchall()
+    return {row["event_type"]: row["total"] for row in rows}
+
+
 def handoff_count(conn: sqlite3.Connection, since: str | None) -> int:
     """Requests handed off in the window (Phase 10: one da_handoffs row per request)."""
     clause, params = _window("created_at", since)

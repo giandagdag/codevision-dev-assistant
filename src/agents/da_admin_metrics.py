@@ -29,6 +29,7 @@ from db_table_functions.db_tbl_da_metrics import (
     STATUS_EVENT,
     closed_build_rows,
     escalation_rows,
+    event_counts,
     handoff_count,
     help_event_rows,
     highest_record_versions,
@@ -65,6 +66,8 @@ DISPUTE_OPEN_ITEM = "Disputed Must fix"
 REQUEST_KINDS = ("new", "enhance", "fix")
 SEVERITY_ORDER = ("must_fix", "should_fix", "fyi")
 RULES_CITED_SHOWN = 5
+# The three audit events of the advisor check (Fix G10, A7), in the order the number lists them.
+ADVICE_EVENTS = ("advice_given", "advice_switched", "advice_kept")
 
 
 @dataclass(frozen=True)
@@ -92,6 +95,7 @@ class HealthReport:
     findings_by_severity: Metric
     unable_reviews: Metric
     rules_cited: Metric
+    design_advice: Metric
 
     @property
     def all_metrics(self) -> list[Metric]:
@@ -107,6 +111,7 @@ class HealthReport:
             self.findings_by_severity,
             self.unable_reviews,
             self.rules_cited,
+            self.design_advice,
         ]
 
 
@@ -138,6 +143,7 @@ def health_report(
         handed_off = handoff_count(conn, since)
         escalated = escalation_rows(conn, since)
         with_rows = requests_with_escalation_rows(conn)
+        advice = event_counts(conn, ADVICE_EVENTS, since)
     request_total = len(requests)
     return HealthReport(
         window=window,
@@ -152,6 +158,7 @@ def health_report(
         findings_by_severity=_findings_by_severity(findings),
         unable_reviews=_unable(reviews, unable),
         rules_cited=_rules_cited(cites),
+        design_advice=_design_advice(advice),
     )
 
 
@@ -335,6 +342,16 @@ def _unable(reviews: int, unable: int) -> Metric:
     if not reviews:
         return _no_data(label)
     return Metric(label, unable, f"{unable} of {reviews} reviews")
+
+
+def _design_advice(counts: dict[str, int]) -> Metric:
+    """Fix G10 (A10): "3 given, 1 switched, 2 kept" from the audit. No advice given: No data yet."""
+    label = "Design advice"
+    given, switched, kept = (counts.get(name, 0) for name in ADVICE_EVENTS)
+    if not given and not switched and not kept:
+        return _no_data(label)
+    items = (("given", given), ("switched", switched), ("kept", kept))
+    return Metric(label, given, f"{given} given, {switched} switched, {kept} kept", items)
 
 
 def _rules_cited(cites: dict[str, int]) -> Metric:
