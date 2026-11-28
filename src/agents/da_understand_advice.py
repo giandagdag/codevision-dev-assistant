@@ -5,6 +5,7 @@ reads that result: the lines that block Confirm and the buttons. Same shape as d
 """
 
 import hashlib
+import re
 
 from agents.da_advisor_agent import COULD_NOT_RUN, AdvisorResult, run_advisor
 from agents.da_advisor_checks import how_matches
@@ -29,6 +30,14 @@ READERS = {
     "mixed": "more than one reader uses the output",
 }
 NO_READER = "of what the output is for"
+SWITCH_PREFIX = "Switch to "  # then the suggestion
+KEEP_PREFIX = "Keep "  # then what was asked; the box holds the reason
+KEEP_MIN_CHARS = 10
+KEEP_NEEDS_REASON = (
+    f"Type the reason in the box first (at least {KEEP_MIN_CHARS} characters), then press Keep."
+)
+SWITCH_FAILED = "The wording could not be changed: Try Switch again, or keep your choice."
+_KEPT_LINE = re.compile(r"^AV-\d+: kept (.+?) for (\S+), suggested (.+?) \(")
 
 
 def advice_fingerprint(record: RequestRecord) -> str:
@@ -68,7 +77,8 @@ def check(
     rulebook = get_rulebook_for_request(settings.db_path, session.request_id).rulebook
     result = run_advisor(settings, record, rulebook, matches, client)
     if result.ran:
-        result = AdvisorResult(True, final_advice(result.advice, record, rulebook, matches))
+        final = final_advice(result.advice, record, rulebook, matches)
+        result = AdvisorResult(True, without_kept(record, final))
     return result, fingerprint
 
 
@@ -97,7 +107,43 @@ def gate_lines(session: UnderstandSession) -> list[str]:
     return lines
 
 
+def switch_buttons(session: UnderstandSession) -> list[str]:
+    return [f"{SWITCH_PREFIX}{item.suggest}" for item in open_advice(session)]
+
+
+def keep_buttons(session: UnderstandSession) -> list[str]:
+    return [f"{KEEP_PREFIX}{item.asked}" for item in open_advice(session)]
+
+
 def buttons(session: UnderstandSession) -> list[str]:
-    """After a failure: try again or skip (advice never blocks a request for good). The
-    Switch and Keep buttons for open advice come in the next step."""
-    return [TRY_AGAIN_ADVICE, SKIP_ADVICE] if check_failed(session) else []
+    """Per open advice: Switch or Keep. After a failure: try again or skip (advice never blocks a
+    request for good)."""
+    pairs = zip(switch_buttons(session), keep_buttons(session), strict=True)
+    out = [button for pair in pairs for button in pair]
+    return out + [TRY_AGAIN_ADVICE, SKIP_ADVICE] if check_failed(session) else out
+
+
+def item_for(session: UnderstandSession, option: str, prefix: str) -> AdviceItem | None:
+    """The open advice a Switch or Keep button stands for (the first one when words repeat)."""
+    word = option.removeprefix(prefix).lower()
+    key = (lambda i: i.suggest) if prefix == SWITCH_PREFIX else (lambda i: i.asked)
+    return next((i for i in open_advice(session) if key(i).lower() == word), None)
+
+
+def note_line(record: RequestRecord, item: AdviceItem, how: str, reason: str = "") -> str:
+    """The next AV-n line. The kept line holds the developer's reason (it stays on the record)."""
+    rule = item.rule if item.rule != "none" else "no rule"
+    number = len(record.advice_notes) + 1
+    if how == "switched":
+        return f"AV-{number}: switched {item.asked} to {item.suggest} for {item.about} ({rule})"
+    return (
+        f"AV-{number}: kept {item.asked} for {item.about}, suggested {item.suggest} ({rule}), "
+        f"reason: {reason}"
+    )
+
+
+def without_kept(record: RequestRecord, items: list[AdviceItem]) -> list[AdviceItem]:
+    """Advice the developer already kept is not given again for the same choice."""
+    found = (_KEPT_LINE.match(line) for line in record.advice_notes)
+    kept = {tuple(part.lower() for part in m.groups()) for m in found if m}
+    return [i for i in items if (i.asked.lower(), i.about.lower(), i.suggest.lower()) not in kept]

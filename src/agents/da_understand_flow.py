@@ -22,6 +22,7 @@ from pydantic import ValidationError
 
 from agents import da_understand_advice as advice
 from agents import da_understand_rules as rules
+from agents.da_advice_reword import new_wording
 from agents.da_advisor_agent import AdvisorResult
 from agents.da_destructive import pending_for
 from agents.da_enhance_checks import (
@@ -94,6 +95,7 @@ from db_table_functions.db_tbl_da_understand import (
     read_session,
     save_session,
 )
+from pydantic_classes.da_advice_models import AdviceItem
 from pydantic_classes.da_escalation_models import ExceptionAsk
 from pydantic_classes.da_models import (
     ALLOWED_MOVES,
@@ -122,6 +124,7 @@ from pydantic_classes.da_request_record_models import (
     UnderstandSession,
     UnderstandView,
 )
+from pydantic_classes.da_rule_conflict_models import RuleConflict
 from pydantic_classes.da_rulebook_models import DEFAULT_MAX_MATERIAL_DECISIONS
 
 logger = get_logger(__name__)
@@ -640,6 +643,10 @@ def choose_option(
         raise UnderstandError(rules.EXCEPTION_NEEDS_REASON)
     if option.startswith(rules.NOT_NEEDED_PREFIX):
         raise UnderstandError(rules.NOT_NEEDED_NEEDS_REASON)
+    if session.step == "correction" and option in advice.keep_buttons(session):
+        raise UnderstandError(advice.KEEP_NEEDS_REASON)  # the reason lives in the box
+    if session.step == "correction" and option in advice.switch_buttons(session):
+        return _switch_advice(settings, session, option, base_revision, now, client)
     if session.step == "correction" and option in advice.buttons(session):
         return _advice_button(settings, session, option, base_revision, now, client)
     if session.step == "correction" and option in rules.buttons(session):
@@ -1017,6 +1024,83 @@ def _advice_button(
             turn.audit("developer", "advice_skipped")
         _run_gate(turn)
     return get_understand_view(settings, session.request_id)
+
+
+def _advice_audit(turn: _Turn, event: str, item: AdviceItem) -> None:
+    # Short labels only: never why, trade-off or the keep reason (A7). They stay on the record.
+    details = {"about": item.about, "rule": item.rule, "asked": item.asked,
+               "suggest": item.suggest, "output_consumer": item.consumer}  # fmt: skip
+    turn.audit("developer", event, details)
+
+
+def _switch_advice(
+    settings: Settings,
+    session: UnderstandSession,
+    option: str,
+    base_revision: int,
+    now: datetime,
+    client: LLMClient | None,
+) -> UnderstandView:
+    """Switch (A6): one AI call rewords the sentence, then the G9 rule check runs again. A failed
+    call changes nothing and keeps the advice open."""
+    item = advice.item_for(session, option, advice.SWITCH_PREFIX)
+    wording = new_wording(settings, session.record, item, client) if item else ""
+    record, field = session.record, ""
+    if wording:
+        conflict = RuleConflict(item.about, "", "", wording)
+        record, field = rules.with_wording(session.record, conflict)
+        note = advice.note_line(record, item, "switched")
+        record = record.model_copy(update={"advice_notes": [*record.advice_notes, note]})
+    checked = None
+    if wording:
+        checked = _check_rules(settings, session.model_copy(update={"record": record}), client)
+    with _turn(settings.db_path, session.request_id, base_revision, now) as turn:
+        turn.say("developer", option)
+        if checked is None:
+            turn.say("assistant", advice.SWITCH_FAILED)
+        else:
+            turn.session.record = record
+            turn.session.last_changed_fields = [field]
+            _advice_audit(turn, "advice_switched", item)
+            _store_rule_check(turn, *checked)
+            _run_gate(turn)
+    return get_understand_view(settings, session.request_id)
+
+
+def keep_advice(
+    settings: Settings,
+    request_id: str,
+    option: str,
+    reason: str,
+    base_revision: int,
+    now: datetime | None = None,
+) -> UnderstandView:
+    """Keep (A6): the developer keeps what they asked for, with a reason of 10+ characters."""
+    now = now or datetime.now(UTC)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        session = turn.session
+        item = advice.item_for(session, option, advice.KEEP_PREFIX)
+        if session.step != "correction" or item is None:
+            raise UnderstandError(_not_a_choice_message(option, _choices_for(session)))
+        text = " ".join((reason or "").split())
+        if len(text) < advice.KEEP_MIN_CHARS:
+            raise UnderstandError(advice.KEEP_NEEDS_REASON)
+        text = _accept_developer_text(text)[:500]
+        turn.say("developer", f"{option}: {text}")
+        note = advice.note_line(session.record, item, "kept", text)
+        notes = [*session.record.advice_notes, note]
+        session.record = session.record.model_copy(update={"advice_notes": notes})
+        session.advice_open = [i for i in session.advice_open if i is not item]
+        session.last_changed_fields = []
+        _advice_audit(turn, "advice_kept", item)
+        _run_gate(turn)
+    return get_understand_view(settings, request_id)
+
+
+def is_keep_button(settings: Settings, request_id: str, option: str, revision: int) -> bool:
+    """True when this option is a Keep button of the open advice (it needs the box text)."""
+    session = _load_session(settings.db_path, request_id, revision)
+    return session.step == "correction" and option in advice.keep_buttons(session)
 
 
 def _rule_button(

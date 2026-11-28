@@ -54,6 +54,8 @@ from agents.da_understand_flow import (
     edit_assumption,
     gap_not_needed,
     get_understand_view,
+    is_keep_button,
+    keep_advice,
     list_my_requests,
     set_functions_in_scope,
     set_no_negative_reason,
@@ -653,6 +655,9 @@ def _perform_action(settings: Settings, trigger, text, state, refresh):
                 return (refresh or 0) + 1, no_update, ""
             if option.startswith(ASK_EXCEPTION_PREFIX):  # G9 U6: the box holds the reason
                 ask_for_exception(settings, request_id, option, text or "", revision)
+                return (refresh or 0) + 1, no_update, ""
+            if is_keep_button(settings, request_id, option, revision):  # G10 A6: the box holds it
+                keep_advice(settings, request_id, option, text or "", revision)
                 return (refresh or 0) + 1, no_update, ""
             if option.startswith(NOT_NEEDED_PREFIX):  # G9 F1c: the box holds the reason
                 gap_not_needed(settings, request_id, option, text or "", revision)

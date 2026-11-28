@@ -186,6 +186,8 @@ class RequestRecord(_Shape):
     output_consumer: OutputConsumer = ""
     # Fix G10 A3: the design advice given for this request (old records read as none).
     advice_items: list[AdviceItem] = Field(default_factory=list)
+    # Fix G10 A7: "AV-n: switched|kept ..." lines, written by the app (old records read as none).
+    advice_notes: list[str] = Field(default_factory=list)
 
 
 class Ambiguity(_Shape):

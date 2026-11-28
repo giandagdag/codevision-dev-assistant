@@ -259,6 +259,9 @@
   "advisor": {
     "advice": []
   },
+  "advice_reword": {
+    "wording": ""
+  },
   "assumptions": {
     "assumptions": [
       {
