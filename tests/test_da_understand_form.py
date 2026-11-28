@@ -50,6 +50,7 @@ FILLED = stub_reply(
         "expected_behaviour": "Excel workbooks are accepted",
         "inputs": "Excel workbooks",
         "outputs": "Normal ingestion format",
+        "output_consumer": "program",  # G10: otherwise the purpose question is asked
         "functional_flow": ["Upload the workbook", "Read the sheets"],
         "in_scope": ["Excel upload"],
         "out_of_scope": ["Macros"],

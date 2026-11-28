@@ -33,6 +33,12 @@ from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_flow import request_triggers
 from agents.da_escalation_triggers import get_help, out_of_scope_understand, rule_exception
 from agents.da_llm_client import LLMClient, LLMClientError
+from agents.da_purpose import (
+    PURPOSE_CHOICES,
+    PURPOSE_QUESTION,
+    needs_purpose_question,
+    with_consumer,
+)
 from agents.da_rule_check_agent import RuleCheckResult, run_rule_check
 from agents.da_rule_conflicts import record_fingerprint, rulebook_text
 from agents.da_safety_check import (
@@ -1007,6 +1013,20 @@ def _rule_button(
     return get_understand_view(settings, request_id)
 
 
+def _ask_purpose(turn: _Turn) -> bool:
+    """G10 P2: ask who reads the output, once, as an open decision. True when it was asked."""
+    session = turn.session
+    if not needs_purpose_question(session.record):
+        return False
+    if any(d.question == PURPOSE_QUESTION for d in session.pending_decisions):
+        return False
+    session.pending_decisions.append(
+        PendingDecision(question=PURPOSE_QUESTION, options=list(PURPOSE_CHOICES))
+    )
+    _ask_decision(turn)
+    return True
+
+
 def _run_gate(turn: _Turn, announce: bool = True) -> bool:
     """Run the confirmation gate. Pass: the checkpoint. Fail: list every problem and ask what
     should change. Returns True if it passed.
@@ -1015,6 +1035,9 @@ def _run_gate(turn: _Turn, announce: bool = True) -> bool:
     message is not shown again.
     """
     session = turn.session
+    session.record = with_consumer(session.record)  # G10 P3: plain code fills what is clear
+    if _ask_purpose(turn):
+        return False
     problems = confirmation_gate_problems(session.record, len(session.pending_decisions))
     problems += rules.gate_lines(session)
     if problems:
@@ -1115,7 +1138,9 @@ def _record_decision(turn: _Turn, choice: str, custom: bool) -> bool:
     """Save the choice. False means help was requested instead (nothing decided)."""
     session = turn.session
     pending = session.pending_decisions[0]
-    if choice not in _decision_choices(pending) and not custom:
+    # The purpose question fills a fixed field, so only its buttons count (no typed answer).
+    fixed_answers = pending.question == PURPOSE_QUESTION
+    if choice not in _decision_choices(pending) and (not custom or fixed_answers):
         raise UnderstandError(_not_a_choice_message(choice, _decision_choices(pending)))
     turn.say("developer", choice)
     help_item = HELP_PREFIX + pending.question
@@ -1140,6 +1165,10 @@ def _record_decision(turn: _Turn, choice: str, custom: bool) -> bool:
     session.record = RequestRecord.model_validate(
         old.model_dump() | {"decisions": [*old.decisions, decision], "open_items": open_items}
     )
+    if pending.question == PURPOSE_QUESTION:  # G10 P2: the answer fills the field
+        session.record = session.record.model_copy(
+            update={"output_consumer": PURPOSE_CHOICES[choice]}
+        )
     session.pending_decisions.pop(0)
     session.decisions_announced = max(0, session.decisions_announced - 1)
     session.last_changed_fields = _changed_fields(old, session.record)

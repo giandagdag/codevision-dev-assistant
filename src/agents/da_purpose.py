@@ -28,6 +28,17 @@ OUTPUT_VERBS = ("create", "creates", "generate", "generates", "produce", "produc
                 "exports", "write", "writes", "save", "saves")  # fmt: skip
 
 
+# P2: the open decision. Button label -> field value (the "none" answer is for requests that
+# produce no output, which are never asked).
+PURPOSE_QUESTION = "Who or what reads the output of this request?"
+PURPOSE_CHOICES = {
+    "An AI search or the knowledge base": "ai_search",
+    "Another program": "program",
+    "A person reads it": "person",
+    "More than one of these": "mixed",
+}
+
+
 def accepted_consumer(value: object) -> str:
     """The AI's proposal, kept only when it is one of the five values (P3)."""
     text = str(value).strip().lower() if isinstance(value, str) else ""
@@ -62,6 +73,11 @@ def consumer_from_text(record: RequestRecord) -> str:
 def produces_output(record: RequestRecord) -> bool:
     """True when the request writes something out (an Outputs entry or an output verb)."""
     return bool(record.outputs.strip()) or any(_has_word(_text(record), v) for v in OUTPUT_VERBS)
+
+
+def needs_purpose_question(record: RequestRecord) -> bool:
+    """P2: the request writes output and nothing says who reads it."""
+    return not record.output_consumer and produces_output(record)
 
 
 def with_consumer(record: RequestRecord) -> RequestRecord:

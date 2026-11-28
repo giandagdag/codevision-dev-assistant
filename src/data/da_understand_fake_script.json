@@ -23,7 +23,7 @@
     "Extract worksheet content into the existing ingestion flow"
    ],
    "inputs": "Excel workbooks uploaded by the user",
-   "outputs": "Worksheet content in the normal ingestion format",
+   "outputs": "Worksheet content in the normal ingestion format", "output_consumer": "program",
    "out_of_scope": [
     "Macros and formulas in the workbook"
    ]
@@ -122,7 +122,7 @@
   "question_4": {
     "updates": {
       "inputs": "Excel workbooks uploaded by the user",
-      "outputs": "Worksheet content in the normal ingestion format",
+      "outputs": "Worksheet content in the normal ingestion format", "output_consumer": "program",
       "out_of_scope": [
         "Macros and formulas in the workbook"
       ]
