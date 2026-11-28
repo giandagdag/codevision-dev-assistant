@@ -512,6 +512,15 @@ RULE_COLUMNS = (
     "source",
 )
 GOLDEN_COLUMNS = ("title", "program_type", "module_path", "tags", "code", "why")
+# Fix G10 A2: design advice rules. Source is kept by plain code, not edited here.
+ADVICE_TABLE = "design_advice"
+ADVICE_COLUMNS = ("rule_id", "when", "suggest", "why", "trade_off")
+ADVICE_TITLE = "Design advice"
+ADVICE_NOTE = (
+    "Advice the assistant gives when a request names how to do something. "
+    "To be checked by plain code too, write When as: output read by program and csv is asked "
+    "(who reads it: program, AI search, person or mixed). Remove a row to retire it."
+)
 # The stored value stays must_fix (the server checks it); the person reads the plain words (AF-2).
 SEVERITY_CHOICES = [{"value": key, "label": words} for key, words in SEVERITY_WORDS.items()]
 
@@ -655,9 +664,29 @@ def _coding_extras(
         if editable
         else golden_cards(golden),
     )
+    advice_rows = _draft(
+        draft, ADVICE_TABLE, [r.model_dump() for r in version.rulebook.design_advice]
+    )
+    advice = admin_card(
+        ADVICE_TITLE,
+        html.Div(
+            [
+                dmc.Text(ADVICE_NOTE, size="xs", c=da_styles.MUTED, mb="xs"),
+                list_table(
+                    TAB_CODING,
+                    ADVICE_TABLE,
+                    ADVICE_COLUMNS,
+                    advice_rows,
+                    editable,
+                    kinds={"rule_id": READONLY},
+                ),
+            ]
+        ),
+        "💡",
+    )
     if editable:  # the edit form stays one column of tables
         sonar = admin_card("SonarQube severity map", _sonar_map(policy, True, draft))
-        return [libraries, imports, sonar, examples]
+        return [libraries, imports, sonar, examples, advice]
     # Read view, as in the demo: two rows of two side-by-side panels, each in its own window.
     chosen = policy.sonar_severity_map
     checks = admin_card(
@@ -713,7 +742,7 @@ def _coding_extras(
     )
     # Libraries and the severity map are short, so they share the right column next to the tall
     # golden examples; the SonarQube table is wide, so it gets the full width underneath.
-    return [card_grid([golden_window], [library_window, severity]), checks]
+    return [card_grid([golden_window], [library_window, severity]), advice, checks]
 
 
 def _sonar_map(policy: Policy, editable: bool, draft: dict | None):

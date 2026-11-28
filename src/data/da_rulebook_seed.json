@@ -196,6 +196,48 @@
       "why": "Short, one job, clear names, and it reuses the report helper instead of copying it."
     }
   ],
+  "design_advice": [
+    {
+      "rule_id": "ADV-1",
+      "when": "output read by program and another format is asked",
+      "suggest": "json or csv",
+      "why": "Another program needs a format it can read without guessing. JSON keeps the field names; CSV is fine for a flat table.",
+      "trade_off": "JSON is harder for a person to read than a table.",
+      "source": "seed"
+    },
+    {
+      "rule_id": "ADV-2",
+      "when": "output read by AI search and another format is asked",
+      "suggest": "markdown",
+      "why": "An AI search splits text by headings, and markdown keeps the headings.",
+      "trade_off": "Markdown has no strict structure for a program to read.",
+      "source": "seed"
+    },
+    {
+      "rule_id": "ADV-3",
+      "when": "output read by mixed and another format is asked",
+      "suggest": "json",
+      "why": "Keep JSON as the main copy and make the markdown from it, so both readers get what they need.",
+      "trade_off": "Two outputs to keep in step.",
+      "source": "seed"
+    },
+    {
+      "rule_id": "ADV-4",
+      "when": "reading an Excel file",
+      "suggest": "a library on the approved list",
+      "why": "A library handles the file format; hand-parsing breaks on odd files.",
+      "trade_off": "The library must stay on the approved list.",
+      "source": "seed"
+    },
+    {
+      "rule_id": "ADV-5",
+      "when": "values that change, such as paths, limits and names",
+      "suggest": "settings or constants",
+      "why": "A value kept in one place changes in one place, never hard-coded in the middle of code.",
+      "trade_off": "One more setting to name and document.",
+      "source": "seed"
+    }
+  ],
   "brand_constants": [
     {"name": "BLUE", "value": "#1F6FE0", "source": "Core team"},
     {"name": "NAVY", "value": "#1E2B45", "source": "Core team"},

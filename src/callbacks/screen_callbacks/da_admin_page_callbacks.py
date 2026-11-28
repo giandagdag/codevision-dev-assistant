@@ -199,6 +199,8 @@ from layouts.da_admin_page import (
     ADMIN_PATH,
     ADMIN_TABS,
     ADMIN_TABS_ID,
+    ADVICE_COLUMNS,
+    ADVICE_TABLE,
     BASE_STORE_TYPE,
     CAP_LIST_ID,
     CAP_MISSING_ID,
@@ -298,6 +300,7 @@ from layouts.da_admin_review_view import bulk_bar, empty_list
 from layouts.da_capability_map_view import MAP_PATH
 from layouts.da_inbox_page import INBOX_PATH
 from layouts.da_tagger_try_panel import TRY_BTN
+from pydantic_classes.da_rulebook_models import next_advice_id
 from styles import da_styles
 
 NO_RULEBOOK_MESSAGE = (
@@ -318,7 +321,13 @@ TABLES: dict[str, tuple[str, ...]] = {
     ),
     TAB_BUILD: ("zones", "protected_files"),
     TAB_UI: (RULES_TABLE,),
-    TAB_CODING: (RULES_TABLE, "approved_libraries", "blocked_imports", "golden_examples"),
+    TAB_CODING: (
+        RULES_TABLE,
+        "approved_libraries",
+        "blocked_imports",
+        "golden_examples",
+        ADVICE_TABLE,
+    ),
     TAB_CAPABILITY: (CATALOG_TABLE, MODULE_TABLE),
     TAB_REPO: ("allowed_folders", "workspace_markers", "index_exclusions"),
 }
@@ -327,6 +336,7 @@ TABLE_COLUMNS = {  # the rest hold one "text"
     "zones": ZONE_COLUMNS,
     RULES_TABLE: RULE_COLUMNS,
     "golden_examples": GOLDEN_COLUMNS,
+    ADVICE_TABLE: ADVICE_COLUMNS,
     CATALOG_TABLE: CATALOG_COLUMNS,
     MODULE_TABLE: MODULE_COLUMNS,
     "index_exclusions": EXCLUSION_COLUMNS,
@@ -490,6 +500,11 @@ def run_action(
         form = with_added_module(form)
     elif kind == "adm-add" and action["table"] == RULES_TABLE:
         form, notice = _with_new_rule(settings, tab, form)
+    elif kind == "adm-add" and action["table"] == ADVICE_TABLE:
+        rows = list(form.get(ADVICE_TABLE, []))
+        new = {col: "" for col in ADVICE_COLUMNS}
+        new["rule_id"] = next_advice_id(rows)
+        form = {**form, ADVICE_TABLE: [*rows, new]}
     elif kind == "adm-add":
         form = _with_new_row(form, action["table"])
     elif kind == "adm-remove":

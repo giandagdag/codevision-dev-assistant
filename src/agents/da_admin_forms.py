@@ -24,6 +24,7 @@ from db_table_functions.db_tbl_da_rulebook import (
 )
 from pydantic_classes.da_rulebook_models import (
     MAX_JUDGEMENT_RULES,
+    AdviceRule,
     Charter,
     GoldenExample,
     Policy,
@@ -399,7 +400,33 @@ def _coding_from_form(base: Rulebook, form: dict) -> Rulebook:
             GoldenExample.model_validate(row)
             for row in _golden_rows(form["golden_examples"], base.golden_examples)
         ]
+    if "design_advice" in form:
+        update["design_advice"] = _advice_from_form(form["design_advice"], base.design_advice)
     return base.model_copy(update=update)
+
+
+def _advice_from_form(rows: list[dict], before: list[AdviceRule]) -> list[AdviceRule]:
+    """Design advice rows (G10 A2). A row with only its ID is dropped; a removed row retires
+    the rule. The source stays what it was; a new row is `admin`."""
+    sources = {rule.rule_id: rule.source for rule in before}
+    result, problems = [], []
+    for row in rows:
+        rule_id = str(row.get("rule_id", "")).strip()
+        typed = {k: str(row.get(k, "")).strip() for k in ("when", "suggest", "why", "trade_off")}
+        if not any(typed.values()):
+            continue
+        try:
+            result.append(
+                AdviceRule.model_validate(
+                    {"rule_id": rule_id, **typed, "source": sources.get(rule_id, "admin")}
+                )
+            )
+        except ValidationError as error:
+            name = rule_id or "A design advice row"
+            problems.extend(f"{name} {line}" for line in _plain_errors(error))
+    if problems:
+        raise FormError(problems)
+    return result
 
 
 def _golden_rows(rows: list[dict], before: list[GoldenExample] | None = None) -> list[dict]:

@@ -87,6 +87,32 @@ class Rule(_RulebookPart):
     source: str = Field(min_length=1)
 
 
+ADVICE_ID_PATTERN = r"^ADV-\d+$"
+ADVICE_SOURCES = ("seed", "admin", "accepted suggestion")
+
+
+class AdviceRule(_RulebookPart):
+    """Fix G10 A2: a design advice rule. `when` is plain text; a rule in the fixed form
+    "output read by <who> and <word> is asked" is also backed by plain code (da_advisor_rules)."""
+
+    rule_id: str = Field(pattern=ADVICE_ID_PATTERN)
+    when: str = Field(min_length=1)
+    # May hold several allowed answers split by "or" (for example "json or csv").
+    suggest: str = Field(min_length=1)
+    why: str = Field(min_length=1)
+    trade_off: str = Field(min_length=1)
+    source: Literal["seed", "admin", "accepted suggestion"] = "admin"
+
+
+def next_advice_id(rules: list) -> str:
+    """The next free ADV number (rows may be AdviceRule or dicts of an unsaved draft)."""
+    numbers = [
+        int(str(r.get("rule_id", "") if isinstance(r, dict) else r.rule_id).rpartition("-")[2] or 0)
+        for r in rules
+    ]
+    return f"ADV-{max(numbers, default=0) + 1}"
+
+
 class NeverGenerateZone(_RulebookPart):
     name: str = Field(min_length=1)
     description: str = Field(min_length=1)
@@ -420,6 +446,8 @@ class Rulebook(_RulebookPart):
     golden_examples: list[GoldenExample] = Field(default_factory=list)
     # Fix 11-1: the UI standards brand table. Empty for older versions.
     brand_constants: list[BrandConstant] = Field(default_factory=list)
+    # Fix G10 A2: design advice rules (ADV-n). Empty for older versions.
+    design_advice: list[AdviceRule] = Field(default_factory=list)
 
 
 class RulebookVersion(BaseModel):
@@ -467,6 +495,7 @@ def find_rulebook_problems(rulebook: Rulebook) -> list[str]:
         *_capability_problems(rulebook.policy),
         *_sonar_map_problems(rulebook.policy),
         *_rule_id_problems(rulebook.rules),
+        *_advice_id_problems(rulebook.design_advice),
     ]
 
 
@@ -573,6 +602,15 @@ def _sonar_map_problems(policy: Policy) -> list[str]:
     for key in sorted(keys - set(SONAR_SEVERITY_KEYS)):
         problems.append(f"The SonarQube severity map has an unknown key {key}.")
     return problems
+
+
+def _advice_id_problems(rules: list[AdviceRule]) -> list[str]:
+    ids = [rule.rule_id for rule in rules]
+    return [
+        f"Rule ID {rule_id} is used by more than one design advice rule."
+        for rule_id in dict.fromkeys(ids)
+        if ids.count(rule_id) > 1
+    ]
 
 
 def _rule_id_problems(rules: list[Rule]) -> list[str]:
