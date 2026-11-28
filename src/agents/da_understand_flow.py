@@ -996,7 +996,11 @@ def _store_advice(turn: _Turn, result: AdvisorResult, fingerprint: str) -> None:
     session.advice_state = "ok" if result.ran else "failed"
     session.advice_for = fingerprint
     seen = {(i.about, i.asked, i.suggest) for i in result.advice}
-    kept = [i for i in session.record.advice_items if (i.about, i.asked, i.suggest) not in seen]
+    before = {(i.about, i.asked, i.suggest) for i in session.record.advice_items}
+    for item in result.advice:  # A7: each new piece of advice, once
+        if (item.about, item.asked, item.suggest) not in before:
+            _advice_audit(turn, "advice_given", item, "system")
+    kept =[i for i in session.record.advice_items if (i.about, i.asked, i.suggest) not in seen]
     session.record = session.record.model_copy(update={"advice_items": [*kept, *result.advice]})
     # Counts only: never the AI's words (they stay in the rejected-reply log).
     turn.audit("system", "advice_check", {"ran": result.ran, "advice": len(result.advice)})
@@ -1026,11 +1030,11 @@ def _advice_button(
     return get_understand_view(settings, session.request_id)
 
 
-def _advice_audit(turn: _Turn, event: str, item: AdviceItem) -> None:
+def _advice_audit(turn: _Turn, event: str, item: AdviceItem, actor: Actor = "developer") -> None:
     # Short labels only: never why, trade-off or the keep reason (A7). They stay on the record.
     details = {"about": item.about, "rule": item.rule, "asked": item.asked,
                "suggest": item.suggest, "output_consumer": item.consumer}  # fmt: skip
-    turn.audit("developer", event, details)
+    turn.audit(actor, event, details)
 
 
 def _switch_advice(

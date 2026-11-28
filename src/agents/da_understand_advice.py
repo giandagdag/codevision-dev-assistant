@@ -37,7 +37,10 @@ KEEP_NEEDS_REASON = (
     f"Type the reason in the box first (at least {KEEP_MIN_CHARS} characters), then press Keep."
 )
 SWITCH_FAILED = "The wording could not be changed: Try Switch again, or keep your choice."
-_KEPT_LINE = re.compile(r"^AV-\d+: kept (.+?) for (\S+), suggested (.+?) \(")
+_KEPT_LINE = re.compile(r"^(AV-\d+): kept (.+?) for (\S+), suggested (.+?) \((ADV-\d+|no rule)\)")
+PROMPT_HEAD = (
+    "The developer was given design advice. These choices are made; do not argue with them:\n"
+)
 
 
 def advice_fingerprint(record: RequestRecord) -> str:
@@ -142,8 +145,30 @@ def note_line(record: RequestRecord, item: AdviceItem, how: str, reason: str = "
     )
 
 
+def kept_notes(record: RequestRecord) -> list[tuple[str, str, str, str, str]]:
+    """(AV-n, asked, about, suggest, rule) for every kept choice."""
+    found = (_KEPT_LINE.match(line) for line in record.advice_notes)
+    return [m.groups() for m in found if m]
+
+
 def without_kept(record: RequestRecord, items: list[AdviceItem]) -> list[AdviceItem]:
     """Advice the developer already kept is not given again for the same choice."""
-    found = (_KEPT_LINE.match(line) for line in record.advice_notes)
-    kept = {tuple(part.lower() for part in m.groups()) for m in found if m}
+    kept = {tuple(part.lower() for part in n[1:4]) for n in kept_notes(record)}
     return [i for i in items if (i.asked.lower(), i.about.lower(), i.suggest.lower()) not in kept]
+
+
+def kept_by(cites: str, message: str, record: RequestRecord) -> str:
+    """Step 9 (A7): the AV-n of a kept choice that a Tester finding is about ("" when none). The
+    finding cites the rule of that advice, or names the word the developer kept."""
+    for number, asked, _about, _suggest, rule in kept_notes(record):
+        named = re.search(rf"(?<!\w){re.escape(asked)}(?!\w)", message, re.IGNORECASE)
+        if named or (rule != "no rule" and cites == rule):
+            return number
+    return ""
+
+
+def prompt_lines(record: RequestRecord) -> str:
+    """The AV-n lines for the Approach, Build and Tester prompts ("" when there are none)."""
+    if not record.advice_notes:
+        return ""
+    return PROMPT_HEAD + "\n".join(f"- {line}" for line in record.advice_notes) + "\n"

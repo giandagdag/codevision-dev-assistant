@@ -28,6 +28,7 @@ from agents.da_guidance import guidance_block
 from agents.da_llm_client import LLMClient, LLMClientError, LLMReply, get_llm_client
 from agents.da_problem_kinds import problem_kinds
 from agents.da_rejected_reply_log import write_rejected_reply
+from agents.da_understand_advice import prompt_lines as advice_prompt_lines
 from agents.da_understand_agent import strip_think_block
 from agents.da_understand_rules import exception_prompt_lines
 from configs.da_config import Settings
@@ -221,6 +222,7 @@ def build_prompt(call: str, context: ApproachContext) -> str:
     return (
         fill_template(PROMPT_FILE, values)
         + exception_prompt_lines(context.record)
+        + advice_prompt_lines(context.record)
         + guidance_block(context.senior_guidance)
     )
 
