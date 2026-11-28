@@ -86,6 +86,7 @@ from agents.da_admin_tag_cards import (
 )
 from agents.da_admin_tag_store import read_tags
 from agents.da_admin_watch import watch_step
+from agents.da_advice_suggestions import suggested_rules
 from agents.da_capability_suggest_job import offer_for, start_suggest
 from agents.da_group_cards import (
     assign_card,
@@ -571,7 +572,8 @@ def queue_data(
     selection of the Review queue view (Fix G4 L9, L10)."""
     waiting = [*group_suggestions(), *suggestions()]
     confirm = {"counts": high_confidence_counts(), "suggestions": len(waiting)}
-    policy = get_active_version(settings.db_path).rulebook.policy
+    rulebook = get_active_version(settings.db_path).rulebook
+    policy = rulebook.policy
     cards = ai_cards()
     review = dict(review or {})
     open_paths = {c.path for c in cards}
@@ -587,6 +589,7 @@ def queue_data(
         "ai_confirm": confirm if ai_confirm else None,
         "suggestions": waiting,
         "suggest_dialog": suggest_dialog,
+        "advice_suggestions": suggested_rules(settings.db_path, rulebook),  # counted on each open
         "offer_suggest": offer_for(policy),
     }
 

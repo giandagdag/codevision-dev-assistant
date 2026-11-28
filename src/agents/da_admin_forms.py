@@ -55,6 +55,8 @@ CORE_BUILD_FIELDS: tuple[str, ...] = (
     "build_test_timeout_seconds",
     "max_files",
     "max_material_decisions",
+    "advice_suggest_times",  # Fix G10 R2
+    "advice_suggest_requests",
 )
 # Collapsed under "Advanced limits": every other number on the policy (spec section 8).
 ADVANCED_LIMIT_FIELDS: tuple[str, ...] = (

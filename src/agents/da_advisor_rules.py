@@ -7,7 +7,7 @@ hand-written text) is seen by the AI only. The AI is never trusted to police its
 
 import re
 
-from agents.da_advisor_checks import KIND_FORMAT, HowMatch
+from agents.da_advisor_checks import FORMAT_WORDS, KIND_FORMAT, HowMatch
 from agents.da_approach_checks import library_name
 from agents.da_rule_conflicts import _library_refused, _named_libraries, texts_of
 from da_logging import get_logger
@@ -71,6 +71,17 @@ def broken_matches(
     """The matches where the developer asked for something the rule does not allow."""
     allowed = answers(rule)
     return [m for m in matches_rule(rule, record, matches) if _canon(m.word) not in allowed]
+
+
+def covers_key(rule: AdviceRule, asked: str, suggest: str, consumer: str) -> bool:
+    """R5: the rule already says this (right reader, the asked word breaks it, the suggestion is
+    one of its answers). A key the rule allows (csv for ADV-1) is not covered."""
+    form = parse_when(rule)
+    if form is None or form[0] != consumer:
+        return False
+    word, given = _canon(asked), answers(rule)
+    applies = word in FORMAT_WORDS if form[1] == ANOTHER_FORMAT else word == form[1]
+    return applies and word not in given and _canon(suggest) in given
 
 
 def _asked_as_output(match: HowMatch, texts: dict[str, str]) -> bool:

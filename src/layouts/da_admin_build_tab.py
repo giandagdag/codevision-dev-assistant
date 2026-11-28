@@ -175,6 +175,8 @@ NUMBER_LABELS = {
     "build_test_timeout_seconds": "Test time limit (seconds)",
     "max_files": "Max files per request",
     "max_material_decisions": "Decision limit",
+    "advice_suggest_times": "Suggest a design advice rule after this many times",
+    "advice_suggest_requests": "...in at least this many different requests",
     "workspace_max_file_kb": "Largest file the scan reads (KB)",
 }
 

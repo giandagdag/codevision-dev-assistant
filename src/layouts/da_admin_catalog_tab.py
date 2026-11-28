@@ -17,6 +17,7 @@ from agents.da_admin_modules import (
 from agents.da_admin_review import (
     ReviewFilter,
     bulk_plan,
+    filter_advice,
     filter_ai_cards,
     filter_requests,
     filter_suggestions,
@@ -24,6 +25,7 @@ from agents.da_admin_review import (
 )
 from agents.da_admin_starter import starter_at_work
 from agents.da_admin_tag_store import last_tagged, read_tags
+from agents.da_advice_suggestions import SUGGESTION_TITLE
 from agents.da_capability_suggest_job import BUTTON as SUGGEST_BUTTON
 from layouts.da_admin_card import admin_card
 from layouts.da_admin_catalog_meaning import CAP_MEANING_ID, SEARCH_PLACEHOLDER
@@ -239,7 +241,8 @@ def suggest_button(queue: dict, disabled: bool = False) -> list:
 def view_options(queue: dict) -> list[dict]:
     """The two view buttons; the queue one carries the open count (the job watcher redraws it)."""
     open_cards = sum(
-        len(queue.get(k, ())) for k in ("rows", "ai_cards", "suggestions", "also_cards")
+        len(queue.get(k, ()))
+        for k in ("rows", "ai_cards", "suggestions", "also_cards", "advice_suggestions")
     )
     return [
         {"value": VIEW_CAPS, "label": "Capabilities"},
@@ -452,6 +455,7 @@ def queue_block(queue: dict | None, capability_names: list[str], disabled: bool 
     parts.append(tagger_try_panel(module_paths()))
     parts.append(tag_history_panel())
     waiting = len(rows) + len(ai_cards) + len(suggested) + len(queue.get("also_cards", []))
+    waiting += len(queue.get("advice_suggestions", []))
     return admin_card("Review queue", html.Div(parts), "📥", count=waiting, id=QUEUE_BLOCK_ID)
 
 
@@ -485,14 +489,16 @@ def review_items(queue: dict, capability_names: list[str], disabled: bool, rf, s
     rows = queue["rows"]
     ai_cards = queue.get("ai_cards", [])
     suggested = queue.get("suggestions", [])
+    advice_cards = queue.get("advice_suggestions", [])
     open_name = queue.get("suggest_dialog")
-    total = len(rows) + len(ai_cards) + len(suggested)
+    total = len(rows) + len(ai_cards) + len(suggested) + len(advice_cards)
     if not total:
         return [dmc.Text("No Unassigned files are waiting.", style=da_styles.EMPTY_TEXT)], 0, 0
+    shown_advice = filter_advice(advice_cards, rf)
     shown_rows = filter_requests(rows, rf)
     shown_suggestions = filter_suggestions(suggested, rf)
     shown_cards = filter_ai_cards(ai_cards, rf)
-    items: list = []
+    items: list = [_advice_card(c) for c in shown_advice]
     if shown_rows:
         items.append(dmc.Text("From a request", size="xs", fw=600, c=da_styles.MUTED))
         items.extend(_queue_card(r, capability_names, disabled) for r in shown_rows)
@@ -505,7 +511,31 @@ def review_items(queue: dict, capability_names: list[str], disabled: bool, rf, s
     items.extend(
         _ai_card(c, capability_names, disabled, c.path in selected) for c in shown_cards
     )
-    return items, len(shown_rows) + len(shown_suggestions) + len(shown_cards), total
+    shown = len(shown_advice) + len(shown_rows) + len(shown_suggestions) + len(shown_cards)
+    return items, shown, total
+
+
+def _advice_card(card):
+    """Fix G10 R3: the drafted rule and how developers reacted (buttons come in Step 13)."""
+    reasons = [
+        dmc.Text(f"Kept because: {r}", size="xs", c=da_styles.MUTED) for r in card.keep_reasons
+    ]
+    return dmc.Paper(
+        [
+            dmc.Text(SUGGESTION_TITLE, size="sm", fw=600),
+            dmc.Text(f"When: {card.when}", size="xs"),
+            dmc.Text(f"Suggest: {card.suggest}", size="xs", fw=600),
+            dmc.Text(f"Why: {card.why}", size="xs"),
+            dmc.Text(f"Trade-off: {card.trade_off}", size="xs"),
+            dmc.Text(
+                f"Given {card.given} times in {card.requests} requests (30 days). "
+                f"Developers switched {card.switched} times, kept their choice {card.kept} times.",
+                size="xs", c=da_styles.MUTED,
+            ),
+            *reasons,
+        ],
+        withBorder=True, p="sm", mb="xs",
+    )  # fmt: skip
 
 
 def _queue_card(row, capability_names: list[str], disabled: bool):

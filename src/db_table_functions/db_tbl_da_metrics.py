@@ -94,6 +94,19 @@ def event_counts(
     return {row["event_type"]: row["total"] for row in rows}
 
 
+def event_rows(
+    conn: sqlite3.Connection, event_types: tuple[str, ...], since: str | None
+) -> list[sqlite3.Row]:
+    """The audit events of these types in the window (request, type, details), oldest first."""
+    clause, params = _window("timestamp", since)
+    marks = ", ".join("?" for _ in event_types)
+    return conn.execute(
+        "SELECT request_id, event_type, details FROM da_audit_events"
+        f" WHERE event_type IN ({marks}){clause} ORDER BY event_id",
+        (*event_types, *params),
+    ).fetchall()
+
+
 def handoff_count(conn: sqlite3.Connection, since: str | None) -> int:
     """Requests handed off in the window (Phase 10: one da_handoffs row per request)."""
     clause, params = _window("created_at", since)

@@ -345,6 +345,10 @@ class Policy(_RulebookPart):
     # Phase 6 fixes (U6): moved here from a constant in Understand. 1 to 10, so a typo cannot
     # switch the questions off or make them endless.
     max_material_decisions: int = Field(default=DEFAULT_MAX_MATERIAL_DECISIONS, ge=1, le=15)
+    # Fix G10 (R2): a no-rule advice shows as a suggested ADV rule after this many times in this
+    # many different requests (30 days). Defaults keep older rulebook versions loadable.
+    advice_suggest_times: int = Field(default=5, ge=1, le=100)
+    advice_suggest_requests: int = Field(default=3, ge=1, le=100)
     flag_review_zones: list[FlagReviewZone] = Field(default_factory=_default_zones)
     # Phase 5 (Workspace), spec section 8. Same defaults idea: older versions still load.
     workspace_markers: list[str] = Field(default_factory=lambda: list(DEFAULT_WORKSPACE_MARKERS))

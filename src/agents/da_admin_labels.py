@@ -17,6 +17,8 @@ LABELS = {
     "build_test_timeout_seconds": "Test time limit (seconds)",
     "max_files": "Max files per request",
     "max_material_decisions": "Decision limit",
+    "advice_suggest_times": "Suggest a design advice rule after this many times",
+    "advice_suggest_requests": "...in at least this many different requests",
     "allowed_folders": "Allowed folders",
     "workspace_markers": "Workspace markers",
     "workspace_max_file_kb": "Workspace max file size (KB)",
