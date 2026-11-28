@@ -8,6 +8,7 @@ import re
 
 from pydantic import ValidationError
 
+from agents.da_purpose import OUTPUT_CONSUMER_FIELD, accepted_consumer
 from pydantic_classes.da_request_record_models import (
     CRITERION_PARTS,
     FIELD_LABELS,
@@ -144,6 +145,9 @@ def build_candidate(record: RequestRecord, reply: InterpreterReply) -> RequestRe
     """
     data = record.model_dump()
     for name, value in reply.updates.items():
+        if name == OUTPUT_CONSUMER_FIELD:  # G10 P3: kept only if valid, never over a known value
+            data[name] = data[name] or accepted_consumer(value)
+            continue
         data[name] = value.strip() if isinstance(value, str) else [v.strip() for v in value]
     if reply.acceptance_criteria is not None:
         # The app numbers the list in the order given (D-B). Frozen once record v1 is confirmed.
@@ -251,7 +255,7 @@ def find_invented_names(text: str, developer_text: str) -> list[str]:
 def _update_field_problems(reply: InterpreterReply) -> list[str]:
     problems = []
     for name, value in reply.updates.items():
-        if name not in INTERPRETER_FIELDS:
+        if name not in INTERPRETER_FIELDS and name != OUTPUT_CONSUMER_FIELD:
             problems.append(
                 f"'{name}' is not a field you may fill. Use only: {', '.join(INTERPRETER_FIELDS)}."
             )

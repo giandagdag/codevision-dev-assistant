@@ -60,6 +60,9 @@ FIELD_LABELS: dict[str, str] = {
 
 CRITERION_ID_PATTERN = r"^AC-[1-9]\d*$"
 CriterionKind = Literal["success", "failure"]
+# Fix G10 P1: who reads the output (empty = not asked yet).
+OUTPUT_CONSUMERS: tuple[str, ...] = ("ai_search", "program", "person", "mixed", "none")
+OutputConsumer = Literal["", "ai_search", "program", "person", "mixed", "none"]
 CRITERION_PARTS: tuple[str, ...] = ("given", "when", "then")
 
 Speaker = Literal["developer", "assistant", "system"]
@@ -178,6 +181,8 @@ class RequestRecord(_Shape):
     # Fix G9 U6: "RX-n: <rule> allowed for <criterion>, approved by <senior>, <reason>". Written by
     # the app when a senior approves an exception; old records read as none.
     exceptions: list[str] = Field(default_factory=list)
+    # Fix G10 P1: what reads the output. Empty = not known yet (old records read as empty).
+    output_consumer: OutputConsumer = ""
 
 
 class Ambiguity(_Shape):
