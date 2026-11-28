@@ -12,7 +12,7 @@ from agents.da_advisor_checks import how_matches
 from agents.da_advisor_rules import final_advice
 from agents.da_llm_client import LLMClient
 from agents.da_purpose import with_consumer
-from agents.da_rule_conflicts import record_fingerprint
+from agents.da_rule_conflicts import record_fingerprint, texts_of
 from configs.da_config import Settings
 from db_table_functions.db_tbl_da_requests import get_rulebook_for_request
 from pydantic_classes.da_advice_models import AdviceItem
@@ -73,16 +73,30 @@ def check(
     """One advisor round for the record as it is now, and the fingerprint of what it read.
     No "how" in the text: no AI call and no advice (A1). No database lock may be held."""
     record = with_consumer(session.record)
-    fingerprint = advice_fingerprint(record)
-    matches = how_matches(record)
+    return advise(settings, session.request_id, record, how_matches(record), client), (
+        advice_fingerprint(record)
+    )
+
+
+def advise(
+    settings: Settings, request_id: str, record: RequestRecord, matches: list, client
+) -> AdvisorResult:
+    """Run the advisor on these matches and keep the real advice. No matches: no call (A1)."""
     if not matches:
-        return AdvisorResult(ran=True), fingerprint
-    rulebook = get_rulebook_for_request(settings.db_path, session.request_id).rulebook
+        return AdvisorResult(ran=True)
+    rulebook = get_rulebook_for_request(settings.db_path, request_id).rulebook
     result = run_advisor(settings, record, rulebook, matches, client)
     if result.ran:
         final = final_advice(result.advice, record, rulebook, matches)
         result = AdvisorResult(True, without_kept(record, final))
-    return result, fingerprint
+    return result
+
+
+def changed_matches(old: RequestRecord, new: RequestRecord) -> list:
+    """A9: the "how" words found only in parts whose text changed from the old version."""
+    before = texts_of(old)
+    changed = {place for place, text in texts_of(new).items() if before.get(place) != text}
+    return [m for m in how_matches(new) if m.place in changed]
 
 
 def blocks(session: UnderstandSession, result: AdvisorResult | None) -> bool:

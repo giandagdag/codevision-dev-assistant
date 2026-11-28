@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from pydantic_classes.da_advice_models import AdviceItem
 from pydantic_classes.da_models import REQUEST_ID_PATTERN
 from pydantic_classes.da_request_record_models import (
     CRITERION_ID_PATTERN,
@@ -172,6 +173,8 @@ class RefineState(_Shape):
     check_conflicts: list[RuleConflict] = Field(default_factory=list)
     check_gaps: list[Gap] = Field(default_factory=list)
     check_failed: bool = False
+    # Fix G10 A9: design advice on the changed parts (shown, never blocks).
+    check_advice: list[AdviceItem] = Field(default_factory=list)
 
 
 class RefineRow(_Shape):
