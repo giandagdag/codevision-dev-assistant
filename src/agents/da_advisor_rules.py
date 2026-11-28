@@ -23,6 +23,11 @@ WHEN_FORM = re.compile(
     r"^output read by (?P<consumer>[\w ]+?) and (?P<word>[\w -]+?) is asked$", re.I
 )
 ALIASES = {"md": "markdown"}  # the same format under two names
+OUTPUT_CUES = (
+    "write", "writes", "save", "saves", "export", "exports", "output", "outputs", "produce",
+    "produces", "generate", "generates", "create", "creates", "print", "prints", "return",
+    "returns", "store", "stores", "download", "send", "sends", "emit", "emits",
+)  # fmt: skip
 
 
 def _canon(word: str) -> str:
@@ -68,13 +73,29 @@ def broken_matches(
     return [m for m in matches_rule(rule, record, matches) if _canon(m.word) not in allowed]
 
 
+def _asked_as_output(match: HowMatch, texts: dict[str, str]) -> bool:
+    """True when the word sits in a sentence that says something is written, saved or sent.
+    "Upload Excel workbooks" names an input format, not the output the rule is about."""
+    for sentence in re.split(r"[.;\n]", texts.get(match.place, "")):
+        lower = sentence.lower()
+        if re.search(rf"\b{re.escape(match.word)}\b", lower) and any(
+            re.search(rf"\b{cue}\b", lower) for cue in OUTPUT_CUES
+        ):
+            return True
+    return False
+
+
 def rule_backed_advice(
     record: RequestRecord, rulebook: Rulebook, matches: list[HowMatch]
 ) -> list[AdviceItem]:
-    """A5: advice for every broken rule, with no AI help. Keeps a people-pleasing model honest."""
+    """A5: advice for every broken rule, with no AI help. Keeps a people-pleasing model honest.
+    shortcut: a format word counts only beside an output cue (OUTPUT_CUES); the AI sees the rest."""
     advice: dict[tuple[str, str, str], AdviceItem] = {}
+    texts = texts_of(record)
     for rule in rulebook.design_advice:
         for match in broken_matches(rule, record, matches):
+            if not _asked_as_output(match, texts):
+                continue
             item = AdviceItem(
                 about=match.place, asked=match.word, suggest=answers(rule)[0], why=rule.why,
                 trade_off=rule.trade_off, rule=rule.rule_id, consumer=record.output_consumer,

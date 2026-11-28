@@ -20,7 +20,9 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from agents import da_understand_advice as advice
 from agents import da_understand_rules as rules
+from agents.da_advisor_agent import AdvisorResult
 from agents.da_destructive import pending_for
 from agents.da_enhance_checks import (
     available_symbols,
@@ -638,17 +640,26 @@ def choose_option(
         raise UnderstandError(rules.EXCEPTION_NEEDS_REASON)
     if option.startswith(rules.NOT_NEEDED_PREFIX):
         raise UnderstandError(rules.NOT_NEEDED_NEEDS_REASON)
+    if session.step == "correction" and option in advice.buttons(session):
+        return _advice_button(settings, session, option, base_revision, now, client)
     if session.step == "correction" and option in rules.buttons(session):
         return _rule_button(settings, session, option, base_revision, now, client)
-    # Fix G9 U2: Proceed reads the record against the rulebook first (AI call, no lock held).
-    checked = None
+    # Fix G10 A8: Proceed asks the design advisor first (one call per round, no lock held), and
+    # the rule check waits while advice is open. Fix G9 U2: then it reads the rules.
+    checked, advised = None, None
+    on_proceed = session.step == "checkpoint" and option == PROCEED_OPTION
+    if on_proceed and not needs_purpose_question(with_consumer(session.record)):
+        if not advice.is_fresh(session):
+            advised = advice.check(settings, session, client)
     # A check that already read this exact text is not asked again (one AI call per round).
     fresh = session.rule_check_state == "ok" and session.rule_check_for == record_fingerprint(
         session.record
     )
-    if session.step == "checkpoint" and option == PROCEED_OPTION and not fresh:
+    if on_proceed and not fresh and not advice.blocks(session, advised and advised[0]):
         checked = _check_rules(settings, session, client)
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        if advised is not None:
+            _store_advice(turn, *advised)
         if checked is not None:
             _store_rule_check(turn, *checked)
         if turn.session.step == "checkpoint":
@@ -971,6 +982,43 @@ def _store_rule_check(turn: _Turn, result: RuleCheckResult, fingerprint: str) ->
     )
 
 
+def _store_advice(turn: _Turn, result: AdvisorResult, fingerprint: str) -> None:
+    session = turn.session
+    session.record = with_consumer(session.record)  # the text the advisor read
+    session.advice_open = result.advice
+    session.advice_state = "ok" if result.ran else "failed"
+    session.advice_for = fingerprint
+    seen = {(i.about, i.asked, i.suggest) for i in result.advice}
+    kept = [i for i in session.record.advice_items if (i.about, i.asked, i.suggest) not in seen]
+    session.record = session.record.model_copy(update={"advice_items": [*kept, *result.advice]})
+    # Counts only: never the AI's words (they stay in the rejected-reply log).
+    turn.audit("system", "advice_check", {"ran": result.ran, "advice": len(result.advice)})
+
+
+def _advice_button(
+    settings: Settings,
+    session: UnderstandSession,
+    option: str,
+    base_revision: int,
+    now: datetime,
+    client: LLMClient | None,
+) -> UnderstandView:
+    """After a failed advice check: try again, or skip (audited; advice never blocks for good)."""
+    again = option == advice.TRY_AGAIN_ADVICE
+    advised = advice.check(settings, session, client) if again else None
+    with _turn(settings.db_path, session.request_id, base_revision, now) as turn:
+        turn.say("developer", option)
+        if advised is not None:
+            _store_advice(turn, *advised)
+        else:
+            turn.session.advice_state = "ok"
+            turn.session.advice_open = []
+            turn.session.advice_for = advice.advice_fingerprint(turn.session.record)
+            turn.audit("developer", "advice_skipped")
+        _run_gate(turn)
+    return get_understand_view(settings, session.request_id)
+
+
 def _rule_button(
     settings: Settings,
     session: UnderstandSession,
@@ -1039,7 +1087,7 @@ def _run_gate(turn: _Turn, announce: bool = True) -> bool:
     if _ask_purpose(turn):
         return False
     problems = confirmation_gate_problems(session.record, len(session.pending_decisions))
-    problems += rules.gate_lines(session)
+    problems += advice.gate_lines(session) + rules.gate_lines(session)
     if problems:
         session.step = "correction"
         turn.move_to(STATUS_CLARIFICATION)
@@ -1706,7 +1754,7 @@ def edit_assumption(
 def _choices_for(session: UnderstandSession) -> list[str]:
     if session.step == "correction":
         no_negative = [NO_NEGATIVE_OPTION] if _no_negative_offered(session.record) else []
-        return [*rules.buttons(session), *no_negative]
+        return [*advice.buttons(session), *rules.buttons(session), *no_negative]
     if session.step == "decision":
         return _decision_choices(session.pending_decisions[0])
     if session.step == "checkpoint":

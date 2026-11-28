@@ -36,6 +36,8 @@ class GapClient:
         self.fail, self.calls = fail, 0
 
     def complete(self, prompt, system=None):
+        if prompt.startswith("You are the design advisor"):  # G10: the Excel demo names a "how"
+            return LLMReply(text='{"advice": []}', provider="fake", model="fake")
         self.calls += 1
         if self.fail:
             raise LLMClientError("down")

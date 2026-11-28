@@ -29,6 +29,8 @@ class ConflictClient:
         self.criterion = criterion
 
     def complete(self, prompt, system=None):
+        if prompt.startswith("You are the design advisor"):  # G10: the Excel demo names a "how"
+            return LLMReply(text='{"advice": []}', provider="fake", model="fake")
         found = [{"criterion": self.criterion, "rule": "CV-PY-001", "why": "Not plain", "fix": "x"}]
         return LLMReply(text=json.dumps({"conflicts": found}), provider="fake", model="fake")
 
