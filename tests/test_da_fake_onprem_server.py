@@ -97,7 +97,8 @@ def test_every_script_step_is_reached_by_its_own_prompt(seed_rulebook, make_sett
     # "assumptions" (B2 S5) is a separate task prompt with no question line, so not in this list.
     # "rule_check" (Fix G9) is its own prompt too, with no question line.
     # "advisor" (Fix G10) is its own prompt too.
-    skipped = ("_about", "assumptions", "rule_check", "advisor")
+    # "advice_reword" (Fix G10 step 8) is its own prompt too.
+    skipped = ("_about", "assumptions", "rule_check", "advisor", "advice_reword")
     assert set(SCRIPT_STEPS.values()) == {k for k in script if k not in skipped}
 
 

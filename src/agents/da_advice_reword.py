@@ -21,6 +21,7 @@ logger = get_logger(__name__)
 
 PROMPT_FILE = Path(__file__).resolve().parents[1] / "data" / "da_advice_reword_prompt.md"
 STEP = "advice_reword"  # the fake script step
+MARKER = "You are the wording helper of a developer assistant"  # the prompt's first words
 
 
 def field_text(record: RequestRecord, about: str) -> str:
