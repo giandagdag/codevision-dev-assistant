@@ -37,7 +37,7 @@ from agents.da_admin_forms import (
     move_row,
     save_from_form,
 )
-from agents.da_admin_index import recent_runs
+from agents.da_admin_index import index_dir, recent_runs
 from agents.da_admin_meaning import meaning_search
 from agents.da_admin_metrics import WINDOW_ALL, WINDOW_LABELS, health_report
 from agents.da_admin_modules import (
@@ -89,6 +89,8 @@ from agents.da_admin_watch import watch_step
 from agents.da_advice_decisions import accept_suggestion, dismiss_suggestion, key_of
 from agents.da_advice_suggestions import suggested_rules
 from agents.da_capability_suggest_job import offer_for, start_suggest
+from agents.da_code_graph import load_graph
+from agents.da_find_related import write_find_cards
 from agents.da_group_cards import (
     assign_card,
     create_card,
@@ -145,6 +147,7 @@ from layouts.da_admin_catalog_tab import (
     Q_AI_RETRY,
     Q_ALSO_ADD,
     Q_ALSO_REJECT,
+    Q_FIND,
     Q_RECHECK,
     Q_SG_ASSIGN,
     Q_SG_OPEN,
@@ -814,6 +817,8 @@ def _run_queue_action(settings, action, picks, notes, base_version, review):
         started, text = start_suggest(policy, settings, settings.developer_id)
         notice = message_notice(text, color="green") if started else message_notice(text)
         return _queue_tab(settings, notice=[notice])
+    if name == Q_FIND:
+        return _queue_tab(settings, notice=[_find_related(settings, action["cap"])])
     if name == Q_RECHECK:
         policy = get_active_version(settings.db_path).rulebook.policy
         started, text = start_recheck(policy, settings, settings.developer_id)
@@ -832,6 +837,16 @@ def _run_queue_action(settings, action, picks, notes, base_version, review):
     if name in (Q_APPLY, Q_APPLY_PATTERN):
         return _apply_resolve(settings, action, notes.get(uid, ""), base_version)
     return _queue_tab(settings)  # Cancel, Hide resolved
+
+
+def _find_related(settings: Settings, capability: str):
+    """Fix G11 F1: plain code, one capability, cards go to the Review queue and nothing is saved."""
+    if running_since() is not None:  # the server guard behind the greyed button
+        return message_notice("A job is running. Wait for it or stop it, then Find related.")
+    capabilities = get_active_version(settings.db_path).rulebook.policy.capabilities
+    result = write_find_cards(
+        load_graph(index_dir()), capability, list(capabilities), settings.developer_id)
+    return message_notice(result["line"], color="green" if result["cards"] else "yellow")
 
 
 def _reject(settings: Settings, uid: int):
@@ -1673,6 +1688,16 @@ def _register_watcher(app) -> None:
     )
     def on_lock(_ticks, _data, *own):
         return locks_now(own)
+
+    @app.callback(
+        Output({"type": QUEUE_BUTTON_TYPE, "action": Q_FIND, "uid": ALL, "cap": ALL, "state": ALL},
+               "disabled", allow_duplicate=True),
+        Input(WATCH_ID, "n_intervals"),
+        Input(DATA_VERSION_ID, "data"),
+        prevent_initial_call=True,
+    )
+    def on_find_lock(_ticks, _data):  # Fix G11 F1: Find related waits for a running job
+        return [running_since() is not None] * len(ctx.outputs_list)
 
     @app.callback(
         Output(BAR_CATALOG, "children", allow_duplicate=True),

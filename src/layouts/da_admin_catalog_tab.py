@@ -14,6 +14,7 @@ from agents.da_admin_modules import (
     modules_by_capability,
     share_counts,
 )
+from agents.da_admin_rebuild import running_since
 from agents.da_admin_review import (
     ReviewFilter,
     bulk_plan,
@@ -61,6 +62,7 @@ from layouts.da_admin_queue_ids import (  # noqa: F401  (other modules import th
     Q_APPROVE,
     Q_CANCEL,
     Q_CONFIRM,
+    Q_FIND,
     Q_HIDE_RESOLVED,
     Q_MOVE,
     Q_NEW,
@@ -94,6 +96,7 @@ from styles import da_styles
 # --- Capability catalog and the Unassigned queue (Phase 11b) ---
 
 MISSING_CHIP_LABEL = "Show: Missing backup"  # Fix G9 S3
+FIND_BUTTON = "Find related programs"  # Fix G11 F1
 CATALOG_TABLE = "capabilities"
 CATALOG_COLUMNS = ("name", "description", "named_senior", "backup_senior", "kind", "path_patterns")
 CAPABILITY_KINDS = ("Business", "Shared foundation")
@@ -313,7 +316,13 @@ def catalog_list(capabilities, paths: list[str], search: str = "", missing_backu
         rows.append(
             dmc.TableTr(
                 [
-                    dmc.TableTd(dmc.Text(c.name, fw=600, size="sm")),
+                    dmc.TableTd([
+                        dmc.Text(c.name, fw=600, size="sm"),
+                        dmc.Button(  # Fix G11 F1: plain code, no AI; greyed while a job runs
+                            FIND_BUTTON, id=queue_button_id(Q_FIND, cap=c.name), size="compact-xs",
+                            variant="subtle", disabled=running_since() is not None,
+                        ),
+                    ]),
                     dmc.TableTd(dmc.Text(c.description, size="sm")),
                     dmc.TableTd(_person(c.named_senior)),
                     dmc.TableTd(

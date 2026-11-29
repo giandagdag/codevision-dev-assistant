@@ -5,9 +5,11 @@ AS400 picture: a "where used" list. You start from a few programs you know and f
 (both ways) to the programs around them, but you stop at the wall of another application area.
 """
 
+import json
 import re
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
+from agents.da_admin_index import index_dir
 from agents.da_capability_map import _module_links
 from agents.da_code_impact_graph import _capabilities
 
@@ -50,7 +52,33 @@ def _neighbours(graph: dict) -> dict[str, set[str]]:
     return near
 
 
-def find_related(graph: dict | None, tags: dict, capability: str, capabilities: list) -> dict:
+REJECTS_NAME = "da_find_rejects.json"
+
+
+def read_find_rejects(directory: Path | None = None) -> dict[str, list[str]]:
+    """F8: path -> the capabilities Admin said no to for it. Missing or damaged = none."""
+    try:
+        raw = json.loads(((directory or index_dir()) / REJECTS_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def remember_find_reject(path: str, capability: str, directory: Path | None = None) -> None:
+    folder = directory or index_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    rejects = read_find_rejects(folder)
+    if capability not in rejects.get(path, []):
+        rejects[path] = [*rejects.get(path, []), capability]
+    side = folder / (REJECTS_NAME + ".new")
+    side.write_text(json.dumps(rejects, indent=1), encoding="utf-8")
+    side.replace(folder / REJECTS_NAME)
+
+
+def find_related(
+    graph: dict | None, tags: dict, capability: str, capabilities: list,
+    rejects: dict | None = None,
+) -> dict:
     """`tags` are the tags with the catalog's patterns (`with_catalog_tags`), `capabilities` the
     catalog. Returns {"line": text when nothing can run, "seeds": [paths], "candidates": [...],
     "skipped": [paths with an open suggestion for another capability]}; each candidate is
@@ -88,6 +116,8 @@ def find_related(graph: dict | None, tags: dict, capability: str, capabilities: 
         if steps == 0:
             continue
         path = module_path[module]
+        if capability in (rejects or {}).get(path, []):
+            continue  # F8: Admin said no to this pair
         entry = tags.get(path) if isinstance(tags.get(path), dict) else {}
         if entry.get("state") == "proposed" and entry.get("proposed_capability") not in (
             capability, ""
@@ -160,7 +190,7 @@ def write_find_cards(
     store = read_store(directory)
     tags = store["modules"]
     seen = with_catalog_tags(graph, tags, capabilities) if graph else tags
-    result = find_related(graph, seen, capability, capabilities)
+    result = find_related(graph, seen, capability, capabilities, read_find_rejects(directory))
     result["cards"] = 0
     if result["line"]:  # no seeds: nothing runs, nothing is audited
         return result
