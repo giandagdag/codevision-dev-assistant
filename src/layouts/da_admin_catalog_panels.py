@@ -14,6 +14,7 @@ from agents.da_admin_modules import (
     module_rows,
     split_patterns,
 )
+from agents.da_placed_by import placed_by, placed_text
 from layouts.da_admin_common import pat_id
 from pydantic_classes.da_rulebook_models import Capability
 from styles import da_styles
@@ -106,22 +107,26 @@ def modules_table(
     unassigned_only: bool = True,
     show_summary: bool = False,
     picked: list[str] | None = None,
+    tags: dict | None = None,
 ):
-    """The module rows as a check list. A module that belongs to another capability says so."""
+    """The module rows as a check list. A module that belongs to another capability says so.
+    `tags` is the raw tag file (G11 H2): it feeds the "How placed" column."""
     rows = module_rows(capabilities, paths, summaries, target, search, unassigned_only)
     shown = {r["path"] for r in rows}
     body = []
     for r in rows:
         where = f"moves from {r['moves_from']}" if r["moves_from"] else r["current"]
+        how = placed_text(placed_by(r["path"], capabilities, tags or {}))
         cells = [
             dmc.TableTd(dmc.Checkbox(value=r["path"], size="xs")),
             dmc.TableTd(dmc.Code(r["path"]), style={"wordBreak": "break-all"}),  # never cut
             dmc.TableTd(dmc.Text(where or "unassigned", size="xs", c=da_styles.MUTED)),
+            dmc.TableTd(dmc.Text(how, size="xs", c=da_styles.MUTED)),
         ]
         if show_summary:
             cells.append(dmc.TableTd(dmc.Text(r["summary"], size="xs")))
         body.append(dmc.TableTr(cells))
-    heads = ["", "Module", "Capability", *(["AI summary"] if show_summary else [])]
+    heads = ["", "Module", "Capability", HOW_PLACED_HEAD, *(["AI summary"] if show_summary else [])]
     table = dmc.Table(
         [dmc.TableThead(dmc.TableTr([dmc.TableTh(h) for h in heads])), dmc.TableTbody(body)]
     )
@@ -129,6 +134,8 @@ def modules_table(
     empty = [] if rows else [dmc.Text("No modules match.", style=da_styles.EMPTY_TEXT)]
     return html.Div([dmc.CheckboxGroup(table, id=MOD_PICKED_ID, value=keep), *empty])
 
+
+HOW_PLACED_HEAD = "How placed"  # G11 H2
 
 MOVE_LABEL = "Move here"  # M3: moves the exact pattern from its old capability
 ALSO_ADD_LABEL = "Also add here"  # M3: keeps the other capability

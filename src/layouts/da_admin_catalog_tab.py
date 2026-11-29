@@ -14,6 +14,7 @@ from agents.da_admin_modules import (
     modules_by_capability,
     share_counts,
 )
+from agents.da_admin_rebuild import running_since
 from agents.da_admin_review import (
     ReviewFilter,
     bulk_plan,
@@ -61,6 +62,7 @@ from layouts.da_admin_queue_ids import (  # noqa: F401  (other modules import th
     Q_APPROVE,
     Q_CANCEL,
     Q_CONFIRM,
+    Q_FIND,
     Q_HIDE_RESOLVED,
     Q_MOVE,
     Q_NEW,
@@ -94,6 +96,7 @@ from styles import da_styles
 # --- Capability catalog and the Unassigned queue (Phase 11b) ---
 
 MISSING_CHIP_LABEL = "Show: Missing backup"  # Fix G9 S3
+FIND_BUTTON = "Find related programs"  # Fix G11 F1
 CATALOG_TABLE = "capabilities"
 CATALOG_COLUMNS = ("name", "description", "named_senior", "backup_senior", "kind", "path_patterns")
 CAPABILITY_KINDS = ("Business", "Shared foundation")
@@ -313,7 +316,13 @@ def catalog_list(capabilities, paths: list[str], search: str = "", missing_backu
         rows.append(
             dmc.TableTr(
                 [
-                    dmc.TableTd(dmc.Text(c.name, fw=600, size="sm")),
+                    dmc.TableTd([
+                        dmc.Text(c.name, fw=600, size="sm"),
+                        dmc.Button(  # Fix G11 F1: plain code, no AI; greyed while a job runs
+                            FIND_BUTTON, id=queue_button_id(Q_FIND, cap=c.name), size="compact-xs",
+                            variant="subtle", disabled=running_since() is not None,
+                        ),
+                    ]),
                     dmc.TableTd(dmc.Text(c.description, size="sm")),
                     dmc.TableTd(_person(c.named_senior)),
                     dmc.TableTd(
@@ -751,12 +760,30 @@ def _ai_card(card, capability_names: list[str], disabled: bool, checked: bool = 
             html.Details(
                 [
                     html.Summary("Why?", style={"fontSize": "12px", "cursor": "pointer"}),
-                    dmc.Text(card.reason, size="xs", style=da_styles.EMPTY_TEXT),
+                    *_why_lines(card),
                 ]
             ),
         ],
         style=admin_styles.REVIEW_ROW,
     )
+
+
+EVIDENCE_LABEL = "Evidence from the code"  # Fix G11 F9
+AI_SAYS_LABEL = "AI says"
+
+
+def _why_lines(card) -> list:
+    """F9: the plain-code evidence and the AI's own reason, each under its label. A card with
+    neither split (old data, unreadable) shows its one reason as before."""
+    pairs = [(EVIDENCE_LABEL, card.evidence), (AI_SAYS_LABEL, card.ai_reason)]
+    shown = [(label, text) for label, text in pairs if text]
+    if not shown or card.unreadable:
+        return [dmc.Text(card.reason, size="xs", style=da_styles.EMPTY_TEXT)]
+    return [
+        dmc.Text([dmc.Text(f"{label}: ", span=True, fw=600, size="xs"), text], size="xs",
+                 style=da_styles.EMPTY_TEXT)
+        for label, text in shown
+    ]
 
 
 LINKS_KEY = "links:"

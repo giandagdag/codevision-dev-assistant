@@ -13,10 +13,18 @@ import dash_mantine_components as dmc
 from dash import dcc, html
 
 from agents.da_capability_map import (
+    HUB_MIN,
+    ROLE_FOCUS,
+    ROLE_HUB,
+    ROLE_LIGHTER,
+    ROLE_NOBODY,
+    ROLE_NORMAL,
+    ROLE_OUTSIDE,
     UNASSIGNED,
     MapView,
     capabilities_view,
     capability_view,
+    hover_facts,
     module_view,
     readable_view,
     search,
@@ -85,6 +93,30 @@ DOUBLE_TAP_MS = 500  # two taps this close on one bubble count as a double click
 ADMIN_LINK = "/admin?tab=catalog&view=queue"
 CHIP_TYPE = "da-map-chip"
 
+# G11 W1: the legend under the map (levels 2 and 3): role, colour, words
+MAP_LEGEND_ID = "da-map-legend"
+MAP_STATUS_ID = "da-map-status"  # G11 W6: the status line under the map
+ROLE_LEGEND = [
+    (ROLE_FOCUS, da_styles.ROLE_FOCUS, "Focus: the program you are on"),
+    (ROLE_HUB, da_styles.ROLE_HUB, f"Hub: used by {HUB_MIN} or more programs"),
+    (ROLE_NOBODY, da_styles.ROLE_NOBODY, "Used by nobody: an entry point or unused code"),
+    (ROLE_NORMAL, da_styles.ROLE_NORMAL, "Normal"),
+    (ROLE_OUTSIDE, da_styles.ROLE_OUTSIDE, "Outside: another capability"),
+]
+ROLE_COLOURS = {role: colour for role, colour, _words in ROLE_LEGEND}
+MAP_TWO_STEPS_ID = "da-map-two-steps"  # G11 W7
+MAP_TOP_BUTTON_ID = "da-map-top-button"  # G11 W4 ("da-map-top" is a switch)
+CRUMB_STEP_TYPE = "da-map-crumb-step"
+CRUMB_MAX = 6
+MAP_JUMP_ID = "da-map-jump"  # G11 W5
+JUMP_LABEL = "Jump to module"
+JUMP_LIMIT = 50
+MAP_HOVER_ID = "da-map-hover"  # G11 W3
+HOVER_MODULE_CLICK = "Click to open"
+HOVER_CAPABILITY_CLICK = "Click to focus, double click to open"
+TOP_LABEL = "Top"
+TWO_STEPS_LABEL = "Show who is affected 2 steps away"
+
 FONT = da_styles.FONT
 LABEL_WIDTH = 90  # pixels; labels wrap here
 # G6 C5: concentric puts the most-linked bubble in the middle and gives the same picture every
@@ -103,6 +135,7 @@ STYLESHEET = [
     {"selector": ".function",
      "style": {"background-color": da_styles.NAVY, "shape": "round-rectangle"}},
     {"selector": ".faded", "style": {"opacity": 0.35, "background-color": da_styles.MUTED}},
+    {"selector": ".focus", "style": {"border-width": 4, "border-color": da_styles.NAVY}},
     {"selector": "edge", "style": {
         "line-color": da_styles.MUTED, "width": "data(px)", "curve-style": "bezier",
         "target-arrow-color": da_styles.MUTED,
@@ -124,10 +157,14 @@ def _elements(view: MapView) -> list[dict]:
     out = []
     smallest = min((n["size"] for n in view.nodes if n["size"] > 0), default=1)
     for node in view.nodes:
-        classes = " ".join(c for c in (node["kind"], "faded" if node["faded"] else "") if c)
-        # bubble size by program count, never more than 3 times the smallest bubble
+        role = node.get("role", "")
+        classes = " ".join(c for c in (node["kind"], "faded" if node["faded"] else "",
+                                       "focus" if role == ROLE_FOCUS else "") if c)  # fmt: skip
+        # bubble size by program count (or links), never more than 3 times the smallest bubble
         px = round(BASE_PX * min(max(node["size"], smallest) / smallest, MAX_SIZE_RATIO))
-        colour = capability_colour(node["label"])
+        # levels 2 and 3 colour by role; level 1 (no role) keeps the capability colour
+        colour = (da_styles.ROLE_LIGHTER if role == ROLE_LIGHTER  # not in the legend (W7 switch)
+                  else ROLE_COLOURS.get(role) or capability_colour(node["label"]))  # fmt: skip
         data = {"id": node["id"], "label": node["label"], "kind": node["kind"], "px": px,
                 "color": colour}  # fmt: skip
         out.append({"data": data, "classes": classes})
@@ -144,12 +181,12 @@ def _elements(view: MapView) -> list[dict]:
 
 def pick_view(
     graph: dict | None, tags: dict, state: dict, highlight: str = "",
-    capabilities: list | None = None, opts: dict | None = None,
+    capabilities: list | None = None, opts: dict | None = None, two_steps: bool = False,
 ) -> MapView:  # fmt: skip
     """Which level the state asks for: capabilities, one capability, one module. At the top level
     `opts` (G6: show_unassigned, min_calls, top_only) asks for the readable map."""
     if state.get("module"):
-        view = module_view(graph, tags, state["module"], highlight)
+        view = module_view(graph, tags, state["module"], highlight, two_steps)
     elif state.get("cap"):
         view = capability_view(graph, tags, state["cap"], highlight)
     elif opts is not None:
@@ -193,26 +230,71 @@ def _short_labels(view: MapView, graph: dict | None, module: str) -> MapView:
     return view
 
 
-def crumb_text(state: dict) -> str:
-    parts = ["All capabilities"]
-    if state.get("cap"):
-        parts.append(state["cap"])
+def with_trail(state: dict, trail: list) -> dict:
+    """The trail key exists only when it holds steps, so old states and old tests read the same."""
+    rest = {k: v for k, v in state.items() if k != "trail"}
+    return {**rest, "trail": trail} if trail else rest
+
+
+def walk_to(state: dict, module: str) -> dict:
+    """G11 W4/W5: open a module at level 3; the module we leave goes onto the trail."""
+    trail = list(state.get("trail") or [])
+    if state.get("module") and state["module"] != module:
+        trail.append({"cap": state.get("cap", ""), "module": state["module"]})
+    return with_trail({**state, "module": module}, trail)
+
+
+def crumb_steps(state: dict) -> list[tuple[str, dict | None]]:
+    """(label, state the step jumps to); the current step has None. At most CRUMB_MAX steps
+    are shown, older ones become one '...'."""
+    trail = state.get("trail") or []
+    cap = state.get("cap", "")
+    steps: list[tuple[str, dict | None]] = [("All capabilities", dict(START_STATE))]
+    if cap:
+        steps.append((cap, {**START_STATE, "cap": cap}))
+    for i, step in enumerate(trail):
+        target = {**START_STATE, "cap": step["cap"], "module": step["module"]}
+        steps.append((step["module"], with_trail(target, trail[:i])))
     if state.get("module"):
-        parts.append(state["module"])
-    return " > ".join(parts)
+        steps.append((state["module"], None))
+    if len(steps) > CRUMB_MAX:
+        return [("...", None), *steps[-CRUMB_MAX:]]
+    return steps
+
+
+def crumb_text(state: dict) -> str:
+    return " > ".join(label for label, _ in crumb_steps(state))
+
+
+def crumb_view(state: dict) -> list:
+    """The breadcrumb as links; a link jumps to that step and cuts the trail there."""
+    parts: list = []
+    for i, (label, target) in enumerate(crumb_steps(state)):
+        if i:
+            parts.append(" > ")
+        if target is None:
+            parts.append(label)
+        else:
+            parts.append(html.A(label, id={"type": CRUMB_STEP_TYPE, "index": i}, href="#",
+                                n_clicks=0, style={"color": "inherit"}))
+    return parts
 
 
 def go_back(state: dict) -> dict:
+    trail = list(state.get("trail") or [])
+    if trail:
+        last = trail.pop()
+        return with_trail({**state, "cap": last["cap"], "module": last["module"]}, trail)
     if state.get("module"):
         return {**state, "module": ""}
     return dict(START_STATE)
 
 
-def panel_lines(name: str, panel: dict) -> list[str]:
-    """G6 C4 side panel text for the focused capability."""
+def panel_lines(name: str, panel: dict, placed: str = "") -> list[str]:
+    """G6 C4 side panel text for the focused capability. `placed` is the H3 line."""
     if not name:
         return []
-    lines = [name]
+    lines = [name, *([placed] if placed else [])]
     for side, word in (("out", "Calls"), ("in", "Called by")):
         rows = [
             f"{r['capability']}: {r['calls']} calls ({r['programs']} programs)" for r in panel[side]
@@ -245,7 +327,7 @@ def after_tap(state: dict, node: dict | None) -> dict:
     if node.get("kind") == "capability":
         return {"cap": node["id"], "module": ""}
     if node.get("kind") == "module":
-        return {**state, "module": node["id"]}
+        return walk_to(state, node["id"])
     return state
 
 
@@ -278,6 +360,11 @@ def search_hits(graph: dict | None, text: str) -> list[str]:
     return search(graph, text)[:20]
 
 
+def module_names(graph: dict | None) -> list[str]:
+    """Every module name, for the Jump to module box."""
+    return sorted({e["module"] for e in (graph or {}).get("files", {}).values()})
+
+
 def filter_options(graph: dict | None, tags: dict) -> list[str]:
     """Capability names for the filter, 'Unassigned' always last."""
     nodes = capabilities_view(graph, tags).nodes
@@ -293,10 +380,67 @@ def details_lines(view: MapView) -> list[str]:
     return [
         *([f"File: {d['path']}"] if d.get("path") else []),
         f"Capability: {d['capability']}",
+        *([f"Placed by: {d['placed']}"] if d.get("placed") else []),
         "Functions: " + (", ".join(d["functions"]) or "none"),
         "Called by: " + (", ".join(d["callers"]) or "none"),
         "Calls: " + (", ".join(d["callees"]) or "none"),
         f"Calls we could not resolve: {d['unresolved']}",
+    ]
+
+
+def hover_lines(
+    graph: dict | None, tags: dict, node: dict | None, placed: str = ""
+) -> list[str]:
+    """G11 W3: the lines of the hover card for the bubble under the mouse. `placed` (H2) is the
+    ready "how placed" text of a module."""
+    kind, name = (node or {}).get("kind", ""), (node or {}).get("id", "")
+    if kind == "function":
+        label = (node or {}).get("label", name)
+        return [f"{label} (function)", f"In module: {name.rsplit('.', 1)[0]}"]
+    facts = hover_facts(graph, tags, kind, name)
+    if not facts:
+        return []
+    if kind == "module":
+        return [name, f"File: {facts['path']}", f"Capability: {facts['capability']}",
+                f"Used by {facts['used_by']} modules, uses {facts['uses']}",
+                f"Functions: {facts['functions']}, unresolved calls: {facts['unresolved']}",
+                *([f"Placed by: {placed}"] if placed else []),
+                HOVER_MODULE_CLICK]  # fmt: skip
+    return [name, f"{facts['programs']} programs",
+            f"Links in: {facts['links_in']}, links out: {facts['links_out']}",
+            HOVER_CAPABILITY_CLICK]  # fmt: skip
+
+
+def status_line(view: MapView, state: dict) -> str:
+    """G11 W6: one plain line of numbers under the map, per level."""
+    if not view.nodes:
+        return ""
+    if state.get("module"):
+        d = view.details
+        name = state["module"].rsplit(".", 1)[-1]
+        return (f"{name}: uses {len(d['callees'])} modules, used by {len(d['callers'])}, "
+                f"{len(d['functions'])} functions, {len(view.nodes)} shown"
+                + (f", {d['affected_2']} modules affected within 2 steps"
+                   if d.get("affected_2") else ""))  # fmt: skip
+    if state.get("cap"):
+        kinds = {n["id"]: n["kind"] for n in view.nodes}
+        inside = sum(kinds[e["source"]] == kinds[e["target"]] == "module" for e in view.edges)
+        programs = sum(kind == "module" for kind in kinds.values())
+        return (f"{state['cap']}: {programs} programs, {inside} links inside, "
+                f"{len(view.edges) - inside} links out")  # fmt: skip
+    return (f"{len(view.nodes) + len(view.chips)} capabilities, "
+            f"{len(view.edges)} of {view.total_links} links shown")  # fmt: skip
+
+
+def legend_view(state: dict) -> list:
+    """G11 W1: one line of coloured dots and role words, only where bubbles are coloured by role
+    (level 2 and level 3)."""
+    if not (state.get("cap") or state.get("module")):
+        return []
+    return [
+        html.Span([html.Span("● ", style={"color": colour}), words],
+                  style={"marginRight": "16px"})
+        for _role, colour, words in ROLE_LEGEND
     ]
 
 
@@ -314,9 +458,12 @@ def map_shell() -> html.Div:
     )  # fmt: skip
     bar = dmc.Group(
         [dmc.Button("Back", id=MAP_BACK_ID, variant="light", size="xs"),
+         dmc.Button(TOP_LABEL, id=MAP_TOP_BUTTON_ID, variant="light", size="xs"),
          dmc.Text(id=MAP_CRUMB_ID, size="sm", c=da_styles.MUTED),
          dmc.TextInput(id=MAP_SEARCH_ID, placeholder="Search module or function name",
                        debounce=True, size="xs", w=280),
+         dmc.Select(id=MAP_JUMP_ID, placeholder=JUMP_LABEL, data=[], searchable=True,
+                    limit=JUMP_LIMIT, size="xs", w=220),
          dmc.Select(id=MAP_FILTER_ID, placeholder="Capability filter", data=[], clearable=True,
                     size="xs", w=220)],
         p="md",
@@ -324,6 +471,7 @@ def map_shell() -> html.Div:
     focus_bar = dmc.Group(
         [dmc.Switch(id=MAP_SHOW_UNASSIGNED_ID, label=SHOW_UNASSIGNED, checked=False),
          dmc.Switch(id=MAP_TOP_ID, label=TOP_LINKS_LABEL, checked=True),
+         dmc.Switch(id=MAP_TWO_STEPS_ID, label=TWO_STEPS_LABEL, checked=False),
          dmc.Text(MIN_CALLS_LABEL, size="sm"),
          dmc.Slider(id=MAP_MIN_CALLS_ID, min=1, max=20, step=1, value=3, w=200),
          dmc.Button(OPEN_LABEL, id=MAP_OPEN_ID, variant="light", size="xs"),
@@ -341,7 +489,11 @@ def map_shell() -> html.Div:
         [focus_bar, html.Div(id=MAP_UNASSIGNED_ID, style={"padding": "0 16px"}),
          html.Div(id=MAP_HITS_ID, style={"padding": "0 16px"}),
          dmc.Text(id=MAP_NOTE_ID, size="sm", c=da_styles.MUTED, px="md"),
-         graph, html.Div(id=MAP_CHIPS_ID, style={"padding": "8px 16px"}),
+         html.Div([graph, html.Div(id=MAP_HOVER_ID, style=da_styles.MAP_HOVER_BOX)],
+                  style={"position": "relative"}),
+         dmc.Text(id=MAP_STATUS_ID, size="sm", c=da_styles.MUTED, px="md"),
+         html.Div(id=MAP_LEGEND_ID, style={"padding": "4px 16px", "fontSize": "13px"}),
+         html.Div(id=MAP_CHIPS_ID, style={"padding": "8px 16px"}),
          html.Div(id=MAP_PANEL_ID, style={"padding": "0 16px"}),
          html.Div(id=MAP_DETAILS_ID, style={"padding": "16px"})],
         id=MAP_PICTURE_ID,

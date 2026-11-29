@@ -24,6 +24,7 @@ class MapView:
     details: dict = field(default_factory=dict)  # module view: functions, callers, callees...
     unassigned: int = 0  # G6: programs hidden in Unassigned (header count)
     chips: list[dict] = field(default_factory=list)  # G6: Shared foundations, name + used_by
+    total_links: int = 0  # G11 W6: level 1, every link between capabilities before the cuts
 
 
 def _module_capabilities(graph: dict, tags: dict) -> dict[str, str]:
@@ -42,6 +43,35 @@ def _module_links(graph: dict) -> dict[tuple[str, str], int]:
                 key = (entry["module"], owner)
                 links[key] = links.get(key, 0) + 1
     return links
+
+
+HUB_MIN = 5  # G11 W1: used by this many modules or more is a Hub
+ROLE_FOCUS, ROLE_HUB, ROLE_NOBODY, ROLE_NORMAL, ROLE_OUTSIDE, ROLE_LIGHTER = (
+    "focus", "hub", "nobody", "normal", "outside", "lighter")  # fmt: skip
+
+
+def _used_by_counts(links: dict[tuple[str, str], int]) -> dict[str, int]:
+    """module -> how many different modules use it."""
+    users: dict[str, set[str]] = {}
+    for a, b in links:
+        users.setdefault(b, set()).add(a)
+    return {m: len(u) for m, u in users.items()}
+
+
+def _role(used_by: int) -> str:
+    """Hub, Used by nobody (an entry point or unused code, never called "dead") or Normal."""
+    return ROLE_HUB if used_by >= HUB_MIN else ROLE_NOBODY if used_by == 0 else ROLE_NORMAL
+
+
+def _size_by_links(nodes: list[dict], edges: list[dict]) -> None:
+    """G11 W2: a bubble grows with the links that touch it in this view (the page caps it at 3x)."""
+    touching: dict[str, int] = {}
+    for edge in edges:
+        for end in (edge["source"], edge["target"]):
+            touching[end] = touching.get(end, 0) + 1
+    for node in nodes:
+        if node["kind"] != "function":
+            node["size"] = max(touching.get(node["id"], 0), 1)
 
 
 def _empty(graph: dict | None) -> bool:
@@ -134,6 +164,7 @@ def readable_view(
     if _empty(graph):
         return view
     full = view.edges
+    view.total_links = len(full)
     view.unassigned = next((n["size"] for n in view.nodes if n["id"] == UNASSIGNED), 0)
     only_unassigned = {n["id"] for n in view.nodes} == {UNASSIGNED}  # nothing else to draw
     hide_it = not (show_unassigned or only_unassigned)
@@ -248,8 +279,12 @@ def capability_view(
     caps = _module_capabilities(graph, tags)
     inside = sorted(m for m, c in caps.items() if c == capability)
     nodes = {m: _node(m, m, "module", 1) for m in inside}
+    module_links = _module_links(graph)
+    used_by = _used_by_counts(module_links)
+    for m in inside:
+        nodes[m]["role"] = _role(used_by.get(m, 0))
     weights: dict[tuple[str, str], int] = {}
-    for (a, b), count in _module_links(graph).items():
+    for (a, b), count in module_links.items():
         if a not in nodes and b not in nodes:
             continue
         ends = []
@@ -257,10 +292,13 @@ def capability_view(
             if m in nodes:
                 ends.append(m)
             else:
-                nodes.setdefault(caps[m], _node(caps[m], caps[m], "capability", 0, faded=True))
+                other = _node(caps[m], caps[m], "capability", 0, faded=True)
+                other["role"] = ROLE_OUTSIDE
+                nodes.setdefault(caps[m], other)
                 ends.append(caps[m])
         weights[(ends[0], ends[1])] = weights.get((ends[0], ends[1]), 0) + count
     edges = [{"source": a, "target": b, "weight": w} for (a, b), w in sorted(weights.items())]
+    _size_by_links(list(nodes.values()), edges)
     if highlight:
         for node in nodes.values():
             owner = node["id"] if node["kind"] == "capability" else capability
@@ -268,9 +306,12 @@ def capability_view(
     return _cap(list(nodes.values()), edges, _degree(edges))
 
 
-def module_view(graph: dict | None, tags: dict, module: str, highlight: str = "") -> MapView:
+def module_view(
+    graph: dict | None, tags: dict, module: str, highlight: str = "", two_steps: bool = False
+) -> MapView:  # fmt: skip
     """Level 3: one module's functions, who calls it, who it calls, capability, unresolved calls.
-    `highlight` (the filter): only nodes of that capability stay solid."""
+    `highlight` (the filter): only nodes of that capability stay solid. `two_steps` (G11 W7) adds
+    the users of the callers as faded nodes with dashed links."""
     if _empty(graph):
         return MapView(note=EMPTY_TEXT)
     caps = _module_capabilities(graph, tags)
@@ -280,11 +321,19 @@ def module_view(graph: dict | None, tags: dict, module: str, highlight: str = ""
         return MapView(note=f"{module} is not in the map")
     callers = sorted(a for (a, b) in links if b == module)
     callees = sorted(b for (a, b) in links if a == module)
+    used_by = _used_by_counts(links)
     nodes = [_node(module, module, "module", 1)]
+    nodes[0]["role"] = ROLE_FOCUS
     nodes += [_node(f"{module}.{n}", n, "function", 1) for n in sorted(entry.get("defs", {}))]
-    nodes += [_node(m, m, "module", 1, faded=True) for m in sorted({*callers, *callees})]
+    for m in sorted({*callers, *callees}):
+        outside = caps[m] != caps[module]  # only a module of another capability fades (G11 W1)
+        node = _node(m, m, "module", 1, faded=outside)
+        node["role"] = ROLE_OUTSIDE if outside else _role(used_by.get(m, 0))
+        nodes.append(node)
     edges = [{"source": a, "target": module, "weight": links[(a, module)]} for a in callers]
     edges += [{"source": module, "target": b, "weight": links[(module, b)]} for b in callees]
+    _size_by_links(nodes, edges)
+    far = _add_second_step(nodes, edges, links, module, callers, callees) if two_steps else []
     if highlight:
         for node in nodes:
             owner = caps.get(node["id"], caps[module]) if node["kind"] == "module" else caps[module]
@@ -297,7 +346,21 @@ def module_view(graph: dict | None, tags: dict, module: str, highlight: str = ""
         "callees": callees,
         "unresolved": entry.get("unresolved", 0),
     }
+    if two_steps:
+        view.details["affected_2"] = len(far)
     return view
+
+
+def _add_second_step(nodes, edges, links, module, callers, callees) -> list[str]:
+    """G11 W7: modules that use a caller, shown lighter; the link to the caller is dashed."""
+    far = sorted({a for (a, b) in links if b in callers} - {module, *callers, *callees})
+    for m in far:
+        node = _node(m, m, "module", 1, faded=True)
+        node["role"] = ROLE_LIGHTER
+        nodes.append(node)
+    edges += [{"source": a, "target": b, "weight": w, "also": True}
+              for (a, b), w in sorted(links.items()) if a in far and b in callers]  # fmt: skip
+    return far
 
 
 def search(graph: dict | None, text: str) -> list[str]:
@@ -311,6 +374,29 @@ def search(graph: dict | None, text: str) -> list[str]:
         if any(needle in name.lower() for name in [e["module"], *e.get("defs", {})])
     ]
     return sorted(found)
+
+
+def hover_facts(graph: dict | None, tags: dict, kind: str, name: str) -> dict:
+    """G11 W3: the numbers behind the hover card, plain dicts. Empty when the item is unknown.
+    A module also gets its path from `src/` down (the graph keeps no server path)."""
+    if _empty(graph):
+        return {}
+    links = _module_links(graph)
+    if kind == "module":
+        path, entry = next(((p, e) for p, e in graph["files"].items() if e["module"] == name),
+                           (None, None))
+        if entry is None:
+            return {}
+        return {"path": path, "capability": _module_capabilities(graph, tags)[name],
+                "used_by": sum(b == name for _a, b in links),
+                "uses": sum(a == name for a, _b in links),
+                "functions": len(entry.get("defs", {})), "unresolved": entry.get("unresolved", 0)}
+    if kind == "capability":
+        caps = _module_capabilities(graph, tags)
+        return {"programs": sum(c == name for c in caps.values()),
+                "links_in": sum(caps[b] == name != caps[a] for a, b in links),
+                "links_out": sum(caps[a] == name != caps[b] for a, b in links)}
+    return {}
 
 
 def modules_in(graph: dict | None, tags: dict, capability: str) -> list[str]:

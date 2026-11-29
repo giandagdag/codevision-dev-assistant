@@ -129,7 +129,9 @@ def test_labels_wrap_and_the_layout_spaces_nodes_by_label_size():  # G2-4
     assert node_style["text-wrap"] == "wrap" and node_style["text-max-width"] == view.LABEL_WIDTH
     shell = map_shell().to_plotly_json()["props"]["children"]
     picture = next(c for c in shell if getattr(c, "id", "") == view.MAP_PICTURE_ID)
-    layout = next(c for c in picture.children if getattr(c, "id", "") == view.MAP_GRAPH_ID).layout
+    boxes = [g for c in picture.children for g in (getattr(c, "children", None) or [c])
+             if not isinstance(g, str)]  # the graph sits in a relative box with the hover card
+    layout = next(c for c in boxes if getattr(c, "id", "") == view.MAP_GRAPH_ID).layout
     assert layout["nodeDimensionsIncludeLabels"] is True
     graph, tags = long_name_graph(40)
     state = {"cap": "Payments", "module": ""}
@@ -140,7 +142,7 @@ def test_the_callbacks_register_on_a_dash_app():
     app = Dash(__name__, suppress_callback_exceptions=True)
     app.layout = map_shell()
     cb.register_da_capability_map_callbacks(app)
-    assert len(app.callback_map) == 3  # state, picture, and the empty-space hook
+    assert len(app.callback_map) == 5  # state, picture, empty-space hook, jump list, hover card
 
 
 def test_only_the_view_file_imports_cytoscape():  # swap rule G4b

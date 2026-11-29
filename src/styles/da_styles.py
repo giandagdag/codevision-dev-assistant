@@ -12,9 +12,20 @@ LINE = "#E3E7EE"
 CANVAS = "#F6F8FB"
 FONT = "sans-serif"
 AMBER_LIGHT = "#FFF3DF"
+# G11 W1: map bubble colours by role at levels 2 and 3 (the focus is drawn with a thick border too)
+ROLE_FOCUS = BLUE
+ROLE_HUB = "#C7561E"
+ROLE_NOBODY = "#1B8A8F"
+ROLE_NORMAL = "#7A9CC6"
+ROLE_OUTSIDE = MUTED
+ROLE_LIGHTER = "#B8CBE3"  # G11 W7: users of users
 HIGHLIGHT = "#FFF1C2"
 
 CARD = {"border": f"1px solid {LINE}", "background": "white"}
+# G11 W3: the map hover card, fixed at the top right of the picture box
+MAP_HOVER_BOX = {**CARD, "position": "absolute", "top": "8px", "right": "8px",
+                 "padding": "8px 12px", "fontSize": "13px", "maxWidth": "320px",
+                 "pointerEvents": "none"}  # fmt: skip
 
 # The whole workspace: chat on the left, panel on the right.
 WORKSPACE_GRID = {

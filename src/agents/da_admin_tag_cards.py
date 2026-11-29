@@ -7,6 +7,7 @@ saves anything; only these functions, called by an Admin click, do.
 
 from collections import Counter
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from agents.da_admin_catalog import ResolveResult, _add_pattern, pattern_offer
@@ -20,6 +21,7 @@ from agents.da_admin_tagger import (
     STATE_UNREADABLE,
 )
 from agents.da_code_clusters import remember_reject
+from agents.da_find_related import remember_find_reject
 from agents.da_tag_versions import list_versions, save_version
 from db_table_functions.db_tbl_da_rulebook import get_active_version
 
@@ -35,6 +37,18 @@ class AiCard:
     reason: str
     tagged_at: str = ""  # for "Newest first"
     unreadable: bool = False  # Fix G5 R5: "AI could not read this program"; `reason` is the word
+    # Fix G11 F9: "Why?" shows plain-code evidence and the AI's own reason apart
+    evidence: str = ""
+    ai_reason: str = ""
+
+
+def _split_reason(e: dict) -> tuple[str, str]:
+    """(evidence, AI says). A Find or code-links card's own reason is plain code, so it is the
+    evidence and the AI's reason sits under its `ai` entry; a plain AI tag has the AI's reason."""
+    ai = e.get("ai") if isinstance(e.get("ai"), dict) else {}
+    if e.get("source") in ("find", "links"):
+        return str(e.get("reason", "")), str(ai.get("reason", ""))
+    return "", str(e.get("reason", ""))
 
 
 def ai_cards(directory: Path | None = None) -> list[AiCard]:
@@ -49,6 +63,7 @@ def ai_cards(directory: Path | None = None) -> list[AiCard]:
             str(e.get("reason", "")),
             str(e.get("tagged_at", "")),
             e.get("state") == STATE_UNREADABLE,
+            *_split_reason(e),
         )
         for path, e in sorted(modules.items())
         if isinstance(e, dict)
@@ -113,7 +128,11 @@ def reject_also(path: str, directory: Path | None = None) -> None:
 
 
 def high_confidence(directory: Path | None = None) -> list[AiCard]:
-    return [c for c in ai_cards(directory) if c.confidence == "high" and c.capability]
+    modules = read_store(directory)["modules"]
+    return [  # a Find related card is always decided one by one (Fix G11)
+        c for c in ai_cards(directory)
+        if c.confidence == "high" and c.capability and modules[c.path].get("source") != "find"
+    ]
 
 
 def high_confidence_counts(directory: Path | None = None) -> dict[str, int]:
@@ -133,6 +152,8 @@ def _mark(
     for path in paths:
         if path in store["modules"]:
             store["modules"][path]["state"] = state
+            if state == STATE_APPROVED:  # Fix G11 H1: "confirmed by Admin, 27 Nov"
+                store["modules"][path]["decided_at"] = datetime.now(UTC).isoformat()
             if capabilities and path in capabilities:
                 store["modules"][path]["proposed_capability"] = capabilities[path]
     save_store(store, directory)
@@ -185,10 +206,15 @@ def approve_card(
     directory: Path | None = None,
 ) -> ResolveResult:
     """Approve (the proposed capability) or Assign to (Admin's pick): one pair, one version."""
-    return approve_pairs(
-        settings, [(path, capability)], admin_id, f"AI scan: {path} to {capability}",
-        base_version, directory,
-    )
+    entry = read_store(directory)["modules"].get(path, {})
+    note = f"AI scan: {path} to {capability}"
+    if entry.get("source") == "find":  # Fix G11 F5: say where the proposal came from
+        steps = entry.get("steps", 0)
+        # name the capability Find ran for, even when Admin used Assign to for another one
+        origin = entry.get("proposed_capability") or capability
+        note = (f"Find related from {origin}: {path}, {steps} step{'s' if steps != 1 else ''} "
+                f"from {entry.get('seed', '')}")
+    return approve_pairs(settings, [(path, capability)], admin_id, note, base_version, directory)
 
 
 def approve_all_high(
@@ -210,6 +236,8 @@ def reject_cards(paths: list[str], directory: Path | None = None, who: str = "")
         fingerprint = modules.get(path, {}).get("cluster")
         if fingerprint:
             remember_reject(path, fingerprint, directory)
+        if modules.get(path, {}).get("source") == "find":  # F8: that pair never comes back
+            remember_find_reject(path, modules[path].get("proposed_capability", ""), directory)
     many = f"{len(paths)} programs"
     note = f"AI scan: {paths[0] if len(paths) == 1 else many} rejected"
     _mark(paths, STATE_REJECTED, directory, who, note)
