@@ -17,6 +17,14 @@ from db_table_functions.db_tbl_da_requests import list_pinned_request_ids
 from db_table_functions.db_tbl_da_rulebook import list_versions
 from pydantic_classes.da_rulebook_models import Rulebook
 
+# The report's numbers, together in one place (spec Parts 3 and 4). AI_SHORTLIST and
+# MODULE_TEXT_LIMIT live in da_rule_impact_ai.py, next to the code that uses them.
+HUB_MIN = 5  # a module used by this many modules or more counts as widely used
+LOOKS_MIN_PER_HIT = 5  # rough minutes to touch one line of a looks change
+LOGIC_MIN_PER_HIT = 20  # rough minutes to touch one line of a logic change
+MIN_PER_MODULE = 15  # rough minutes per module for opening, testing and the pull request
+REPORTS_KEPT = 20  # the newest reports keep their PDF; older ones keep report.json only
+
 HOW_EXACT = "Exact"
 STYLES_FOLDER = "styles"
 PENDING_VALUE = "Pending brand guide"
