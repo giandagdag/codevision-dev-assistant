@@ -22,6 +22,7 @@ from agents.da_refine_lanes import (
     _write,
     check_record,
 )
+from agents.da_understand_advice import advice_line
 from agents.da_understand_checks import developer_message_problem
 from agents.da_understand_flow import EXCEPTION_OFF_MESSAGE
 from db_table_functions.da_db import open_db
@@ -80,6 +81,7 @@ def rule_note(state: RefineState) -> str:
     lines = rules.conflict_lines(conflicts) + rules.gap_lines(gaps)
     if state.check_failed:
         lines.append(rules.COULD_NOT_RUN)
+    lines += [advice_line(item) for item in state.check_advice]
     return "\n".join(lines)
 
 

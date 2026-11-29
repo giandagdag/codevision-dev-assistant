@@ -123,6 +123,14 @@ def filter_requests(rows, f: ReviewFilter) -> list:
     return sorted(kept, key=lambda r: r.path.lower())
 
 
+def filter_advice(cards, f: ReviewFilter) -> list:
+    """Suggested design advice rules (Fix G10): only the search applies; the other filters are
+    about programs, so they hide these cards like they hide request rows."""
+    if f.source or f.proposal or f.confidence or f.folder:
+        return []
+    return [c for c in cards if not f.search or f.search.lower() in c.text.lower()]
+
+
 def count_line(shown: int, total: int) -> str:
     return f"Showing {shown} of {total}"
 

@@ -167,7 +167,7 @@
     "flag_review_zones": [
       {"name": "Security", "description": "Encryption, key handling, and permission checks.", "examples": ["Encrypting a customer field", "Checking a user's role"], "path_patterns": ["*security*", "*crypto*", "*permission*"]},
       {"name": "Login", "description": "Sign-in, sessions, and passwords.", "examples": ["Login page", "Session timeout handling"], "path_patterns": ["*login*", "*session*", "*password*"]},
-      {"name": "Destructive data change", "description": "Removing or overwriting data: a senior must review the pull request.", "examples": ["Deleting two old work tables after a backup"], "path_patterns": ["*<destructive-data-change>*"]}
+      {"name": "Destructive change (data or code)", "description": "Removing or overwriting data or code: a senior must review the pull request.", "examples": ["Deleting two old work tables after a backup", "Retiring a named old module"], "path_patterns": ["*<destructive-data-change>*"]}
     ]
   },
   "golden_examples": [
@@ -194,6 +194,48 @@
       "module_path": "src/agents/limits_batch.py",
       "code": "from agents import limits_expiry_report as report\n\n\ndef run_batch(customers):\n    \"\"\"One expiry line per customer, plus the days left for a sample limit.\"\"\"\n    builder = report.ExpiryReport()\n    return [builder.build_line(name, 20) for name in customers] + [report.days_left(5, 1)]",
       "why": "Short, one job, clear names, and it reuses the report helper instead of copying it."
+    }
+  ],
+  "design_advice": [
+    {
+      "rule_id": "ADV-1",
+      "when": "output read by program and another format is asked",
+      "suggest": "json or csv",
+      "why": "Another program needs a format it can read without guessing. JSON keeps the field names; CSV is fine for a flat table.",
+      "trade_off": "JSON is harder for a person to read than a table.",
+      "source": "seed"
+    },
+    {
+      "rule_id": "ADV-2",
+      "when": "output read by AI search and another format is asked",
+      "suggest": "markdown",
+      "why": "An AI search splits text by headings, and markdown keeps the headings.",
+      "trade_off": "Markdown has no strict structure for a program to read.",
+      "source": "seed"
+    },
+    {
+      "rule_id": "ADV-3",
+      "when": "output read by mixed and another format is asked",
+      "suggest": "json",
+      "why": "Keep JSON as the main copy and make the markdown from it, so both readers get what they need.",
+      "trade_off": "Two outputs to keep in step.",
+      "source": "seed"
+    },
+    {
+      "rule_id": "ADV-4",
+      "when": "reading an Excel file",
+      "suggest": "a library on the approved list",
+      "why": "A library handles the file format; hand-parsing breaks on odd files.",
+      "trade_off": "The library must stay on the approved list.",
+      "source": "seed"
+    },
+    {
+      "rule_id": "ADV-5",
+      "when": "values that change, such as paths, limits and names",
+      "suggest": "settings or constants",
+      "why": "A value kept in one place changes in one place, never hard-coded in the middle of code.",
+      "trade_off": "One more setting to name and document.",
+      "source": "seed"
     }
   ],
   "brand_constants": [

@@ -11,7 +11,7 @@ import re
 import sys
 from fnmatch import fnmatchcase
 
-from agents.da_destructive import DESTRUCTIVE_ZONE
+from agents.da_destructive import DESTRUCTIVE_ZONE, zone_key
 from agents.da_understand_checks import (
     developer_message_problem,
     find_code,
@@ -326,7 +326,7 @@ def compute_warnings(
             )
     # Fix G5 P5: destructive data work is its own zone, whatever the paths are. Added here even if
     # a pinned rulebook has no such zone entry.
-    if destructive and DESTRUCTIVE_ZONE not in zones:
+    if destructive and DESTRUCTIVE_ZONE not in {zone_key(zone) for zone in zones}:
         zones.append(DESTRUCTIVE_ZONE)
         warnings.append(
             f"Touches {DESTRUCTIVE_ZONE}. A named senior becomes a required reviewer at the "

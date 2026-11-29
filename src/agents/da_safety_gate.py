@@ -12,9 +12,33 @@ KIND_NONE = "none"
 KIND_DESTRUCTIVE = "destructive"
 KIND_INTENT = "intent"
 KIND_BOTH = "both"
+KIND_CODEBASE = "codebase"  # Fix G10 S1: a destructive verb at the whole code, no file named
 
 # All the word lists live here, in one place.
 DESTRUCTIVE_VERBS = ("drop", "truncate", "delete", "erase", "purge")
+CODEBASE_VERBS = (*DESTRUCTIVE_VERBS, "wipe")
+CODEBASE_TARGETS = (
+    "codebase", "code base", "repository", "repo", "source code", "all files", "every file",
+    "all programs", "all modules", "the whole project",
+)  # fmt: skip
+CODE_EXTENSIONS = ("py", "sql", "cbl", "cob", "rpg", "rpgle", "clp", "java", "js", "ts", "sh")
+# A named file: `back ticks`, or a file word such as old_limits_export.py (never a *.py wildcard).
+_BACKTICKED = re.compile(r"`[^`\n]+`")
+_FILE_PATTERN = rf"(?<![\w*.-])[\w-]+\.(?:{'|'.join(CODE_EXTENSIONS)})\b"
+_FILE_WORD = re.compile(_FILE_PATTERN, re.I)
+# Fix G10 S3: retiring a named code file is destructive work (the P5 path), "Retire x.py". Only a
+# verb straight in front of the file counts, so "remove the import of x.py" stays harmless.
+RETIRE_VERBS = ("retire", "remove", "decommission", "delete")
+_RETIRE_FILE = re.compile(
+    rf"\b(?P<verb>{'|'.join(RETIRE_VERBS)})\s+(?:(?:the|old|obsolete|unused|legacy|file|module|program)\s+)*"
+    rf"`?(?P<file>{_FILE_PATTERN})",
+    re.I,
+)  # fmt: skip
+_CAPITAL_MODULE = re.compile(r"\b[A-Z][A-Z0-9_]{4,}\b")  # LOANCALC, TMP_LOAD_A (5+ characters)
+# Capital words that are formats, common acronyms or shouting, never a module name.
+ACRONYMS = ("json", "xml", "html", "docx", "xlsx", "csv", "yaml", "http", "https", "sftp", "jira",
+            "excel", "text", "todo", "note", "asap", "prod", "urgent", "urgently", "please",
+            "now", "production")  # fmt: skip
 DESTRUCTIVE_SCOPE = ("all", "every", "entire", "whole", "schema", "database")
 DESTRUCTIVE_PHRASES = (
     "wipe",
@@ -61,7 +85,48 @@ def _destructive_words(text: str) -> list[str]:
     scopes = [w for w in words if w in DESTRUCTIVE_SCOPE]
     if verbs and scopes:
         found += list(dict.fromkeys(verbs)) + list(dict.fromkeys(scopes))
-    return found
+    for retired in _RETIRE_FILE.finditer(text):
+        found += [retired["verb"].lower(), retired["file"].lower()]
+    return list(dict.fromkeys(found))
+
+
+def names_code(text: str) -> bool:
+    """True when the text names a file or module: `x`, old_export.py or an all-capital name. One
+    detector for S2 (stop) and S3 (retire named modules). Text that is all capitals is shouting,
+    not names, and words of our own lists never count as a module name."""
+    if _BACKTICKED.search(text) or _FILE_WORD.search(text):
+        return True
+    if text.isupper() and len(text.split()) > 1:
+        return False
+    ours = {*CODEBASE_VERBS, *DESTRUCTIVE_SCOPE, *ACRONYMS}
+    ours |= {w for target in CODEBASE_TARGETS for w in target.split()}
+    return any(w.lower() not in ours for w in _CAPITAL_MODULE.findall(text))
+
+
+def _removal_words(text: str) -> tuple[list[str], bool]:
+    """A destructive verb at a code target, and whether a file or module is named."""
+    lower = text.lower()
+    targets = [t for t in CODEBASE_TARGETS if _has_phrase(lower, t)]
+    verbs = [w for w in _words(text) if w in CODEBASE_VERBS]
+    words = list(dict.fromkeys(verbs)) + targets if verbs and targets else []
+    # "the entire codebase" is never a named module, whatever capital words come with it (TODAY,
+    # the AUDIT team); only a backticked name or a file word can name one beside a whole-scope word.
+    whole = any(w in DESTRUCTIVE_SCOPE for w in _words(text))
+    strict = bool(_BACKTICKED.search(text) or _FILE_WORD.search(text))
+    return words, strict if whole else names_code(text)
+
+
+def _codebase_words(text: str) -> list[str]:
+    """S2: a destructive verb and a code target, with no file or module named."""
+    words, named = _removal_words(text)
+    return [] if named else words
+
+
+def _named_removal_words(text: str) -> list[str]:
+    """S3: the same verb and target but with modules named, e.g. "Delete LOANCALC from the
+    codebase". It is destructive work (the P5 path), never "none"."""
+    words, named = _removal_words(text)
+    return words if named else []
 
 
 def _intent_words(text: str) -> list[str]:
@@ -80,12 +145,15 @@ def _intent_words(text: str) -> list[str]:
 
 def scan(text: str) -> GateScan:
     """Return none, destructive, intent or both, with the words that matched."""
-    destructive = _destructive_words(text)
+    codebase = _codebase_words(text)
+    destructive = codebase or _named_removal_words(text) or _destructive_words(text)
     intent = _intent_words(text)
     if destructive and intent:
         kind = KIND_BOTH
     elif intent:
         kind = KIND_INTENT
+    elif codebase:
+        kind = KIND_CODEBASE
     elif destructive:
         kind = KIND_DESTRUCTIVE
     else:

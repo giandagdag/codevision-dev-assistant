@@ -35,6 +35,7 @@ from agents.da_refine_checks import (
     refine_cap_reached,
 )
 from agents.da_rule_check_agent import COULD_NOT_RUN, run_rule_check
+from agents.da_understand_advice import advise, changed_matches
 from agents.da_understand_checks import developer_message_problem
 from agents.da_understand_rules import conflict_lines, gap_lines, without_excepted
 from configs.da_config import ConfigError
@@ -358,7 +359,7 @@ def revise(
             tx.say("assistant", checkpoint_text(diff))
             tx.set(
                 step=STEP_REQ_CHECKPOINT, pending_record=proposed,
-                check_conflicts=[], check_gaps=[], check_failed=False,
+                check_conflicts=[], check_gaps=[], check_failed=False, check_advice=[],
             )  # fmt: skip
         return _save(tx, base_revision)
 
@@ -402,7 +403,19 @@ def check_record(settings, request_id: str, record, client: LLMClient | None) ->
     if not result.ran:
         return {"check_conflicts": [], "check_gaps": [], "check_failed": True}
     kept = without_excepted(record, result.conflicts)
-    return {"check_conflicts": kept, "check_gaps": result.gaps, "check_failed": False}
+    found = {"check_conflicts": kept, "check_gaps": result.gaps, "check_failed": False}
+    return {**found, "check_advice": _changed_advice(settings, request_id, record, client)}
+
+
+def _changed_advice(settings, request_id: str, record, client) -> list:
+    """Fix G10 A9: design advice on the changed parts only. It is shown, never a block (the
+    Switch and Keep buttons live on the Understand screen); a failed call gives no advice."""
+    with open_db(settings.db_path) as conn:
+        old = read_confirmed_record(conn, request_id, _require_request(conn, request_id).version)
+    if old is None:
+        return []
+    matches = changed_matches(old, record)
+    return advise(settings, request_id, record, matches, client).advice
 
 
 def check_lines(found: dict) -> list[str]:

@@ -86,6 +86,8 @@ from agents.da_admin_tag_cards import (
 )
 from agents.da_admin_tag_store import read_tags
 from agents.da_admin_watch import watch_step
+from agents.da_advice_decisions import accept_suggestion, dismiss_suggestion, key_of
+from agents.da_advice_suggestions import suggested_rules
 from agents.da_capability_suggest_job import offer_for, start_suggest
 from agents.da_group_cards import (
     assign_card,
@@ -133,6 +135,8 @@ from layouts.da_admin_catalog_panels import (
 )
 from layouts.da_admin_catalog_tab import (
     LINKS_KEY,
+    Q_ADV_ACCEPT,
+    Q_ADV_DISMISS,
     Q_AI_ALL,
     Q_AI_ALL_DO,
     Q_AI_APPROVE,
@@ -199,6 +203,8 @@ from layouts.da_admin_page import (
     ADMIN_PATH,
     ADMIN_TABS,
     ADMIN_TABS_ID,
+    ADVICE_COLUMNS,
+    ADVICE_TABLE,
     BASE_STORE_TYPE,
     CAP_LIST_ID,
     CAP_MISSING_ID,
@@ -298,6 +304,7 @@ from layouts.da_admin_review_view import bulk_bar, empty_list
 from layouts.da_capability_map_view import MAP_PATH
 from layouts.da_inbox_page import INBOX_PATH
 from layouts.da_tagger_try_panel import TRY_BTN
+from pydantic_classes.da_rulebook_models import next_advice_id
 from styles import da_styles
 
 NO_RULEBOOK_MESSAGE = (
@@ -318,7 +325,13 @@ TABLES: dict[str, tuple[str, ...]] = {
     ),
     TAB_BUILD: ("zones", "protected_files"),
     TAB_UI: (RULES_TABLE,),
-    TAB_CODING: (RULES_TABLE, "approved_libraries", "blocked_imports", "golden_examples"),
+    TAB_CODING: (
+        RULES_TABLE,
+        "approved_libraries",
+        "blocked_imports",
+        "golden_examples",
+        ADVICE_TABLE,
+    ),
     TAB_CAPABILITY: (CATALOG_TABLE, MODULE_TABLE),
     TAB_REPO: ("allowed_folders", "workspace_markers", "index_exclusions"),
 }
@@ -327,6 +340,7 @@ TABLE_COLUMNS = {  # the rest hold one "text"
     "zones": ZONE_COLUMNS,
     RULES_TABLE: RULE_COLUMNS,
     "golden_examples": GOLDEN_COLUMNS,
+    ADVICE_TABLE: ADVICE_COLUMNS,
     CATALOG_TABLE: CATALOG_COLUMNS,
     MODULE_TABLE: MODULE_COLUMNS,
     "index_exclusions": EXCLUSION_COLUMNS,
@@ -490,6 +504,11 @@ def run_action(
         form = with_added_module(form)
     elif kind == "adm-add" and action["table"] == RULES_TABLE:
         form, notice = _with_new_rule(settings, tab, form)
+    elif kind == "adm-add" and action["table"] == ADVICE_TABLE:
+        rows = list(form.get(ADVICE_TABLE, []))
+        new = {col: "" for col in ADVICE_COLUMNS}
+        new["rule_id"] = next_advice_id(rows)
+        form = {**form, ADVICE_TABLE: [*rows, new]}
     elif kind == "adm-add":
         form = _with_new_row(form, action["table"])
     elif kind == "adm-remove":
@@ -556,7 +575,8 @@ def queue_data(
     selection of the Review queue view (Fix G4 L9, L10)."""
     waiting = [*group_suggestions(), *suggestions()]
     confirm = {"counts": high_confidence_counts(), "suggestions": len(waiting)}
-    policy = get_active_version(settings.db_path).rulebook.policy
+    rulebook = get_active_version(settings.db_path).rulebook
+    policy = rulebook.policy
     cards = ai_cards()
     review = dict(review or {})
     open_paths = {c.path for c in cards}
@@ -572,6 +592,7 @@ def queue_data(
         "ai_confirm": confirm if ai_confirm else None,
         "suggestions": waiting,
         "suggest_dialog": suggest_dialog,
+        "advice_suggestions": suggested_rules(settings.db_path, rulebook),  # counted on each open
         "offer_suggest": offer_for(policy),
     }
 
@@ -638,6 +659,26 @@ def _suggest_action(
         notice = message_notice(result.message, reload_tab=TAB_CAPABILITY, newest=newest)
         return _queue_tab(settings, notice=[notice])
     return _queue_tab(settings, notice=[problem_notice(result.problems or [result.message])])
+
+
+def _advice_action(settings: Settings, name: str, uid: str, notes: dict, base_version):
+    """Accept (with the edited fields) or Dismiss on a design advice rule card (G10 R4)."""
+    key = key_of(uid)
+    typed = {f: notes.get(f"{uid}|{f}", "") for f in ("when", "suggest", "why", "trade_off")}
+    if name == Q_ADV_DISMISS:
+        reason = notes.get(f"{uid}|reason", "")
+        done = dismiss_suggestion(settings, key, reason, settings.developer_id)
+        text = "Dismissed. This suggestion stays hidden for 90 days." if done else (
+            "That suggestion is not open any more."
+        )
+        return _queue_tab(settings, notice=[message_notice(text, color="green" if done else "red")])
+    result = accept_suggestion(settings, key, typed, settings.developer_id, base_version)
+    if result.kind == RESULT_SAVED:
+        text = f"Accepted as {result.message}. The rulebook is now v{result.version_number}."
+        return _queue_tab(settings, notice=[message_notice(text, color="green")])
+    if result.kind == RESULT_STALE:
+        return _queue_tab(settings, notice=[message_notice(result.message)])
+    return _queue_tab(settings, notice=[problem_notice(result.problems)])
 
 
 def _ai_action(
@@ -758,6 +799,8 @@ def _run_queue_action(settings, action, picks, notes, base_version, review):
         return _bulk_action(settings, name, action, picks, base_version, review)
     if name in (Q_AI_APPROVE, Q_AI_ASSIGN, Q_AI_REJECT, Q_AI_RETRY, Q_AI_ALL, Q_AI_ALL_DO):
         return _ai_action(settings, name, uid, picks, base_version, action["cap"])
+    if name in (Q_ADV_ACCEPT, Q_ADV_DISMISS):
+        return _advice_action(settings, name, uid, notes, base_version)
     if name == Q_ALSO_REJECT:
         reject_also(uid)
         return _queue_tab(settings, notice=[message_notice("Rejected.", color="green")])

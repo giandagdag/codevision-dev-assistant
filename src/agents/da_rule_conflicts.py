@@ -9,7 +9,7 @@ import re
 import sys
 
 from agents.da_approach_checks import library_name
-from agents.da_destructive import DESTRUCTIVE_ZONE, missing_questions
+from agents.da_destructive import DESTRUCTIVE_ZONE, missing_questions, zone_key
 from da_logging import get_logger
 from pydantic_classes.da_request_record_models import RequestRecord
 from pydantic_classes.da_rule_conflict_models import GAP_LIMIT, TEXT_MAX, Gap, RuleConflict
@@ -198,7 +198,7 @@ def _rule_exists(rule: str, rulebook: Rulebook) -> bool:
     if kind == "LIB":
         return _library_refused(rest, rulebook)
     if kind == "ZONE":
-        return rest in {zone.name for zone in rulebook.policy.flag_review_zones}
+        return zone_key(rest) in {zone_key(z.name) for z in rulebook.policy.flag_review_zones}
     return False
 
 

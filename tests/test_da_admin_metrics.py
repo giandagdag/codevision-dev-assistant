@@ -223,6 +223,21 @@ def test_11_40_an_empty_database_says_no_data_yet_everywhere(db_path):
         assert metric.value is None
 
 
+def test_g10_17_design_advice_counts_three_events_in_30_days(db_path):
+    request_id = new_request(db_path)
+    with open_db(db_path) as conn:
+        ensure_audit_table(conn)
+        for name, days in [("advice_given", 1)] * 3 + [("advice_switched", 2)] + [
+            ("advice_kept", 3)
+        ] * 2 + [("advice_given", 60)]:
+            insert_audit_event(conn, request_id, "system", name, {}, NOW - timedelta(days=days))
+
+    month = health_report(db_path, WINDOW_30_DAYS, NOW).design_advice
+
+    assert month.text == "3 given, 1 switched, 2 kept"
+    assert health_report(db_path, WINDOW_ALL, NOW).design_advice.value == 4
+
+
 def test_a_fresh_install_with_only_the_rulebook_tables_does_not_crash(db_path):
     # published_rulebook made the rulebook tables only: no request, build or Tester table yet.
     with open_db(db_path) as conn:

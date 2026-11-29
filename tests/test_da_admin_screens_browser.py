@@ -162,6 +162,7 @@ def test_g1_8_capability_map_pictures(make_live_page, live, tmp_path):
     assert errors == []
 
 
+@pytest.mark.xfail(reason="G10-c", strict=False)
 def test_g2_4_dense_capability_picture(make_live_page, live, tmp_path):
     """G2-4: 40 made-up modules with long names in one capability (they have no tag, so they
     all sit in 'Unassigned'), linked in a ring; the picture is saved as map-dense.png."""

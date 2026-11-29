@@ -146,7 +146,7 @@ def area_of_path(path: str) -> str:
         return AREA_CHARTER
     if path.startswith("rules["):
         return AREA_UI if path.startswith("rules[CV-UI-") else AREA_CODING
-    if path.startswith("golden_examples"):
+    if path.startswith(("golden_examples", "design_advice")):
         return AREA_CODING
     if path.startswith("brand_constants"):
         return AREA_UI

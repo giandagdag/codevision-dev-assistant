@@ -18,7 +18,7 @@ from pydantic_classes.da_rulebook_models import (
 )
 
 # Fix G5 P5 added the third zone to both seeds and to the defaults.
-ZONE_NAMES = ["Security", "Login", "Destructive data change"]
+ZONE_NAMES = ["Security", "Login", "Destructive change (data or code)"]  # renamed by G10 S3
 
 
 def with_policy(rulebook: Rulebook, **changes) -> Rulebook:

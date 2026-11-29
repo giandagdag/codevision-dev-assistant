@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from pydantic_classes.da_advice_models import AdviceItem
 from pydantic_classes.da_models import REQUEST_ID_PATTERN, Request
 from pydantic_classes.da_rule_conflict_models import Gap, RuleConflict
 
@@ -60,6 +61,9 @@ FIELD_LABELS: dict[str, str] = {
 
 CRITERION_ID_PATTERN = r"^AC-[1-9]\d*$"
 CriterionKind = Literal["success", "failure"]
+# Fix G10 P1: who reads the output (empty = not asked yet).
+OUTPUT_CONSUMERS: tuple[str, ...] = ("ai_search", "program", "person", "mixed", "none")
+OutputConsumer = Literal["", "ai_search", "program", "person", "mixed", "none"]
 CRITERION_PARTS: tuple[str, ...] = ("given", "when", "then")
 
 Speaker = Literal["developer", "assistant", "system"]
@@ -178,6 +182,12 @@ class RequestRecord(_Shape):
     # Fix G9 U6: "RX-n: <rule> allowed for <criterion>, approved by <senior>, <reason>". Written by
     # the app when a senior approves an exception; old records read as none.
     exceptions: list[str] = Field(default_factory=list)
+    # Fix G10 P1: what reads the output. Empty = not known yet (old records read as empty).
+    output_consumer: OutputConsumer = ""
+    # Fix G10 A3: the design advice given for this request (old records read as none).
+    advice_items: list[AdviceItem] = Field(default_factory=list)
+    # Fix G10 A7: "AV-n: switched|kept ..." lines, written by the app (old records read as none).
+    advice_notes: list[str] = Field(default_factory=list)
 
 
 class Ambiguity(_Shape):
@@ -256,6 +266,11 @@ class UnderstandSession(_Shape):
     gaps: list[Gap] = Field(default_factory=list)  # F1: cases no criterion covers (old = none)
     rule_check_state: Literal["not_run", "ok", "failed"] = "not_run"
     rule_check_for: str = ""
+    # Fix G10 A6/A8: the open design advice and the text it read (advice_fingerprint). Same idea
+    # as the rule check: advice is never trusted after the text changed. Old sessions: not run.
+    advice_open: list[AdviceItem] = Field(default_factory=list)
+    advice_state: Literal["not_run", "ok", "failed"] = "not_run"
+    advice_for: str = ""
     # Stored in its own column; goes up by 1 with every save (stale-save protection, rule R7).
     revision: int = Field(default=1, ge=1)
 

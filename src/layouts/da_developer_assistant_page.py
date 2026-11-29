@@ -128,6 +128,7 @@ DEMO_PAGE_BANNER = "Demo mode: made-up data, not CodeVision."
 EMPTY_TEXT = "Waiting for your answer"
 OTHER_PLACEHOLDER = "Other, type here"
 CRITERIA_TITLE = "Acceptance criteria (each one gets tested)"
+ADVICE_TITLE = "Design advice"
 CRITERIA_EMPTY = "Each success or negative case becomes a testable criterion"
 # What the developer reads for a "failure" criterion. The record keeps the kind "failure".
 NEGATIVE_LABEL = "Negative scenario"
@@ -1570,6 +1571,12 @@ def _summary_panel(view: UnderstandView | None) -> list:
                     empty=empty("references", "None provided (optional)"),
                 )
             ],
+        ),
+        *(  # G10 A6: only when advice was switched or kept
+            [parts.panel_section(ADVICE_TITLE, [_list_field(None, list(record.advice_notes),
+                                 False, "tabler:bulb")])]  # fmt: skip
+            if record and record.advice_notes
+            else []
         ),
         *(
             [dmc.Text(view.rule_check_note, size="xs", c=da_styles.MUTED, id="da-rule-check-note",

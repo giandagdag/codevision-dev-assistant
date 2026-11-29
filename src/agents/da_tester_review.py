@@ -15,6 +15,8 @@ from agents.da_approach_agent import fill_template
 from agents.da_build_agent import format_approach, format_cases
 from agents.da_build_checks import case_ids_from_method, find_test_methods
 from agents.da_guidance import guidance_block
+from agents.da_understand_advice import kept_by
+from agents.da_understand_advice import prompt_lines as advice_prompt_lines
 from agents.da_understand_rules import exception_ids, exception_prompt_lines
 from pydantic_classes.da_approach_models import ApproachVersion, TestCase
 from pydantic_classes.da_build_models import (
@@ -351,6 +353,9 @@ def split_findings(
             elif rx := allowed_by(base.cites, line_text, message, record):
                 severity = "fyi"
                 message = f"Allowed by {rx}. {message}"[:MESSAGE_LIMIT]
+            elif av := kept_by(base.cites, message, record):  # G10 A7
+                severity = "fyi"
+                message = f"Developer kept this ({av}). {message}"[:MESSAGE_LIMIT]
         result.append(
             Finding(
                 finding_id="T",
@@ -582,6 +587,7 @@ def build_review_prompt(data: ReviewInput, only_file: str | None = None) -> str:
     return (
         fill_template(REVIEW_PROMPT, values)
         + exception_prompt_lines(data.record)
+        + advice_prompt_lines(data.record)
         + guidance_block(data.senior_guidance)
     )
 
