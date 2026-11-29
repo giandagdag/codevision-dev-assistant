@@ -344,7 +344,36 @@ class FixWork:
 
 def _fix_name(branch: str) -> str:
     m = re.fullmatch(r"(?:auto/)?phase-(\w+?)-fix-(\d+)", branch)
+    if m and re.fullmatch(r"[a-z]", m.group(1)):  # 29 Nov: phase-g-fix-10 is "Fix G10"
+        return f"Fix {m.group(1).upper()}{m.group(2)}"
     return f"Phase {m.group(1)} fix {m.group(2)}" if m else branch
+
+
+REVIEW_ROUNDS = 3  # code review rounds a build may use (the house rule)
+EARLIER_LINE = "Earlier work: Phases 7 to 11 are all merged."
+
+
+def _same_branch(a: str, b: str) -> bool:
+    """phase-g-fix-9 and auto/phase-g-fix-9 are the same fix (builders have pushed both)."""
+    return bool(a) and a.removeprefix("auto/") == b.removeprefix("auto/")
+
+
+def _now_row(fix: FixWork, branch: str, queue) -> str:
+    """29 Nov: one Now row with its own bar. When the fix is the queue's running entry, the
+    queue's name, step total and share are used, so the two rows can never disagree."""
+    if queue and queue.now and _same_branch(queue.now_branch, branch):
+        parts = [f"`{bar(queue.now_percent)}` {queue.now_percent}%"]
+        for piece in queue.now_detail.split(", "):
+            if piece.startswith("review round "):
+                piece = f"code review {piece.removeprefix('review ')} of {REVIEW_ROUNDS}"
+            parts.append(piece)
+        parts.append(f"last commit {fix.last}")
+        return f"| Now: {queue.now} | {' · '.join(parts)} |"
+    parts = [f"step {fix.step}" if fix.step else "started"]
+    if fix.review:
+        parts.append(f"code review round {fix.review} fixes in")
+    parts.append(f"last commit {fix.last}")
+    return f"| Now: {fix.name} | {' · '.join(parts)} |"
 
 
 def fix_work(branch: str, git: Git) -> FixWork | None:
@@ -463,21 +492,20 @@ def build_body(i: Inputs) -> str:
         out.append(f"📌 For you later: {len(i.later)}")
     out += [f"> ⚠️ {w}" for w in i.warnings]
     out += ["", "| Progress | |", "|---|---|"]
+    now_shown = False
     if i.facts is None:
-        out.append(f"| Phases 7 to 11 | `{bar(100)}` 100% (all merged) |")
+        # 29 Nov: no "Phases 7 to 11: 100%" row any more. Next to a running fix it read as
+        # "everything is finished". It is one line under the table now (EARLIER_LINE).
         if i.fix:
-            parts = [f"step {i.fix.step}" if i.fix.step else "started"]
-            if i.fix.review:
-                parts.append(f"code review round {i.fix.review} fixes in")
-            parts.append(f"last commit {i.fix.last}")
-            out.append(f"| Now: {i.fix.name} | {' · '.join(parts)} |")
+            out.append(_now_row(i.fix, i.branch, i.queue))
+            now_shown = bool(i.queue and _same_branch(i.queue.now_branch, i.branch))
     else:
         progress = phase_progress(i.facts)
         out.append(f"| Phases 7 to 11 | `{bar(i.overall)}` {i.overall}% "
                    f"(now: Phase {i.facts.phase}; order {', '.join(map(str, PHASES))}) |")
         out.append(f"| Phase {i.facts.phase} | {progress.line()} |")
     if i.queue:  # 17 Nov: share of the agreed fix list done, from ops/work_queue.json
-        out.append(i.queue.row(bar))
+        out.append(i.queue.row(bar, short=now_shown))
         then = i.queue.next_row()
         if then:
             out.append(then)
@@ -487,6 +515,8 @@ def build_body(i: Inputs) -> str:
     out.append(_usage_row("Usage weekly", weekly, usage_guard.WEEKLY_STOP, i))
     if i.usage is not None:
         out.append(_credits_row(i.usage))
+    if i.facts is None:
+        out += ["", EARLIER_LINE]
     out += ["", "### Questions for you (block only when the top line says WAITING)"]
     out += [f"- {x.link()}" for x in i.needs_gian] or ["None."]
     out += ["", "### For you later (does not block)"]

@@ -1,18 +1,155 @@
 {
-  "title": "Fix queue (since 14 Nov)",
-  "note": "Edited by Claude chat or Gian only. size = planned steps (an estimate until the plan exists). Order = build order. 19 Nov: the upgrade waits for a design talk and a spec in chat; the team does not start it until its tracking issue says Go.",
-  "items": [
-    {"name": "Fix batch B1", "branch": "auto/phase-b1-fixes", "size": 16, "plan": "specs/fix-b1-plan.md", "done": true},
-    {"name": "Phase 11 fix 1", "branch": "phase-11-fix-1", "size": 18, "plan": "specs/phase-11-fix-1-plan.md", "done": true},
-    {"name": "Phase 11 fix 2", "branch": "phase-11-fix-2", "size": 9, "plan": "specs/phase-11-fix-2-plan.md", "done": true},
-    {"name": "Fix batch C", "branch": "phase-c-fixes", "size": 8, "plan": "specs/fix-batch-c-plan.md", "done": true},
-    {"name": "Fix D1 (test report)", "branch": "phase-d1-test-report", "size": 14, "plan": "specs/fix-d1-test-report-plan.md", "done": true},
-    {"name": "Phase 11 fix 3", "branch": "phase-11-fix-3", "size": 18, "plan": "specs/phase-11-fix-3-plan.md", "done": true},
-    {"name": "Fix batch B2 (screens)", "branch": "phase-b2-screens", "size": 18, "plan": "specs/fix-batch-b2-plan.md", "done": true},
-    {"name": "Fix NP (#100, test file cannot load)", "branch": "fix-not-proven", "size": 5, "plan": "specs/fix-not-proven-plan.md", "done": true},
-    {"name": "Index, catalog and versioning upgrade (#101)", "branch": "phase-g-index-graph", "size": 20, "plan": "specs/index-catalog-versioning-plan.md", "done": true},
-    {"name": "Fix G1 (Upgrade G follow-ups)", "branch": "phase-g-fix-1", "size": 8, "plan": "specs/fix-g-1-plan.md", "done": true},
-    {"name": "Fix G2 (P38, P39, idle state)", "branch": "phase-g-fix-2", "size": 5, "plan": "specs/fix-g-2-plan.md", "done": true},
-    {"name": "Fix G3 (tests use CodeVision's Python)", "branch": "phase-g-fix-3", "size": 6, "plan": "specs/fix-g-3-plan.md"}
-  ]
+ "title": "Fix queue (since 14 Nov)",
+ "note": "Edited by Claude chat or Gian only. size = planned steps (an estimate until the plan exists). Order = build order. 19 Nov: the upgrade waits for a design talk and a spec in chat; the team does not start it until its tracking issue says Go. 27 Nov: G3 to G9 added by Claude chat (issue #111); sizes for G4 to G7 are estimates. 29 Nov: G10 added by Claude chat (size is an estimate).",
+ "items": [
+  {
+   "name": "Fix batch B1",
+   "branch": "auto/phase-b1-fixes",
+   "size": 16,
+   "plan": "specs/fix-b1-plan.md",
+   "done": true
+  },
+  {
+   "name": "Phase 11 fix 1",
+   "branch": "phase-11-fix-1",
+   "size": 18,
+   "plan": "specs/phase-11-fix-1-plan.md",
+   "done": true
+  },
+  {
+   "name": "Phase 11 fix 2",
+   "branch": "phase-11-fix-2",
+   "size": 9,
+   "plan": "specs/phase-11-fix-2-plan.md",
+   "done": true
+  },
+  {
+   "name": "Fix batch C",
+   "branch": "phase-c-fixes",
+   "size": 8,
+   "plan": "specs/fix-batch-c-plan.md",
+   "done": true
+  },
+  {
+   "name": "Fix D1 (test report)",
+   "branch": "phase-d1-test-report",
+   "size": 14,
+   "plan": "specs/fix-d1-test-report-plan.md",
+   "done": true
+  },
+  {
+   "name": "Phase 11 fix 3",
+   "branch": "phase-11-fix-3",
+   "size": 18,
+   "plan": "specs/phase-11-fix-3-plan.md",
+   "done": true
+  },
+  {
+   "name": "Fix batch B2 (screens)",
+   "branch": "phase-b2-screens",
+   "size": 18,
+   "plan": "specs/fix-batch-b2-plan.md",
+   "done": true
+  },
+  {
+   "name": "Fix NP (#100, test file cannot load)",
+   "branch": "fix-not-proven",
+   "size": 5,
+   "plan": "specs/fix-not-proven-plan.md",
+   "done": true
+  },
+  {
+   "name": "Index, catalog and versioning upgrade (#101)",
+   "branch": "phase-g-index-graph",
+   "size": 20,
+   "plan": "specs/index-catalog-versioning-plan.md",
+   "done": true
+  },
+  {
+   "name": "Fix G1 (Upgrade G follow-ups)",
+   "branch": "phase-g-fix-1",
+   "size": 8,
+   "plan": "specs/fix-g-1-plan.md",
+   "done": true
+  },
+  {
+   "name": "Fix G2 (P38, P39, idle state)",
+   "branch": "phase-g-fix-2",
+   "size": 5,
+   "plan": "specs/fix-g-2-plan.md",
+   "done": true
+  },
+  {
+   "name": "Fix G3 (tests use CodeVision's Python)",
+   "branch": "phase-g-fix-3",
+   "size": 6,
+   "plan": "specs/fix-g-3-plan.md",
+   "done": true
+  },
+  {
+   "name": "Fix G4 (Nov 20 findings A1 to A8)",
+   "branch": "phase-g-fix-4",
+   "size": 10,
+   "plan": "specs/fix-g-4-plan.md",
+   "done": true
+  },
+  {
+   "name": "Fix G5 (W21 findings)",
+   "branch": "auto/phase-g-fix-5",
+   "size": 10,
+   "plan": "specs/fix-g-5-plan.md",
+   "done": true
+  },
+  {
+   "name": "Fix G6 (W21-18, 20, 23)",
+   "branch": "phase-g-fix-6",
+   "size": 10,
+   "plan": "specs/fix-g-6-plan.md",
+   "done": true
+  },
+  {
+   "name": "Fix G7 (W21-24 to 28)",
+   "branch": "auto/phase-g-fix-7",
+   "size": 10,
+   "plan": "specs/fix-g-7-plan.md",
+   "done": true
+  },
+  {
+   "name": "Fix G8 (W25-1 snippet)",
+   "branch": "auto/phase-g-fix-8",
+   "size": 5,
+   "plan": "specs/fix-g-8-plan.md",
+   "done": true
+  },
+  {
+   "name": "Fix G9 (W26-1 to 8, rulebook at Understand) + finish",
+   "branch": "phase-g-fix-9",
+   "size": 27,
+   "plan": "specs/fix-g-9-plan.md",
+   "done": true
+  },
+  {
+   "name": "Fix G10 (advisor check, director questions 29 Nov)",
+   "branch": "phase-g-fix-10",
+   "size": 20,
+   "plan": "specs/fix-g-10-plan.md",
+   "done": false
+  },
+  {
+   "name": "Fix G11 (map walk, Find related, how placed)",
+   "branch": "phase-g-fix-11",
+   "size": 16,
+   "plan": "specs/fix-g-11-plan.md",
+   "done": false,
+   "spec": "logs/queued/fix-g-11.md"
+  },
+  {
+   "name": "Upgrade H (rule impact report, Publish, quick rule undo)",
+   "branch": "phase-upgrade-h",
+   "size": 18,
+   "plan": "specs/upgrade-h-plan.md",
+   "done": false,
+   "spec": "logs/queued/upgrade-h.md"
+  }
+ ]
 }

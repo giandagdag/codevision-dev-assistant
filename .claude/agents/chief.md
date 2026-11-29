@@ -48,6 +48,13 @@ STATUS.md is not in git (fix 6). Never add or commit it.
 **Never write, edit or trust a `Running:` line.** Only the tick owns it: it writes the line from the
 real start time when a worker starts, and deletes it when the worker ends. If you see one, check
 `ops/state/running.json` (or the Log) instead of believing the line.
+**The fix queue decides what comes next (29 Nov, Gian's order: never miss a queued fix).** After a
+PR is merged, and before you ever set `idle`, read `ops/work_queue.json`. The first entry that is not
+`"done": true` and whose branch is not merged into `auto/phases-7-10` is the next job. Its spec is
+the entry's `spec` path, else `specs/<branch name without phase->.md`. A spec under `logs/queued/` is
+copied into `specs/` and committed as the first commit on the new branch. Set Next to that builder
+job with chief_tick.py next. Set `idle` only when every entry is done or merged. Never edit the
+queue file (the chat marks entries done); a `- Queue:` line under "Where we are" is a reminder only.
 When the queue is empty (the last batch merged, nothing approved next), set Next to
 `idle: <why>` with chief_tick.py next. The tick then rests (zero tokens, no stall alarm) and the
 board shows IDLE. Never use "wait for Gian" without an open question for him.

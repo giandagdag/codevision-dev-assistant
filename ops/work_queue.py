@@ -3,9 +3,11 @@
 AS400 comparison: a job queue display. Each entry is a fix batch; the bar shows the share of the
 whole queue that has ended normally, plus how far the running entry is.
 
-The list lives in `ops/work_queue.json` (committed). Claude chat or Gian edit it; the builder never
-does (guard files). It is read from `origin/auto/phases-7-10` first, so a new entry pushed there
-shows on the board without waiting for the laptop's branch, then from the working folder.
+The list lives in `ops/work_queue.json`. Claude chat or Gian edit it; the builder never does (guard
+files). Both copies are read: the working folder (where the chat adds new fixes, often before they
+are committed) and `origin/auto/phases-7-10` (a newer pushed list). The copy with MORE entries wins,
+the working folder on a tie (29 Nov: the board said "12 of 12 done" from the old pushed copy while
+the laptop's list had 20 entries and two still to build). Entries are only added, never removed.
 
 An entry is done when its JSON says `"done": true`, or its branch is merged into the merge base
 (`merge-base --is-ancestor`), or a merge commit on the merge base names its branch (the branch may
@@ -43,10 +45,13 @@ class QueueView:
     now: str = ""  # the running entry, "" when all are done
     now_detail: str = ""
     upcoming: tuple[str, ...] = ()
+    now_percent: int = 0  # 29 Nov: the running entry's own bar, for the board's Now row
+    now_branch: str = ""
 
-    def row(self, bar: Callable[[int], str]) -> str:
-        tail = f" · now: {self.now}" + (f" ({self.now_detail})" if self.now_detail else "") \
-            if self.now else " · all done"
+    def row(self, bar: Callable[[int], str], short: bool = False) -> str:
+        """`short`: the Now row already shows the running entry's steps, so name it only."""
+        detail = f" ({self.now_detail})" if self.now_detail and not short else ""
+        tail = f" · now: {self.now}{detail}" if self.now else " · all done"
         return (f"| {self.title} | `{bar(self.percent)}` {self.percent}% · "
                 f"{self.done_count} of {self.total_count} done{tail} |")
 
@@ -62,12 +67,18 @@ def _try(git: Git, args: list[str]) -> str | None:
 
 
 def load(git: Git, root: Path, base: str) -> tuple[str, list[Entry]] | None:
-    text = _try(git, ["show", f"origin/{base}:{QUEUE_PATH}"])
+    try:
+        local = _parse((root / QUEUE_PATH).read_text(encoding="utf-8"))
+    except OSError:
+        local = None
+    found = [q for q in (local, _parse(_try(git, ["show", f"origin/{base}:{QUEUE_PATH}"]))) if q]
+    # max() keeps the first of equals, so the working folder wins a tie
+    return max(found, key=lambda q: len(q[1])) if found else None
+
+
+def _parse(text: str | None) -> tuple[str, list[Entry]] | None:
     if text is None:
-        try:
-            text = (root / QUEUE_PATH).read_text(encoding="utf-8")
-        except OSError:
-            return None
+        return None
     try:
         data = json.loads(text)
         entries = [Entry(str(e["name"]), str(e["branch"]), max(1, int(e.get("size", 1))),
@@ -168,10 +179,10 @@ def view(git: Git, root: Path, base: str) -> QueueView | None:
     total = sum(e.size for e in entries)
     done_size = Fraction(sum(e.size for e, f in zip(entries, finished, strict=True) if f))
     waiting = [e for e, f in zip(entries, finished, strict=True) if not f]
-    now, detail = "", ""
+    now, detail, now_percent, now_branch = "", "", 0, ""
     if waiting:
         share, detail = _running(git, root, waiting[0], base)
         done_size += share * waiting[0].size
-        now = waiting[0].name
+        now, now_percent, now_branch = waiting[0].name, int(share * 100), waiting[0].branch
     return QueueView(title, int(done_size * 100 / total), sum(finished), len(entries), now,
-                     detail, tuple(e.name for e in waiting[1:]))
+                     detail, tuple(e.name for e in waiting[1:]), now_percent, now_branch)

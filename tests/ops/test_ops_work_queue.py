@@ -104,3 +104,44 @@ def test_origin_base_is_used_before_a_stale_local_base(tmp_path):
     git = FakeGit(logs={f"origin/{BASE}..origin/phase-c-fixes": "C step 1\n",
                         f"{BASE}..phase-c-fixes": "C1/C2/C3/C4: old batch\nreview round 3\n"})
     assert wq.view(git, tmp_path, BASE).now_detail == "step 1 of 4"
+
+
+# ---- 29 Nov: the laptop's list wins over an older pushed copy --------------------------------
+
+
+def _local(tmp_path, queue):
+    (tmp_path / "ops").mkdir(exist_ok=True)
+    (tmp_path / "ops" / "work_queue.json").write_text(json.dumps(queue), encoding="utf-8")
+
+
+def test_the_longer_local_list_wins_over_the_pushed_copy(tmp_path):
+    longer = {**QUEUE, "items": [*QUEUE["items"], {"name": "Fix G11", "branch": "g11", "size": 5}]}
+    _local(tmp_path, longer)
+    v = wq.view(FakeGit(), tmp_path, BASE)  # origin has only the 3 entries of QUEUE
+    assert v.total_count == 4
+    assert v.upcoming == ("Fix D1", "Fix G11")
+
+
+def test_a_longer_pushed_copy_still_wins(tmp_path):
+    _local(tmp_path, {**QUEUE, "items": QUEUE["items"][:2]})
+    assert wq.view(FakeGit(), tmp_path, BASE).total_count == 3
+
+
+def test_on_a_tie_the_local_list_is_used(tmp_path):
+    local = json.loads(json.dumps(QUEUE))
+    local["items"][1]["done"] = True  # the chat marked Batch C done on the laptop only
+    _local(tmp_path, local)
+    assert wq.view(FakeGit(), tmp_path, BASE).done_count == 2
+
+
+def test_the_running_entry_carries_its_own_percent_and_branch(tmp_path):
+    git = FakeGit(logs={f"origin/{BASE}..origin/phase-c-fixes": "Batch C step 2\nreview round 1\n"})
+    v = wq.view(git, tmp_path, BASE)
+    assert (v.now_percent, v.now_branch) == (50, "phase-c-fixes")  # 10 + 70*2/4 + 5
+
+
+def test_the_short_row_names_the_running_entry_without_its_steps(tmp_path):
+    git = FakeGit(logs={f"origin/{BASE}..origin/phase-c-fixes": "Batch C step 2\n"})
+    v = wq.view(git, tmp_path, BASE)
+    assert "now: Batch C (step 2 of 4)" in v.row(sb.bar)
+    assert v.row(sb.bar, short=True).endswith("· now: Batch C |")

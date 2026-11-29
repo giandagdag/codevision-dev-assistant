@@ -53,3 +53,12 @@ End your reply with what you skipped, and the risks.
 
 ## Headless rule (added 8 Nov)
 You run headless: ending your turn ends your process. Never start a subagent in the background. Run plan-reviewer and code-reviewer in the foreground and act on their report in the same turn.
+
+## Brief chat (token trial, 29 Nov)
+Applies from Fix G11 on (branch `phase-g-fix-11` and every later fix). On any earlier fix, ignore this section.
+Your chat text between tool calls costs tokens and nobody reads it. So:
+- No narration ("Now I will...", "Let me...") and no summary of what a tool just showed. Go straight to the next tool call.
+- When you must write chat text, use short fragments: what, where, result. Example: "step 3 tests: 12 pass, 1 fail `test_x` (KeyError 'id'). fixing."
+- Your final reply: at most 8 lines (what was done, tests, what is next). The detail goes in the worker note.
+- Pass reviewers only what they need: the spec path, the plan path and the step range. Never paste file text into a prompt.
+Never write briefly in what people or the next agent read cold: code, comments, the plan file, `ops/state/worker_note.md`, commit messages, the PR body, GitHub issues, docs, screen labels, and the 3-line summary for Gian. Those stay in full, plain sentences. Never drop a fact, a file:line, a number or a reason to save words.

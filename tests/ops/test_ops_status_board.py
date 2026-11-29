@@ -708,3 +708,52 @@ def test_next_idle_shows_a_calm_idle_line_not_waiting(tmp_path):
     f.write_text("# S\n- Next: idle: queue empty after Fix G1\n## Log\n", encoding="utf-8")
     assert build("idle", status_file=f).splitlines()[0] == (
         "## ⚪ IDLE: queue empty, waiting for your next job")
+
+
+# ---- 29 Nov: a board that says what is really happening -------------------------------------
+
+
+def test_fix_names_read_like_the_queue():
+    assert sb._fix_name("phase-g-fix-10") == "Fix G10"
+    assert sb._fix_name("auto/phase-g-fix-9") == "Fix G9"
+    assert sb._fix_name("phase-11-fix-1") == "Phase 11 fix 1"  # numbered phases keep their name
+
+
+def _all_merged_inputs(**kw):
+    fix = sb.FixWork("Fix G10", "16", 2, "10:10")
+    return sb.Inputs("launched", NOW, next_text="builder continue G10", fix=fix,
+                     branch="phase-g-fix-10", **kw)
+
+
+def _queue(now_branch="phase-g-fix-10"):
+    from work_queue import QueueView
+    return QueueView("Fix queue (since 14 Nov)", 91, 18, 20, "Fix G10 (advisor check)",
+                     "step 16 of 16, review round 2", ("Fix G11 (map walk)",), 90, now_branch)
+
+
+def test_all_phases_merged_shows_no_100_percent_row_only_a_line_below():
+    body = sb.build_body(_all_merged_inputs())
+    assert "| Phases 7 to 11 |" not in body
+    assert sb.EARLIER_LINE in body
+
+
+def test_the_running_fix_gets_one_now_row_with_its_own_bar_from_the_queue():
+    body = sb.build_body(_all_merged_inputs(queue=_queue()))
+    assert ("| Now: Fix G10 (advisor check) | `▓▓▓▓▓▓▓▓▓░` 90% · step 16 of 16 · "
+            "code review round 2 of 3 · last commit 10:10 |") in body
+    assert "| Fix queue (since 14 Nov) | `▓▓▓▓▓▓▓▓▓░` 91% · 18 of 20 done · now: " \
+        "Fix G10 (advisor check) |" in body
+    assert "| Then | Fix G11 (map walk) |" in body
+    # the Now row comes before the queue row
+    assert body.index("| Now:") < body.index("| Fix queue")
+
+
+def test_auto_prefix_on_either_side_still_matches_the_queue_entry():
+    body = sb.build_body(_all_merged_inputs(queue=_queue("auto/phase-g-fix-10")))
+    assert "| Now: Fix G10 (advisor check) | `" in body
+
+
+def test_a_fix_outside_the_queue_keeps_the_plain_now_row():
+    body = sb.build_body(_all_merged_inputs(queue=_queue("phase-c-fixes")))
+    assert "| Now: Fix G10 | step 16 · code review round 2 fixes in · last commit 10:10 |" in body
+    assert "now: Fix G10 (advisor check) (step 16 of 16, review round 2)" in body

@@ -47,3 +47,11 @@ Severities:
 - FYI: a suggestion
 
 End with a 3-line plain-language summary for Gian, who is new to Python.
+
+## Brief report (token trial, 29 Nov)
+Applies from Fix G11 on (branch `phase-g-fix-11` and every later fix). On any earlier fix, ignore this section.
+- No preamble, no restating the spec or the plan, no praise. Start with the verdict line.
+- Table cells in short fragments. "Why it matters" and "Suggested fix" at most one short sentence each.
+- At most 5 FYI rows; drop the rest.
+- Keep the verdict, every Must fix and Should fix, each exact location, and the "Done when" table complete.
+Never write briefly in what people or the next agent read cold: code, comments, the plan file, `ops/state/worker_note.md`, commit messages, the PR body, GitHub issues, docs, screen labels, and the 3-line summary for Gian. Those stay in full, plain sentences. Never drop a fact, a file:line, a number or a reason to save words.
