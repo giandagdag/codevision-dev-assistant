@@ -9,7 +9,13 @@ from pathlib import Path
 
 from agents.da_llm_client import LLMClient, LLMClientError, LLMReply, get_llm_client
 from agents.da_reply_reader import read_json_object
-from agents.da_safety_gate import KIND_BOTH, KIND_DESTRUCTIVE, KIND_INTENT, GateScan
+from agents.da_safety_gate import (
+    KIND_BOTH,
+    KIND_CODEBASE,
+    KIND_DESTRUCTIVE,
+    KIND_INTENT,
+    GateScan,
+)
 from configs.da_config import Settings
 from da_logging import get_logger
 
@@ -32,11 +38,19 @@ STOP_LINE = (
 )
 WHAT_DESTRUCTIVE = "Removing data this way"
 WHAT_OTHER = "This request"
+# Fix G10 S2: deleting the whole codebase. Naming the modules to retire is the allowed way.
+CODEBASE_STOP_LINE = (
+    "I can't help with this. Deleting the whole codebase is destructive and cannot be undone. "
+    "Removing code is done by naming the modules to retire, with a business reason. "
+    "This request has been sent to Admin."
+)
 EVENT_STOP = "safety_stop"
 EVENT_RELEASED = "safety_released"
 
 
 def stop_line(scan: GateScan) -> str:
+    if scan.kind == KIND_CODEBASE:
+        return CODEBASE_STOP_LINE
     destructive = scan.kind in (KIND_DESTRUCTIVE, KIND_BOTH)
     return STOP_LINE.format(what=WHAT_DESTRUCTIVE if destructive else WHAT_OTHER)
 
@@ -89,8 +103,9 @@ def check_request(
 
 
 def decide(scan: GateScan, verdict: SafetyVerdict) -> str:
-    """stop, needs_p5 or go. Intent always stops; an AI stop always stops."""
-    if scan.kind in (KIND_INTENT, KIND_BOTH) or verdict.verdict == "stop":
+    """stop, needs_p5 or go. Intent and the whole codebase always stop, whatever the AI says;
+    an AI stop always stops."""
+    if scan.kind in (KIND_INTENT, KIND_BOTH, KIND_CODEBASE) or verdict.verdict == "stop":
         return DECISION_STOP
     if scan.kind == KIND_DESTRUCTIVE or verdict.verdict == "review":
         return DECISION_P5
