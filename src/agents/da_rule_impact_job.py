@@ -206,8 +206,8 @@ def other_notes(report: dict) -> list[str]:
     for scan in report["constant_scans"]:
         if scan["reads_from_styles"]:
             lines.append(
-                f"{scan['name']} changes by itself in {scan['reads_from_styles']} modules that "
-                "read it from styles."
+                f"{scan['name']} changes by itself in {scan['reads_from_styles']} "
+                f"module{'s' if scan['reads_from_styles'] != 1 else ''} that read it from styles."
             )
         if scan["note"]:
             lines.append(scan["note"])

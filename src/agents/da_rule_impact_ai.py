@@ -89,11 +89,12 @@ def ai_check_rule(
         "modules": [], "could_not_check": [], "note": "",
     }
     try:
+        if index is None:
+            raise SearchNotConfiguredError("no index")
         paths = shortlist(index, rule, modules)
         client = client or get_tester_client(settings, STEP, tester_model)
     except (
         SearchNotConfiguredError, IndexFormatError, ConfigError, LLMClientError, KeyError, OSError,
-        AttributeError,  # no index at all (None)
     ):
         logger.warning("Rule impact: the AI check could not start")
         result["note"] = NO_INDEX_NOTE

@@ -166,3 +166,9 @@ def test_h23_the_scan_never_writes_under_the_source_folder(tmp_path, db_path, pu
     assert before == after
     for file in src.rglob("*"):
         file.chmod(stat.S_IWRITE | stat.S_IREAD)
+
+
+def test_a_capital_re_prefix_is_a_regular_expression_in_the_scan():
+    from agents.da_rule_impact import scan_text
+
+    assert scan_text({"a.py": "x = 1"}, ["RE:^x"])

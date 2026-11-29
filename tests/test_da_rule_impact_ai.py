@@ -132,3 +132,9 @@ def test_read_answer_keeps_only_real_line_numbers():
 
     assert answer == {"breaks": "unsure", "lines": [3, 7]}
     assert read_answer('{"breaks": "maybe"}') is None
+
+
+def test_a_missing_index_gives_the_note(make_settings):
+    result = ai_check_rule(make_settings(), RULE, {"a.py": "x"}, None, client=ScriptedClient([]))
+
+    assert result["note"] == NO_INDEX_NOTE and result["checked"] == 0
