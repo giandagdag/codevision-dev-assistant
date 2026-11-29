@@ -46,6 +46,17 @@ def test_click_on_a_step_cuts_the_trail():
     assert next_state(MAP_BACK_ID, new, None, None)["module"] == "m0"
 
 
+def test_jump_to_module_opens_level_3_pushes_the_trail_and_back_returns():
+    from layouts.da_capability_map_view import MAP_JUMP_ID, module_names
+
+    graph = {"files": {"a.py": {"module": "zeta"}, "b.py": {"module": "alpha"}}}
+    assert module_names(graph) == ["alpha", "zeta"] and module_names(None) == []
+    state = next_state(MAP_JUMP_ID, _walk("m0"), None, "zeta")
+    assert state["module"] == "zeta" and state["trail"] == [{"cap": "Markdown", "module": "m0"}]
+    assert next_state(MAP_BACK_ID, state, None, None)["module"] == "m0"
+    assert next_state(MAP_JUMP_ID, START_STATE, None, "zeta")["module"] == "zeta"
+
+
 def test_search_hit_pushes_the_trail_and_old_state_without_trail_reads():
     state = _walk("m0")
     new = next_state("da-map-hit", state, None, "m9")

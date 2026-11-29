@@ -107,6 +107,9 @@ MAP_TWO_STEPS_ID = "da-map-two-steps"  # G11 W7
 MAP_TOP_BUTTON_ID = "da-map-top-button"  # G11 W4 ("da-map-top" is a switch)
 CRUMB_STEP_TYPE = "da-map-crumb-step"
 CRUMB_MAX = 6
+MAP_JUMP_ID = "da-map-jump"  # G11 W5
+JUMP_LABEL = "Jump to module"
+JUMP_LIMIT = 50
 TOP_LABEL = "Top"
 TWO_STEPS_LABEL = "Show who is affected 2 steps away"
 
@@ -353,6 +356,11 @@ def search_hits(graph: dict | None, text: str) -> list[str]:
     return search(graph, text)[:20]
 
 
+def module_names(graph: dict | None) -> list[str]:
+    """Every module name, for the Jump to module box."""
+    return sorted({e["module"] for e in (graph or {}).get("files", {}).values()})
+
+
 def filter_options(graph: dict | None, tags: dict) -> list[str]:
     """Capability names for the filter, 'Unassigned' always last."""
     nodes = capabilities_view(graph, tags).nodes
@@ -426,6 +434,8 @@ def map_shell() -> html.Div:
          dmc.Text(id=MAP_CRUMB_ID, size="sm", c=da_styles.MUTED),
          dmc.TextInput(id=MAP_SEARCH_ID, placeholder="Search module or function name",
                        debounce=True, size="xs", w=280),
+         dmc.Select(id=MAP_JUMP_ID, placeholder=JUMP_LABEL, data=[], searchable=True,
+                    limit=JUMP_LIMIT, size="xs", w=220),
          dmc.Select(id=MAP_FILTER_ID, placeholder="Capability filter", data=[], clearable=True,
                     size="xs", w=220)],
         p="md",

@@ -1,7 +1,7 @@
 """Wires the capability map page (Upgrade G, G4c/d). Read only: nothing here writes anything."""
 
 import dash_mantine_components as dmc
-from dash import ALL, Input, Output, State, ctx
+from dash import ALL, Input, Output, State, ctx, no_update
 
 from agents.da_admin_index import index_dir
 from agents.da_admin_tag_store import read_tags
@@ -27,6 +27,7 @@ from layouts.da_capability_map_view import (
     MAP_GRAPH_ID,
     MAP_HITS_ID,
     MAP_HOOK_ID,
+    MAP_JUMP_ID,
     MAP_LEGEND_ID,
     MAP_MIN_CALLS_ID,
     MAP_NOTE_ID,
@@ -58,6 +59,7 @@ from layouts.da_capability_map_view import (
     go_back,
     legend_view,
     links_table_view,
+    module_names,
     open_focus,
     panel_lines,
     pick_view,
@@ -119,6 +121,7 @@ def register_da_capability_map_callbacks(app) -> None:
         Output(MAP_STATE_ID, "data"),
         Input(MAP_BACK_ID, "n_clicks"),
         Input(MAP_TOP_BUTTON_ID, "n_clicks"),
+        Input(MAP_JUMP_ID, "value"),
         Input({"type": CRUMB_STEP_TYPE, "index": ALL}, "n_clicks"),
         Input(MAP_OPEN_ID, "n_clicks"),
         Input(MAP_CLEAR_ID, "n_clicks"),
@@ -129,19 +132,37 @@ def register_da_capability_map_callbacks(app) -> None:
         State(MAP_STATE_ID, "data"),
         prevent_initial_call=True,
     )
-    def move(_back, _top, _crumbs, _open, _clear, tap, _hits, _chips, _bg, state):
+    def move(_back, _top, jump, _crumbs, _open, _clear, tap, _hits, _chips, _bg, state):
         tapped = (tap or {}).get("data")
         stamp = (tap or {}).get("timeStamp") or 0
         trigger = ctx.triggered_id
         picked = None
+        if trigger == MAP_JUMP_ID:
+            if not jump:  # the box was just emptied after a jump
+                return no_update
+            picked = jump
         if isinstance(trigger, dict):
             picked = trigger["index"] if trigger["type"] == CRUMB_STEP_TYPE else trigger["name"]
             clicks = {CRUMB_STEP_TYPE: _crumbs, CHIP_TYPE: _chips}.get(trigger["type"], _hits)
             if not any(clicks):
                 return state  # the list was redrawn: not a real click
-        known = (MAP_BACK_ID, MAP_TOP_BUTTON_ID, MAP_OPEN_ID, MAP_CLEAR_ID, MAP_GRAPH_ID, MAP_BG_ID)
+        known = (MAP_BACK_ID, MAP_TOP_BUTTON_ID, MAP_JUMP_ID, MAP_OPEN_ID, MAP_CLEAR_ID,
+                 MAP_GRAPH_ID, MAP_BG_ID)
         kind = trigger if trigger in known else (trigger or {}).get("type", HIT_TYPE)
         return next_state(kind, state, tapped, picked, stamp)
+
+    @app.callback(
+        Output(MAP_JUMP_ID, "data"),
+        Output(MAP_JUMP_ID, "value"),
+        Input(LOCATION_ID, "pathname"),
+        Input(MAP_STATE_ID, "data"),
+    )
+    def fill_jump(pathname, _state):
+        """The module list, and the box emptied after each jump so the same module can be picked
+        again later."""
+        if pathname != MAP_PATH:
+            return [], None
+        return module_names(load_graph(index_dir())), None
 
     # G6 C4: hook the picture once it is drawn, so a click on empty space clears the focus
     app.clientside_callback(
