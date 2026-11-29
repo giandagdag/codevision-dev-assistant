@@ -23,6 +23,9 @@ WHEN_FORM = re.compile(
     r"^output read by (?P<consumer>[\w ]+?) and (?P<word>[\w -]+?) is asked$", re.I
 )
 ALIASES = {"md": "markdown"}  # the same format under two names
+# Formats that are nearly always what is read in ("An Excel module that creates markdown"), so plain
+# code never backs an output rule on them; the AI still sees them.
+INPUT_FORMATS = ("excel", "xlsx")
 OUTPUT_CUES = (
     "write", "writes", "save", "saves", "export", "exports", "output", "outputs", "produce",
     "produces", "generate", "generates", "create", "creates", "print", "prints", "return",
@@ -105,7 +108,7 @@ def rule_backed_advice(
     texts = texts_of(record)
     for rule in rulebook.design_advice:
         for match in broken_matches(rule, record, matches):
-            if not _asked_as_output(match, texts):
+            if match.word in INPUT_FORMATS or not _asked_as_output(match, texts):
                 continue
             item = AdviceItem(
                 about=match.place, asked=match.word, suggest=answers(rule)[0], why=rule.why,
@@ -174,4 +177,4 @@ def final_advice(
         for item in keep_real_advice(from_ai, record, rulebook, matches)
         if (item.about, _canon(item.asked)) not in seen
     ]
-    return [*backed, *extra[:ADVICE_LIMIT]]
+    return [*backed, *extra][:ADVICE_LIMIT]  # A3/G10-10: two items at most, rule-backed first

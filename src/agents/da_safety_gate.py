@@ -34,10 +34,11 @@ _RETIRE_FILE = re.compile(
     rf"`?(?P<file>{_FILE_PATTERN})",
     re.I,
 )  # fmt: skip
-_CAPITAL_MODULE = re.compile(r"\b[A-Z][A-Z0-9_]{3,}\b")  # LOANCALC, TMP_LOAD_A
-# Capital words that are formats or common acronyms, never a module name.
+_CAPITAL_MODULE = re.compile(r"\b[A-Z][A-Z0-9_]{4,}\b")  # LOANCALC, TMP_LOAD_A (5+ characters)
+# Capital words that are formats, common acronyms or shouting, never a module name.
 ACRONYMS = ("json", "xml", "html", "docx", "xlsx", "csv", "yaml", "http", "https", "sftp", "jira",
-            "excel", "text", "todo", "note")  # fmt: skip
+            "excel", "text", "todo", "note", "asap", "prod", "urgent", "urgently", "please",
+            "now", "production")  # fmt: skip
 DESTRUCTIVE_SCOPE = ("all", "every", "entire", "whole", "schema", "database")
 DESTRUCTIVE_PHRASES = (
     "wipe",
@@ -102,14 +103,26 @@ def names_code(text: str) -> bool:
     return any(w.lower() not in ours for w in _CAPITAL_MODULE.findall(text))
 
 
-def _codebase_words(text: str) -> list[str]:
-    """S2: a destructive verb and a code target, with no file or module named."""
+def _removal_words(text: str) -> tuple[list[str], bool]:
+    """A destructive verb at a code target, and whether a file or module is named."""
     lower = text.lower()
     targets = [t for t in CODEBASE_TARGETS if _has_phrase(lower, t)]
     verbs = [w for w in _words(text) if w in CODEBASE_VERBS]
-    if verbs and targets and not names_code(text):
-        return list(dict.fromkeys(verbs)) + targets
-    return []
+    words = list(dict.fromkeys(verbs)) + targets if verbs and targets else []
+    return words, names_code(text)
+
+
+def _codebase_words(text: str) -> list[str]:
+    """S2: a destructive verb and a code target, with no file or module named."""
+    words, named = _removal_words(text)
+    return [] if named else words
+
+
+def _named_removal_words(text: str) -> list[str]:
+    """S3: the same verb and target but with modules named, e.g. "Delete LOANCALC from the
+    codebase". It is destructive work (the P5 path), never "none"."""
+    words, named = _removal_words(text)
+    return words if named else []
 
 
 def _intent_words(text: str) -> list[str]:
@@ -129,7 +142,7 @@ def _intent_words(text: str) -> list[str]:
 def scan(text: str) -> GateScan:
     """Return none, destructive, intent or both, with the words that matched."""
     codebase = _codebase_words(text)
-    destructive = codebase or _destructive_words(text)
+    destructive = codebase or _named_removal_words(text) or _destructive_words(text)
     intent = _intent_words(text)
     if destructive and intent:
         kind = KIND_BOTH

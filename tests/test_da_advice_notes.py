@@ -41,7 +41,9 @@ def test_the_prompts_of_approach_build_and_tester_carry_the_lines():
 
 def test_a_finding_against_a_kept_choice_is_named_by_its_av_number():
     record = _record(SWITCHED, KEPT)
-    assert advice.kept_by("", "The output is Markdown, a program cannot read it", record) == "AV-2"
+    said = "The output format is Markdown, a program cannot read it"
+    assert advice.kept_by("", said, record) == "AV-2"
+    assert advice.kept_by("", "The markdown writer crashes on an empty sheet", record) == ""
     assert advice.kept_by("ADV-1", "No format named", record) == "AV-2"
     assert advice.kept_by("", "Unrelated message", record) == ""
     assert advice.kept_by("", "csv is used", _record(SWITCHED)) == ""  # switched, not kept

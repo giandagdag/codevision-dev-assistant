@@ -184,6 +184,9 @@ new (the map is drawn with it).
 
 ## After the Fix G10 merge (the advisor check)
 
+0. The work database already has a published rulebook, so it does not get the new ADV-1 to ADV-5 rules
+   by itself. Admin, Coding standards, "Design advice": add ADV-1 to ADV-5 from the starter rulebook
+   file (`src/data/`) and save.
 1. The director's Excel case twice: once "for the knowledge base" (expect no advice), once "loaded by
    the limits program" (expect JSON advice).
 2. Press Keep with a reason (10+ characters), then check the Summary tab ("Design advice") and the

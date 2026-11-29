@@ -127,6 +127,14 @@ def test_g10_10_final_advice_puts_rule_advice_first_and_keeps_two_of_the_ai(seed
 
     final = rules.final_advice(ai, record, seed_rulebook, how_matches(record))
 
-    assert [(a.rule, a.asked) for a in final] == [
-        ("ADV-1", "markdown"), ("none", "sqlite"), ("none", "regex"),
-    ]  # fmt: skip
+    assert [(a.rule, a.asked) for a in final] == [("ADV-1", "markdown"), ("none", "sqlite")]
+
+
+def test_the_excel_input_gets_no_output_advice(seed_rulebook):
+    # The director's sentence: Excel is what is read; only markdown is the output.
+    text = "An Excel ingestion module that creates markdown"
+
+    assert _backed(text, "ai_search", seed_rulebook) == []
+    assert [(a.asked, a.rule) for a in _backed(text, "program", seed_rulebook)] == [
+        ("markdown", "ADV-1")
+    ]
