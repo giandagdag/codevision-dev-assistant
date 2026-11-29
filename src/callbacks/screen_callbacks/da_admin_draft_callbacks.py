@@ -1,0 +1,93 @@
+"""What the rule draft buttons do (Upgrade H: Check impact, Publish, Discard). Thin: the work is in
+agents/da_admin_forms.py (checks and draft), agents/da_rule_publish.py and agents/da_rule_draft.py.
+
+`content` is the page's own `_content` function, handed in so this file never imports the page
+callbacks (they import this file).
+"""
+
+from agents.da_admin_diff import open_request_lines
+from agents.da_admin_forms import (
+    RESULT_ASK_REPLACE,
+    RESULT_DRAFTED,
+    RESULT_PROBLEMS,
+    RESULT_STALE,
+    check_impact_from_form,
+)
+from agents.da_rule_draft import STATE_OPEN, discard_draft, draft_report_state, read_draft
+from agents.da_rule_publish import (
+    ASK_WITHOUT_REPORT,
+    KIND_ASK,
+    KIND_PUBLISHED,
+    KIND_STALE,
+    publish_draft,
+)
+from db_table_functions.db_tbl_da_rulebook import get_active_version, get_version
+from layouts.da_admin_draft import (
+    ACTION_DISCARD,
+    ACTION_PUBLISH,
+    ACTION_PUBLISH_ANYWAY,
+    ACTION_REPLACE,
+    DISCARDED,
+    DRAFT_SAVED,
+    REPLACE_LABEL,
+    ask_notice,
+)
+from layouts.da_admin_page import message_notice, problem_notice, saved_notice
+
+DRAFT_ACTIONS = (ACTION_PUBLISH, ACTION_PUBLISH_ANYWAY, ACTION_DISCARD, ACTION_REPLACE)
+PUBLISH_ANYWAY_LABEL = "Publish without a report"
+
+
+def check_impact(settings, tab, form, note, base_version, active, content, replace=False):
+    """Check impact: the Save checks, then a draft. Returns (tab content, still editing)."""
+    base_number = base_version or active.version_number
+    result = check_impact_from_form(
+        settings.db_path, tab, form, base_number, settings.developer_id, note, replace=replace
+    )
+    if result.kind == RESULT_DRAFTED:
+        notice = message_notice(DRAFT_SAVED.format(base=base_number), color="green")
+        return content(settings, tab, active, notice=[notice]), False
+    if result.kind == RESULT_ASK_REPLACE:
+        notice = ask_notice(tab, result.message, ACTION_REPLACE, REPLACE_LABEL)
+    elif result.kind == RESULT_PROBLEMS:
+        notice = problem_notice(result.problems)
+    elif result.kind == RESULT_STALE:
+        notice = message_notice(result.message, reload_tab=tab, newest=result.newest_version)
+    else:
+        notice = message_notice(result.message)
+    base = get_version(settings.db_path, base_number) or active
+    is_active = base.version_number == active.version_number
+    return content(
+        settings, tab, base, editable=True, draft=form, notice=[notice], active=is_active
+    ), True
+
+
+def draft_action(settings, tab, name, form, note, base_version, active, content):
+    """One click on the banner or on a question. Returns (tab content, still editing)."""
+    if name == ACTION_REPLACE:
+        return check_impact(settings, tab, form, note, base_version, active, content, True)
+    if name == ACTION_DISCARD:
+        discard_draft(settings.db_path, settings.developer_id)
+        return content(settings, tab, active, notice=[message_notice(DISCARDED)]), False
+    draft = read_draft(settings.db_path)
+    report = draft_report_state(draft)
+    result = publish_draft(
+        settings.db_path, settings.developer_id, report, name == ACTION_PUBLISH_ANYWAY
+    )
+    if result.kind == KIND_PUBLISHED:
+        saved = get_active_version(settings.db_path)
+        lines = open_request_lines(settings.db_path, saved.version_number)
+        notice = saved_notice(saved.version_number, [], lines)
+        return content(settings, tab, saved, notice=[notice]), False
+    if result.kind == KIND_ASK:
+        notice = ask_notice(tab, ASK_WITHOUT_REPORT, ACTION_PUBLISH_ANYWAY, PUBLISH_ANYWAY_LABEL)
+    else:  # refused or out of date: the plain words
+        color = "yellow" if result.kind == KIND_STALE else "red"
+        notice = message_notice(result.message, color=color)
+    return content(settings, tab, get_active_version(settings.db_path), notice=[notice]), False
+
+
+def open_draft_for(settings, tab) -> dict:
+    """The open draft when it was made on this tab, else an empty dict."""
+    draft = read_draft(settings.db_path)
+    return draft if draft.get("state") == STATE_OPEN and draft.get("tab") == tab else {}

@@ -97,7 +97,8 @@ def test_af20_sixteen_screenshots_are_saved(make_live_page, live):
         page.screenshot(path=str(OUT / "full" / f"{stem}.png"), full_page=True)
         if tab in EDITABLE_TABS:
             body.get_by_role("button", name="Edit", exact=True).click()
-            bar = page.get_by_text("Nothing changes for developers until you save.")
+            # UI and Coding standards say "publish" (Upgrade H); the others say "save"
+            bar = page.get_by_text("Nothing changes for developers until you")
             bar.wait_for(timeout=10000)
             page.screenshot(path=str(OUT / f"{stem}-edit.png"))
             body.get_by_role("button", name="Cancel", exact=True).click()

@@ -48,6 +48,11 @@ def draft_rulebook(draft: dict) -> Rulebook:
     return Rulebook.model_validate(draft["rulebook"])
 
 
+def draft_report_state(draft: dict) -> str:
+    """"none" until the report job exists (step 11 writes `report_state` into the draft file)."""
+    return draft.get("report_state", "none")
+
+
 def replace_question(draft: dict) -> str:
     when = sgt(datetime.fromisoformat(draft["created_at"])).strftime("%d %b %Y %H:%M")
     return f"Replace the draft by {draft['created_by']} from {when}?"

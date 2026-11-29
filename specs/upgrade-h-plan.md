@@ -121,6 +121,18 @@ Plan review Must fix 1: most Save checks live inside `save_new_version`, not in 
   cannot be published; second Publish of the same draft refused.
 - Check: tests pass; the rulebook version count rises by exactly 1.
 
+### Step 4: Admin screen (built)
+- `layouts/da_admin_draft.py` (new): words and ids (Check impact, Publish as v<N+1>, Discard draft, the
+  question buttons), `draft_banner` (D4, out of date D3 shows the stale words and no Publish).
+- `da_admin_page.py`: `find_pattern` column on the rule table with the hint, edit bar of the UI and
+  Coding tabs says "Check impact" and "Nothing changes for developers until you publish."; the read view
+  shows the draft's values with "(draft)" in the counter line. Other tabs unchanged.
+- `callbacks/screen_callbacks/da_admin_draft_callbacks.py` (new): `check_impact`, `draft_action`
+  (Publish, Publish without a report, Discard, Replace draft), `open_draft_for`; `_save` branches for the
+  two tabs, `_content` adds the banner. Report state is "none" until step 11, so Publish always asks first.
+- Not in step 4: Download report button (step 12). The banner shows the draft only on the tab it was made on.
+- Tests: `tests/test_da_admin_draft_screen.py`; old floating bar tests updated for the two tabs.
+
 ## Later steps (written in full when reached; outline only)
 - Part 1 screen (4 and 5): `layouts/da_admin_ui_standards.py` and `da_admin_coding_tab.py` get the
   button "Check impact" in place of Save and a find pattern field on the rule row;

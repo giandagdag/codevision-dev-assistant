@@ -63,5 +63,9 @@ def test_every_edit_view_has_the_floating_bar(tab, make_settings, published_rule
     content, _ = run_action(settings, tab, act, {}, "", None)
     text = all_text(content)
 
+    if tab in ("ui", "coding"):  # Upgrade H D1: these two tabs make a draft
+        assert "Nothing changes for developers until you publish." in text
+        assert "Check impact" in text and "Cancel" in text
+        return
     assert "Nothing changes for developers until you save." in text
     assert "Save as new version" in text and "Cancel" in text

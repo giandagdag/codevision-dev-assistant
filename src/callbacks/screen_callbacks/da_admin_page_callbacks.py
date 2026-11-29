@@ -102,7 +102,14 @@ from agents.da_group_cards import (
 from agents.da_group_cards import (
     reject_card as reject_group_card,
 )
+from agents.da_rule_draft import draft_report_state, draft_rulebook
 from agents.da_safety_release import ReleaseError, keep_stopped, release
+from callbacks.screen_callbacks.da_admin_draft_callbacks import (
+    DRAFT_ACTIONS,
+    check_impact,
+    draft_action,
+    open_draft_for,
+)
 from configs.da_config import Settings, load_settings
 from db_table_functions.db_tbl_da_rulebook import (
     RulebookError,
@@ -168,6 +175,7 @@ from layouts.da_admin_coding_tab import (
     rule_panel,
 )
 from layouts.da_admin_common import PAT_TYPE, pat_id
+from layouts.da_admin_draft import draft_banner
 from layouts.da_admin_index_panels import (
     REBUILD_BTN,
     REBUILD_CONFIRM,
@@ -496,6 +504,8 @@ def run_action(
             return _content(settings, tab, active, editable=True), True
         if name in (ACTION_CANCEL, ACTION_RELOAD):
             return _content(settings, tab, active), False
+        if name in DRAFT_ACTIONS:
+            return draft_action(settings, tab, name, form, note, base_version, active, _content)
         if name == ACTION_SAVE:
             return _save(settings, tab, form, note, base_version, active)
         if name == ACTION_ALL or name.startswith(ACTION_ONE):
@@ -566,6 +576,13 @@ def _content(settings: Settings, tab: str, version, **kwargs):
     queue = queue_data(settings) if tab == TAB_CAPABILITY else None
     server = server_settings_view(settings) if tab in (TAB_REPO, TAB_BUILD) else None
     fires = fires_in(settings.db_path) if tab == TAB_CODING else None
+    draft = open_draft_for(settings, tab)
+    if draft and not kwargs.get("editable"):  # Upgrade H D4: the banner and the draft's values
+        newest = get_active_version(settings.db_path).version_number
+        banner = draft_banner(tab, draft, newest, draft_report_state(draft))
+        kwargs["notice"] = [banner, *(kwargs.get("notice") or [])]
+        kwargs["shown_draft"] = True
+        version = version.model_copy(update={"rulebook": draft_rulebook(draft)})
     return tab_content(tab, version, cited=cited, queue=queue, server=server, fires=fires, **kwargs)
 
 
@@ -1038,6 +1055,8 @@ def _register_rebuild(app) -> None:
 
 
 def _save(settings, tab, form, note, base_version, active):
+    if tab in (TAB_UI, TAB_CODING):  # Upgrade H D1: these two tabs make a draft, not a version
+        return check_impact(settings, tab, form, note, base_version, active, _content)
     base_number = base_version or active.version_number
     result = save_from_form(settings.db_path, tab, form, base_number, settings.developer_id, note)
     if result.kind == RESULT_SAVED:
