@@ -376,6 +376,29 @@ def search(graph: dict | None, text: str) -> list[str]:
     return sorted(found)
 
 
+def hover_facts(graph: dict | None, tags: dict, kind: str, name: str) -> dict:
+    """G11 W3: the numbers behind the hover card, plain dicts. Empty when the item is unknown.
+    A module also gets its path from `src/` down (the graph keeps no server path)."""
+    if _empty(graph):
+        return {}
+    links = _module_links(graph)
+    if kind == "module":
+        path, entry = next(((p, e) for p, e in graph["files"].items() if e["module"] == name),
+                           (None, None))
+        if entry is None:
+            return {}
+        return {"path": path, "capability": _module_capabilities(graph, tags)[name],
+                "used_by": sum(b == name for _a, b in links),
+                "uses": sum(a == name for a, _b in links),
+                "functions": len(entry.get("defs", {})), "unresolved": entry.get("unresolved", 0)}
+    if kind == "capability":
+        caps = _module_capabilities(graph, tags)
+        return {"programs": sum(c == name for c in caps.values()),
+                "links_in": sum(caps[b] == name != caps[a] for a, b in links),
+                "links_out": sum(caps[a] == name != caps[b] for a, b in links)}
+    return {}
+
+
 def modules_in(graph: dict | None, tags: dict, capability: str) -> list[str]:
     """The capability filter: module names of one capability (Unassigned included)."""
     if _empty(graph):

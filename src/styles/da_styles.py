@@ -22,6 +22,10 @@ ROLE_LIGHTER = "#B8CBE3"  # G11 W7: users of users
 HIGHLIGHT = "#FFF1C2"
 
 CARD = {"border": f"1px solid {LINE}", "background": "white"}
+# G11 W3: the map hover card, fixed at the top right of the picture box
+MAP_HOVER_BOX = {**CARD, "position": "absolute", "top": "8px", "right": "8px",
+                 "padding": "8px 12px", "fontSize": "13px", "maxWidth": "320px",
+                 "pointerEvents": "none"}  # fmt: skip
 
 # The whole workspace: chat on the left, panel on the right.
 WORKSPACE_GRID = {

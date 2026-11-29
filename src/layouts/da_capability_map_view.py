@@ -24,6 +24,7 @@ from agents.da_capability_map import (
     MapView,
     capabilities_view,
     capability_view,
+    hover_facts,
     module_view,
     readable_view,
     search,
@@ -110,6 +111,9 @@ CRUMB_MAX = 6
 MAP_JUMP_ID = "da-map-jump"  # G11 W5
 JUMP_LABEL = "Jump to module"
 JUMP_LIMIT = 50
+MAP_HOVER_ID = "da-map-hover"  # G11 W3
+HOVER_MODULE_CLICK = "Click to open"
+HOVER_CAPABILITY_CLICK = "Click to focus, double click to open"
 TOP_LABEL = "Top"
 TWO_STEPS_LABEL = "Show who is affected 2 steps away"
 
@@ -383,6 +387,25 @@ def details_lines(view: MapView) -> list[str]:
     ]
 
 
+def hover_lines(graph: dict | None, tags: dict, node: dict | None) -> list[str]:
+    """G11 W3: the lines of the hover card for the bubble under the mouse."""
+    kind, name = (node or {}).get("kind", ""), (node or {}).get("id", "")
+    if kind == "function":
+        label = (node or {}).get("label", name)
+        return [f"{label} (function)", f"In module: {name.rsplit('.', 1)[0]}"]
+    facts = hover_facts(graph, tags, kind, name)
+    if not facts:
+        return []
+    if kind == "module":
+        return [name, f"File: {facts['path']}", f"Capability: {facts['capability']}",
+                f"Used by {facts['used_by']} modules, uses {facts['uses']}",
+                f"Functions: {facts['functions']}, unresolved calls: {facts['unresolved']}",
+                HOVER_MODULE_CLICK]  # fmt: skip
+    return [name, f"{facts['programs']} programs",
+            f"Links in: {facts['links_in']}, links out: {facts['links_out']}",
+            HOVER_CAPABILITY_CLICK]  # fmt: skip
+
+
 def status_line(view: MapView, state: dict) -> str:
     """G11 W6: one plain line of numbers under the map, per level."""
     if not view.nodes:
@@ -461,7 +484,9 @@ def map_shell() -> html.Div:
         [focus_bar, html.Div(id=MAP_UNASSIGNED_ID, style={"padding": "0 16px"}),
          html.Div(id=MAP_HITS_ID, style={"padding": "0 16px"}),
          dmc.Text(id=MAP_NOTE_ID, size="sm", c=da_styles.MUTED, px="md"),
-         graph, dmc.Text(id=MAP_STATUS_ID, size="sm", c=da_styles.MUTED, px="md"),
+         html.Div([graph, html.Div(id=MAP_HOVER_ID, style=da_styles.MAP_HOVER_BOX)],
+                  style={"position": "relative"}),
+         dmc.Text(id=MAP_STATUS_ID, size="sm", c=da_styles.MUTED, px="md"),
          html.Div(id=MAP_LEGEND_ID, style={"padding": "4px 16px", "fontSize": "13px"}),
          html.Div(id=MAP_CHIPS_ID, style={"padding": "8px 16px"}),
          html.Div(id=MAP_PANEL_ID, style={"padding": "0 16px"}),

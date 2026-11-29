@@ -27,6 +27,7 @@ from layouts.da_capability_map_view import (
     MAP_GRAPH_ID,
     MAP_HITS_ID,
     MAP_HOOK_ID,
+    MAP_HOVER_ID,
     MAP_JUMP_ID,
     MAP_LEGEND_ID,
     MAP_MIN_CALLS_ID,
@@ -57,6 +58,7 @@ from layouts.da_capability_map_view import (
     crumb_view,
     filter_options,
     go_back,
+    hover_lines,
     legend_view,
     links_table_view,
     module_names,
@@ -163,6 +165,20 @@ def register_da_capability_map_callbacks(app) -> None:
         if pathname != MAP_PATH:
             return [], None
         return module_names(load_graph(index_dir())), None
+
+    @app.callback(
+        Output(MAP_HOVER_ID, "children"),
+        Input(MAP_GRAPH_ID, "mouseoverNodeData"),
+        Input(MAP_STATE_ID, "data"),
+        Input(LOCATION_ID, "pathname"),
+    )
+    def show_hover(node, _state, pathname):
+        """The card keeps the last bubble the mouse touched; a new level clears it."""
+        if ctx.triggered_id != MAP_GRAPH_ID or pathname != MAP_PATH:
+            return []
+        graph = load_graph(index_dir())
+        tags = with_catalog_tags(graph, read_tags(), catalog_capabilities()) if graph else {}
+        return [dmc.Text(line, size="xs") for line in hover_lines(graph, tags, node)]
 
     # G6 C4: hook the picture once it is drawn, so a click on empty space clears the focus
     app.clientside_callback(
