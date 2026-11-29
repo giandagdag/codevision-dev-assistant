@@ -191,5 +191,17 @@ below), PR into `auto/phases-7-10` with `--body-file`.
 - `tests/_f4_tmp.txt` is staged in the index; commits name their files so it is never committed.
 
 ## Review results
-(filled in by the reviews)
+Code review round 1: 4 Must fix (Excel input advised, 3 items shown, codebase gate bypass and named
+modules reading as none, kept-choice FYI too wide). Fixed in 1a6c72f.
+Round 2: 2 Must fix (whole-scope words with capital words; FYI on place match). Fixed in f82c0b7.
+Round 3: PASS, 0 Must fix. Full pytest in four groups: 4734 passed; ruff clean; smoke check passed.
+
+Known gaps (PR body): change-request advice is shown only (no Switch/Keep buttons, no audit row);
+Switch rewrites only `then` and expected_behaviour; a second open advice is re-run after a Switch;
+the seed ADV rules do not reach an existing work database (work test step 0 says to add them);
+the suggestion key uses the AI's free-text `asked`; "Retire LOANCALC" with no file extension and no
+code target reads as none; Excel/xlsx output is never plain-backed (the AI still sees it); a defect
+that names both the kept and suggested words can still read as FYI "Developer kept this";
+"delete all files older than 30 days" is stopped by the spec's own word list. Screenshots not taken
+(no screenshot tool in this headless run).
 
