@@ -11,7 +11,12 @@ from pathlib import Path
 
 from agents.da_llm_client import LLMClient, LLMClientError
 from agents.da_reply_reader import read_json_object
-from agents.da_search_index import SearchIndex, SearchNotConfiguredError, search_safely
+from agents.da_search_index import (
+    IndexFormatError,
+    SearchIndex,
+    SearchNotConfiguredError,
+    search_safely,
+)
 from agents.da_tester_agent import get_tester_client
 from configs.da_config import ConfigError, Settings
 from da_logging import get_logger
@@ -86,7 +91,10 @@ def ai_check_rule(
     try:
         paths = shortlist(index, rule, modules)
         client = client or get_tester_client(settings, STEP, tester_model)
-    except (SearchNotConfiguredError, ConfigError, LLMClientError, KeyError, OSError):
+    except (
+        SearchNotConfiguredError, IndexFormatError, ConfigError, LLMClientError, KeyError, OSError,
+        AttributeError,  # no index at all (None)
+    ):
         logger.warning("Rule impact: the AI check could not start")
         result["note"] = NO_INDEX_NOTE
         return result

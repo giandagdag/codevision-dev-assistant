@@ -11,9 +11,9 @@ from pathlib import Path
 from agents import da_admin_job as job
 from agents.da_admin_index import index_dir
 from agents.da_admin_rebuild import (
-    ALREADY_RUNNING,
     _lock_path,
     _take_lock,
+    busy_reason,
     running_since,
     source_folder,
 )
@@ -84,7 +84,7 @@ def retry_one(
     started = datetime.now()
     out = directory or index_dir()
     if running_since(started, directory) is not None or not _take_lock(started, directory):
-        return False, ALREADY_RUNNING
+        return False, busy_reason(directory)
     try:
         run_tagging(
             [path], source_folder(policy, settings.llm_provider, settings), policy.capabilities,
@@ -112,7 +112,7 @@ def start_recheck(
     if not paths:
         return False, "No programs wait with 'No capability fits'."
     if running_since(started, directory) is not None or not _take_lock(started, directory):
-        return False, ALREADY_RUNNING
+        return False, busy_reason(directory)
     args = (policy, settings, started_by, started, directory, client, paths)
     thread = threading.Thread(target=_run, args=args, daemon=True)
     thread.start()

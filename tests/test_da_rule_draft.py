@@ -15,6 +15,7 @@ from agents.da_rule_draft import (
     is_out_of_date,
     out_of_date_text,
     read_draft,
+    set_report_state,
     write_draft,
 )
 
@@ -86,3 +87,13 @@ def test_a_damaged_file_reads_as_no_draft(db_path):
 
     assert read_draft(db_path) == {}
     assert not has_open_draft(db_path)
+
+
+def test_a_late_report_result_never_lands_on_a_replaced_draft(db_path, published_rulebook):
+    first = make(db_path, published_rulebook.rulebook)
+    second = make(db_path, published_rulebook.rulebook, replace=True)
+
+    set_report_state(db_path, "ready", first["draft_id"], draft_id=first["draft_id"])
+
+    assert read_draft(db_path).get("report_state") is None
+    assert read_draft(db_path)["draft_id"] == second["draft_id"]

@@ -45,7 +45,7 @@ from agents.da_rule_impact_ai import (
 )
 from agents.da_rule_impact_pdf import build_pdf, pdf_file_name
 from agents.da_rule_impact_risk import estimate, module_rows
-from agents.da_search_index import get_search_index
+from agents.da_search_index import IndexFormatError, get_search_index
 from configs.da_config import Settings
 from da_logging import get_logger
 from db_table_functions.db_tbl_da_requests import get_request, list_pinned_request_ids
@@ -189,8 +189,29 @@ def build_report(
         "coverage_lines": [coverage_line(r["checked"], r["total"]) for r in ai_results]
         + [r["note"] for r in ai_results if r["note"]],
         "not_checked": [NOT_CHECKED_TEXT.format(item=o["item"]) for o in items["other"]],
-        "constant_notes": [c["note"] for c in report["constant_scans"] if c["note"]],
+        "other_notes": other_notes(report),
     }
+
+
+def other_notes(report: dict) -> list[str]:
+    """Lines for the Notes page: rules that stop being checked (C6, H-11), constants that change by
+    themselves (C4, H-9) and the constant notes."""
+    lines = []
+    for rule in report["deleted"]:
+        ids = ", ".join(f"{r['request_id']} (v{r['version']})" for r in rule["open_requests"])
+        lines.append(
+            f"Stops being checked: rule {rule['rule_id']} ({rule['title']}). "
+            + (f"Open requests still pinned to it: {ids}." if ids else "No open request uses it.")
+        )
+    for scan in report["constant_scans"]:
+        if scan["reads_from_styles"]:
+            lines.append(
+                f"{scan['name']} changes by itself in {scan['reads_from_styles']} modules that "
+                "read it from styles."
+            )
+        if scan["note"]:
+            lines.append(scan["note"])
+    return lines
 
 
 def changed_all(old, new) -> list[dict]:
@@ -201,7 +222,7 @@ def changed_all(old, new) -> list[dict]:
 def _try_index(settings: Settings):
     try:
         return get_search_index(settings)
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, IndexFormatError):
         return None
 
 
@@ -224,7 +245,7 @@ def _run(settings, draft, started_by, started, directory, index, client) -> None
     out = directory or index_dir()
     db_path = settings.db_path
     job.begin(out, started, started_by, "impact", "Check impact")
-    set_report_state(db_path, STATE_RUNNING, draft["draft_id"])
+    set_report_state(db_path, STATE_RUNNING, draft["draft_id"], draft_id=draft["draft_id"])
     state = STATE_FAILED
     try:
         report = build_report(
@@ -245,7 +266,7 @@ def _run(settings, draft, started_by, started, directory, index, client) -> None
         logger.warning("Rule impact report failed: %s", type(error).__name__)
         job.fail(out, FAILED_LINE)  # the error class goes to the log only
     finally:
-        set_report_state(db_path, state, draft["draft_id"])
+        set_report_state(db_path, state, draft["draft_id"], draft_id=draft["draft_id"])
         job.clear_stop(out)
         _lock_path(out).unlink(missing_ok=True)
 
@@ -263,7 +284,7 @@ def start_report(
     if running_since(started, directory) is not None or not _take_lock(started, directory):
         report_runs = job.read_status(directory).get("mode") == "impact"
         reason = REPORT_RUNNING if report_runs else WAITING_REASON
-        set_report_state(settings.db_path, STATE_WAITING, reason=reason)
+        set_report_state(settings.db_path, STATE_WAITING, reason=reason, draft_id=draft["draft_id"])
         return False, reason
     args = (settings, draft, started_by, started, directory, index, client)
     thread = threading.Thread(target=_run, args=args, daemon=True)

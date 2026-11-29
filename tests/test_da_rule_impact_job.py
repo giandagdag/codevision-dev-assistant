@@ -160,3 +160,18 @@ def test_a_report_without_a_pdf_has_no_download(db_path):
 
     assert pdf_download_data(db_path, "old") is None
     assert reports_by_version(db_path) == {}  # no PDF kept, so no History button
+
+
+def test_other_notes_name_deleted_rules_and_style_readers():
+    from agents.da_rule_impact_job import other_notes
+
+    report = {
+        "deleted": [
+            {"rule_id": "UI-9", "title": "Old",
+             "open_requests": [{"request_id": "CVDA-1", "version": 3}]}
+        ],
+        "constant_scans": [{"name": "BRAND_RED", "reads_from_styles": 4, "note": ""}],
+    }
+    lines = other_notes(report)
+    assert "Stops being checked: rule UI-9" in lines[0] and "CVDA-1 (v3)" in lines[0]
+    assert "BRAND_RED changes by itself in 4 modules" in lines[1]

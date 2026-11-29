@@ -123,10 +123,13 @@ def close_draft(db_path: Path, state: str, published_version: int = 0) -> dict:
     return draft
 
 
-def set_report_state(db_path: Path, state: str, report_id: str = "", reason: str = "") -> None:
-    """The report job's result on the open draft: waiting, running, ready, failed or stopped."""
+def set_report_state(
+    db_path: Path, state: str, report_id: str = "", reason: str = "", draft_id: str = ""
+) -> None:
+    """The report job's result on the open draft: waiting, running, ready, failed or stopped.
+    With a draft_id, a draft that was replaced meanwhile is left alone (review Must fix 1)."""
     draft = read_draft(db_path)
-    if draft.get("state") != STATE_OPEN:
+    if draft.get("state") != STATE_OPEN or (draft_id and draft["draft_id"] != draft_id):
         return
     draft.update(report_state=state, report_reason=reason)
     if report_id:

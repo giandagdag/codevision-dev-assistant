@@ -5,6 +5,8 @@ font widths are a table here, text wrapping is exact and no font file is needed.
 Think of it as a spool file printer: we lay out lines ourselves, then write them.
 """
 
+from styles.da_styles import NAVY
+
 PAGE_W, PAGE_H = 841.89, 595.28  # A4 landscape in points
 MARGIN = 15 * 72 / 25.4  # 15 mm
 FOOTER_H = 22  # room kept at the bottom for the footer line
@@ -181,7 +183,7 @@ class PdfReport:
             self._new_page()
 
     # ---- drawing parts (Upgrade H, P3) -------------------------------------
-    def tiles(self, items: list[tuple[str, object]], colour: str = "#1E2B45") -> None:
+    def tiles(self, items: list[tuple[str, object]], colour: str = NAVY) -> None:
         """Big number boxes in one row: (label, number). colour is a brand hex."""
         height, gap = 54.0, 8.0
         total = PAGE_W - 2 * MARGIN

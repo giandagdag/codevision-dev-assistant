@@ -60,7 +60,7 @@ def _in_styles(path: str) -> bool:
 
 def _line_matcher(pattern_line: str):
     """A function text-line -> bool for one find-pattern line (case-insensitive; `re:` = regex)."""
-    if pattern_line.startswith(REGEX_PREFIX):
+    if pattern_line.lower().startswith(REGEX_PREFIX):  # same case rule as the form check
         compiled = re.compile(pattern_line[len(REGEX_PREFIX):], re.IGNORECASE)
         return lambda line: compiled.search(line) is not None
     wanted = pattern_line.lower()

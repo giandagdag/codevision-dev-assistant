@@ -220,6 +220,12 @@ def _with_seconds(extra: dict, started: datetime) -> dict:
     return {**extra, "seconds": int((datetime.now() - started).total_seconds())}
 
 
+def busy_reason(directory: Path | None) -> str:
+    """H-16: why a job could not start, naming the rule impact report when that holds the lock."""
+    report_runs = job.read_status(directory).get("mode") == "impact"
+    return REPORT_RUNNING if report_runs else ALREADY_RUNNING
+
+
 def start_rebuild(
     policy: Policy,
     started_by: str,
@@ -243,8 +249,7 @@ def start_rebuild(
             job.fail(directory, refusal)  # C5: the job card's red box shows it, like any job error
         return False, refusal
     if running_since(started, directory) is not None or not _take_lock(started, directory):
-        report_runs = job.read_status(directory).get("mode") == "impact"
-        return False, REPORT_RUNNING if report_runs else ALREADY_RUNNING  # H-16
+        return False, busy_reason(directory)
     args = (
         policy, started_by, started, embedder, directory, provider, mode, trigger, settings,
         tag_client,

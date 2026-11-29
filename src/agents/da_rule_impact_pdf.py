@@ -136,6 +136,10 @@ def _notes_page(pdf: PdfReport, report: dict) -> None:
     for line in report["coverage_lines"]:
         pdf.paragraph(line)
     pdf.paragraph(NO_TESTS_NOTE)
+    if report.get("other_notes"):
+        pdf.heading("Other effects")
+        for line in report["other_notes"]:
+            pdf.paragraph("- " + line)
     if report["not_checked"]:
         pdf.heading("Not checked against the code")
         for line in report["not_checked"]:

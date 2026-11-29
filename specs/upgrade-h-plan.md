@@ -183,4 +183,15 @@ Plan review Must fix 1: most Save checks live inside `save_new_version`, not in 
 - Plan review round 1: 1 Must fix (Save checks live inside `save_new_version`; fixed in Step 2),
   4 Should fix (find_pattern kept on rows without the key, draft archive and report link, waiting
   report decision, discard audit; all written into Steps 1 to 3 and the decisions above).
-- Code review: not started.
+- Code review round 1: 2 Must fix, 8 Should fix, 4 FYI. Fixed: Must fix 1 (`set_report_state` takes
+  the draft id, a late result never lands on a replaced draft); Must fix 2 (`other_notes` carries deleted
+  rules, style readers and constant notes into report.json and a PDF "Other effects" section); Should
+  fix: missing or damaged index gives the note, `busy_reason` names a running report for all index jobs,
+  `re:` is case-insensitive in the scan, `tiles` default colour is `NAVY`. Not done (left for Gian or a
+  later fix): old and new field values for a changed rule, Edit starting from the draft's values, the
+  "Download report (PDF)" and "Find pattern (optional)" wording, "unsure" label, report order by
+  `created_at`. The two plan decisions (shared job files, "waiting" report) still await Gian.
+- Full pytest: the whole suite did not finish inside the 25 minute limit in one run; the 390 tests of
+  every area touched pass, ruff passes, smoke check passes. Sample PDF: built from fake data
+  (`logs/sample_rule_impact.pdf`), the page count and words are tested; it could not be rendered here
+  (no pdftoppm), so Gian should open it once.

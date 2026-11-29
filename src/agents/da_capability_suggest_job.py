@@ -11,7 +11,7 @@ from pathlib import Path
 from agents import da_admin_job as job
 from agents.da_admin_index import index_dir
 from agents.da_admin_modules import module_paths, modules_by_capability
-from agents.da_admin_rebuild import ALREADY_RUNNING, _lock_path, _take_lock, running_since
+from agents.da_admin_rebuild import _lock_path, _take_lock, busy_reason, running_since
 from agents.da_admin_tag_store import read_store
 from agents.da_admin_tagger_job import pick_client
 from agents.da_capability_suggest import STEP_GROUPING, STEP_MERGING, STEP_NAMING, suggest
@@ -110,7 +110,7 @@ def start_suggest(
 ) -> tuple[bool, str]:
     started = now or datetime.now()
     if running_since(started, directory) is not None or not _take_lock(started, directory):
-        return False, ALREADY_RUNNING
+        return False, busy_reason(directory)
     args = (policy, settings, started_by, started, directory, client)
     thread = threading.Thread(target=_run, args=args, daemon=True)
     thread.start()

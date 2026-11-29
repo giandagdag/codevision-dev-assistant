@@ -67,3 +67,11 @@ def test_no_requests_and_no_rows_still_make_six_pages():
 
 def test_download_name():
     assert pdf_file_name(8, "D-1") == "rule-impact-v8-D-1.pdf"
+
+
+def test_other_effects_reach_the_notes_page():
+    report = _report()
+    report["other_notes"] = ["Stops being checked: rule UI-9 (Old title). No open request uses it."]
+    data = build_pdf(report)
+    assert b"Other effects" in data
+    assert b"Stops being checked" in data
