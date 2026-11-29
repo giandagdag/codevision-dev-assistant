@@ -133,6 +133,13 @@ Plan review Must fix 1: most Save checks live inside `save_new_version`, not in 
 - Not in step 4: Download report button (step 12). The banner shows the draft only on the tab it was made on.
 - Tests: `tests/test_da_admin_draft_screen.py`; old floating bar tests updated for the two tabs.
 
+### Step 5: open request line D7 (built)
+- `agents/da_rule_update_line.py::rules_updated_line(db_path, request_id)` gives "Rules were updated to
+  v9. This request stays on v8." only when the pinned version is older than the active one.
+- `layouts/da_developer_assistant_page.py::add_rules_line` puts it between the title row and the chat;
+  `show_page` calls it for every request page (same place as `add_pill_note`). Nothing else changes.
+- Tests: `tests/test_da_rule_update_line.py` (H-21).
+
 ## Later steps (written in full when reached; outline only)
 - Part 1 screen (4 and 5): `layouts/da_admin_ui_standards.py` and `da_admin_coding_tab.py` get the
   button "Check impact" in place of Save and a find pattern field on the rule row;
