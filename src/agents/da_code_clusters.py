@@ -183,6 +183,8 @@ def _is_untagged(entry: dict | None) -> bool:
         return True
     if _ours(entry):
         return entry.get("state") != "approved"
+    if entry.get("source") == "find":  # Fix G11: an open Find related card is Admin's to decide
+        return False
     # An AI tag nobody has decided yet is still a guess: the links may suggest better.
     return entry.get("state") == "proposed"
 
