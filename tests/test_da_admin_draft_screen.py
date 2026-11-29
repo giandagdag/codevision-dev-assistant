@@ -4,6 +4,7 @@ import pytest
 
 from agents import da_admin_audit
 from agents.da_rule_draft import read_draft
+from callbacks.screen_callbacks import da_admin_draft_callbacks as draft_callbacks
 from callbacks.screen_callbacks.da_admin_page_callbacks import run_action
 from db_table_functions.db_tbl_da_rulebook import (
     get_active_version,
@@ -28,6 +29,8 @@ TAB = "ui"
 @pytest.fixture
 def settings(make_settings, published_rulebook, tmp_path, monkeypatch):
     monkeypatch.setattr(da_admin_audit, "index_dir", lambda: tmp_path)
+    # the report job has its own tests; here "no report yet" is what the Publish question needs
+    monkeypatch.setattr(draft_callbacks, "start_report", lambda *a, **k: (False, ""))
     return make_settings(admin_ids=(ADMIN,), developer_id=ADMIN)
 
 

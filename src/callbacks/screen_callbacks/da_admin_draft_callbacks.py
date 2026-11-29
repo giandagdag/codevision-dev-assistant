@@ -14,6 +14,7 @@ from agents.da_admin_forms import (
     check_impact_from_form,
 )
 from agents.da_rule_draft import STATE_OPEN, discard_draft, draft_report_state, read_draft
+from agents.da_rule_impact_job import start_report
 from agents.da_rule_publish import (
     ASK_WITHOUT_REPORT,
     KIND_ASK,
@@ -45,6 +46,7 @@ def check_impact(settings, tab, form, note, base_version, active, content, repla
         settings.db_path, tab, form, base_number, settings.developer_id, note, replace=replace
     )
     if result.kind == RESULT_DRAFTED:
+        start_report(settings, settings.developer_id)  # H-16: waits, with a reason, if a job runs
         notice = message_notice(DRAFT_SAVED.format(base=base_number), color="green")
         return content(settings, tab, active, notice=[notice]), False
     if result.kind == RESULT_ASK_REPLACE:

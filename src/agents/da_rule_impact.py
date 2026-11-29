@@ -180,13 +180,18 @@ def open_requests_using(db_path: Path, rule_id: str) -> list[dict]:
 
 
 def exact_report(
-    db_path: Path, old: Rulebook, new: Rulebook, source: Path, exclusions: list[str] | None = None
+    db_path: Path,
+    old: Rulebook,
+    new: Rulebook,
+    source: Path,
+    exclusions: list[str] | None = None,
+    modules: dict[str, str] | None = None,
 ) -> dict:
     """The exact part of the report: pattern scans (C2), brand constants (C4), libraries (C5),
     deleted rules (C6) and everything else changed (C7). Rules without a find pattern are listed in
     "needs_ai" for the AI check. Reads code, never writes it."""
     items = changed_items(old, new)
-    modules = read_modules(source, exclusions)
+    modules = modules if modules is not None else read_modules(source, exclusions)
     report: dict = {
         "module_count": len(modules),
         "rule_scans": [], "needs_ai": [], "constant_scans": [], "library_scans": [],

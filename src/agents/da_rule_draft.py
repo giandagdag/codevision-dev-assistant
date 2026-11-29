@@ -123,6 +123,17 @@ def close_draft(db_path: Path, state: str, published_version: int = 0) -> dict:
     return draft
 
 
+def set_report_state(db_path: Path, state: str, report_id: str = "", reason: str = "") -> None:
+    """The report job's result on the open draft: waiting, running, ready, failed or stopped."""
+    draft = read_draft(db_path)
+    if draft.get("state") != STATE_OPEN:
+        return
+    draft.update(report_state=state, report_reason=reason)
+    if report_id:
+        draft["report_id"] = report_id
+    _write_file(_path(db_path), draft)
+
+
 def discard_draft(db_path: Path, user: str, audit_dir: Path | None = None) -> bool:
     """D6: mark the open draft discarded and audit it. False when there is no open draft."""
     draft = read_draft(db_path)
