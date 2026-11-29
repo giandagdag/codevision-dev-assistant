@@ -38,6 +38,7 @@ from layouts.da_capability_map_view import (
     MAP_SHOW_UNASSIGNED_ID,
     MAP_SORT_ID,
     MAP_STATE_ID,
+    MAP_STATUS_ID,
     MAP_TABLE_ID,
     MAP_TOP_ID,
     MAP_UNASSIGNED_ID,
@@ -57,6 +58,7 @@ from layouts.da_capability_map_view import (
     pick_view,
     render_map,
     search_hits,
+    status_line,
     tap_state,
     unassigned_text,
 )
@@ -149,6 +151,7 @@ def register_da_capability_map_callbacks(app) -> None:
         Output(MAP_TABLE_ID, "style"),
         Output(MAP_TABLE_ID, "children"),
         Output(MAP_LEGEND_ID, "children"),
+        Output(MAP_STATUS_ID, "children"),
         Input(MAP_VIEW_ID, "value"),
         Input(MAP_SORT_ID, "value"),
         Input(LOCATION_ID, "pathname"),
@@ -161,7 +164,7 @@ def register_da_capability_map_callbacks(app) -> None:
     )
     def show_map(mode, sort, pathname, state, text, chosen, show_unassigned, top_only, min_calls):
         if pathname != MAP_PATH:
-            return HIDDEN, [], "", "", [], [], [], [], [], [], {}, {"display": "none"}, [], []
+            return HIDDEN, [], "", "", [], [], [], [], [], [], {}, {"display": "none"}, [], [], ""
         graph = load_graph(index_dir())
         capabilities = catalog_capabilities()
         tags = with_catalog_tags(graph, read_tags(), capabilities) if graph else {}
@@ -170,7 +173,7 @@ def register_da_capability_map_callbacks(app) -> None:
                                sort == SORT_FEWEST)
             return ({}, [], "", "", [], [], filter_options(graph, tags), [], [], [],
                     {"display": "none"}, {"padding": "16px"}, links_table_view(rows),
-                    [])  # fmt: skip
+                    [], "")  # fmt: skip
         state = state or START_STATE
         opts = {"show_unassigned": bool(show_unassigned), "top_only": bool(top_only),
                 "min_calls": int(min_calls or 1)}  # fmt: skip
@@ -190,4 +193,5 @@ def register_da_capability_map_callbacks(app) -> None:
         return ({}, elements, crumb, note, details, hit_buttons(graph, text or ""),
                 filter_options(graph, tags), header, chips,
                 [dmc.Text(line, size="sm") for line in panel],
-                {}, {"display": "none"}, [], legend_view(state))  # fmt: skip
+                {}, {"display": "none"}, [], legend_view(state),
+                status_line(view, state))  # fmt: skip

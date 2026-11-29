@@ -1,11 +1,20 @@
 """G11 step 2: role colours, size by links, the legend at levels 2 and 3 (W1, W2; G11-1, G11-2)."""
 
-from agents.da_capability_map import HUB_MIN, capabilities_view, capability_view, module_view
+from agents.da_capability_map import (
+    HUB_MIN,
+    MapView,
+    capabilities_view,
+    capability_view,
+    module_view,
+)
 from layouts.da_capability_map_view import (
     ROLE_COLOURS,
     ROLE_LEGEND,
+    START_STATE,
     _elements,
     legend_view,
+    pick_view,
+    status_line,
 )
 from styles import da_styles
 
@@ -80,6 +89,21 @@ def test_elements_colour_by_role_and_focus_has_a_class():
     assert elements["lib.util"]["data"]["color"] == da_styles.ROLE_FOCUS
     assert "focus" in elements["lib.util"]["classes"]
     assert elements["lib.core"]["data"]["color"] == da_styles.ROLE_HUB
+
+
+def test_status_line_at_each_level():  # G11-7
+    graph, tags = graph_with_hub()
+    opts = {"show_unassigned": False, "top_only": False, "min_calls": 1}
+    top = pick_view(graph, tags, START_STATE, "", [], opts)
+    assert status_line(top, START_STATE) == "2 capabilities, 1 of 1 links shown"
+    state = {**START_STATE, "cap": "Lib"}
+    inside = 6  # user0..4 -> core (5) and core -> util (1); the one link out is other.api
+    assert status_line(pick_view(graph, tags, state), state) == (
+        f"Lib: 8 programs, {inside} links inside, 1 links out")
+    state = {**START_STATE, "cap": "Lib", "module": "lib.core"}
+    assert status_line(pick_view(graph, tags, state), state) == (
+        "core: uses 1 modules, used by 6, 1 functions, 9 shown")
+    assert status_line(MapView(), START_STATE) == ""
 
 
 def test_legend_shows_the_role_words_at_levels_two_and_three_only():

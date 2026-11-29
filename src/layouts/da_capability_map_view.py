@@ -93,6 +93,7 @@ CHIP_TYPE = "da-map-chip"
 
 # G11 W1: the legend under the map (levels 2 and 3): role, colour, words
 MAP_LEGEND_ID = "da-map-legend"
+MAP_STATUS_ID = "da-map-status"  # G11 W6: the status line under the map
 ROLE_LEGEND = [
     (ROLE_FOCUS, da_styles.ROLE_FOCUS, "Focus: the program you are on"),
     (ROLE_HUB, da_styles.ROLE_HUB, f"Hub: used by {HUB_MIN} or more programs"),
@@ -321,6 +322,25 @@ def details_lines(view: MapView) -> list[str]:
     ]
 
 
+def status_line(view: MapView, state: dict) -> str:
+    """G11 W6: one plain line of numbers under the map, per level."""
+    if not view.nodes:
+        return ""
+    if state.get("module"):
+        d = view.details
+        name = state["module"].rsplit(".", 1)[-1]
+        return (f"{name}: uses {len(d['callees'])} modules, used by {len(d['callers'])}, "
+                f"{len(d['functions'])} functions, {len(view.nodes)} shown")  # fmt: skip
+    if state.get("cap"):
+        kinds = {n["id"]: n["kind"] for n in view.nodes}
+        inside = sum(kinds[e["source"]] == kinds[e["target"]] == "module" for e in view.edges)
+        programs = sum(kind == "module" for kind in kinds.values())
+        return (f"{state['cap']}: {programs} programs, {inside} links inside, "
+                f"{len(view.edges) - inside} links out")  # fmt: skip
+    return (f"{len(view.nodes) + len(view.chips)} capabilities, "
+            f"{len(view.edges)} of {view.total_links} links shown")  # fmt: skip
+
+
 def legend_view(state: dict) -> list:
     """G11 W1: one line of coloured dots and role words, only where bubbles are coloured by role
     (level 2 and level 3)."""
@@ -374,7 +394,8 @@ def map_shell() -> html.Div:
         [focus_bar, html.Div(id=MAP_UNASSIGNED_ID, style={"padding": "0 16px"}),
          html.Div(id=MAP_HITS_ID, style={"padding": "0 16px"}),
          dmc.Text(id=MAP_NOTE_ID, size="sm", c=da_styles.MUTED, px="md"),
-         graph, html.Div(id=MAP_LEGEND_ID, style={"padding": "4px 16px", "fontSize": "13px"}),
+         graph, dmc.Text(id=MAP_STATUS_ID, size="sm", c=da_styles.MUTED, px="md"),
+         html.Div(id=MAP_LEGEND_ID, style={"padding": "4px 16px", "fontSize": "13px"}),
          html.Div(id=MAP_CHIPS_ID, style={"padding": "8px 16px"}),
          html.Div(id=MAP_PANEL_ID, style={"padding": "0 16px"}),
          html.Div(id=MAP_DETAILS_ID, style={"padding": "16px"})],

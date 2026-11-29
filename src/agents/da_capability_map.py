@@ -24,6 +24,7 @@ class MapView:
     details: dict = field(default_factory=dict)  # module view: functions, callers, callees...
     unassigned: int = 0  # G6: programs hidden in Unassigned (header count)
     chips: list[dict] = field(default_factory=list)  # G6: Shared foundations, name + used_by
+    total_links: int = 0  # G11 W6: level 1, every link between capabilities before the cuts
 
 
 def _module_capabilities(graph: dict, tags: dict) -> dict[str, str]:
@@ -163,6 +164,7 @@ def readable_view(
     if _empty(graph):
         return view
     full = view.edges
+    view.total_links = len(full)
     view.unassigned = next((n["size"] for n in view.nodes if n["id"] == UNASSIGNED), 0)
     only_unassigned = {n["id"] for n in view.nodes} == {UNASSIGNED}  # nothing else to draw
     hide_it = not (show_unassigned or only_unassigned)
