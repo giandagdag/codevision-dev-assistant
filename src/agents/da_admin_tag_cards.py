@@ -7,6 +7,7 @@ saves anything; only these functions, called by an Admin click, do.
 
 from collections import Counter
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from agents.da_admin_catalog import ResolveResult, _add_pattern, pattern_offer
@@ -133,6 +134,8 @@ def _mark(
     for path in paths:
         if path in store["modules"]:
             store["modules"][path]["state"] = state
+            if state == STATE_APPROVED:  # Fix G11 H1: "confirmed by Admin, 27 Nov"
+                store["modules"][path]["decided_at"] = datetime.now(UTC).isoformat()
             if capabilities and path in capabilities:
                 store["modules"][path]["proposed_capability"] = capabilities[path]
     save_store(store, directory)
