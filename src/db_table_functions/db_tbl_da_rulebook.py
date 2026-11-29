@@ -134,21 +134,42 @@ def save_new_version(
     with open_db(db_path) as conn:
         ensure_rulebook_tables(conn)
         begin_write(conn)
-        active = _require_active_version(conn)
-        if base_version != active.version_number:
-            raise StaleSaveError(
-                f"Your changes are based on v{base_version}, but v{active.version_number} "
-                f"is now the active version (someone saved first). "
-                f"Reload v{active.version_number}, redo your changes, and save again."
-            )
-        _refuse_if_problems(
-            find_rulebook_problems(rulebook) + _ids_not_handed_out(conn, rulebook)
-        )
-        _refuse_if_unchanged(rulebook, active)
+        active = _check_new_version(conn, rulebook, base_version)
         version = _insert_version(
             conn, active.version_number + 1, rulebook, saved_by, note, now, restored_from=None
         )
     return version
+
+
+def check_before_save(
+    db_path: Path, rulebook: Rulebook, base_version: int, saved_by: str, note: str
+) -> Rulebook:
+    """Upgrade H (D1): every refusal save_new_version would give, but nothing is written.
+
+    Returns the rulebook as Save would store it (retired fields removed), so a draft made from it
+    can never be refused by Publish for a reason Check impact could have seen."""
+    _check_saved_by_and_note(saved_by, note)
+    rulebook = without_retired_fields(rulebook)
+    with open_db(db_path) as conn:
+        ensure_rulebook_tables(conn)
+        _check_new_version(conn, rulebook, base_version)
+    return rulebook
+
+
+def _check_new_version(
+    conn: sqlite3.Connection, rulebook: Rulebook, base_version: int
+) -> RulebookVersion:
+    """The stale-base, rule and "no changes" checks shared by Save and Check impact."""
+    active = _require_active_version(conn)
+    if base_version != active.version_number:
+        raise StaleSaveError(
+            f"Your changes are based on v{base_version}, but v{active.version_number} "
+            f"is now the active version (someone saved first). "
+            f"Reload v{active.version_number}, redo your changes, and save again."
+        )
+    _refuse_if_problems(find_rulebook_problems(rulebook) + _ids_not_handed_out(conn, rulebook))
+    _refuse_if_unchanged(rulebook, active)
+    return active
 
 
 def restore_version(
