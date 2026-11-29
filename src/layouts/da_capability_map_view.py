@@ -13,6 +13,12 @@ import dash_mantine_components as dmc
 from dash import dcc, html
 
 from agents.da_capability_map import (
+    HUB_MIN,
+    ROLE_FOCUS,
+    ROLE_HUB,
+    ROLE_NOBODY,
+    ROLE_NORMAL,
+    ROLE_OUTSIDE,
     UNASSIGNED,
     MapView,
     capabilities_view,
@@ -85,6 +91,17 @@ DOUBLE_TAP_MS = 500  # two taps this close on one bubble count as a double click
 ADMIN_LINK = "/admin?tab=catalog&view=queue"
 CHIP_TYPE = "da-map-chip"
 
+# G11 W1: the legend under the map (levels 2 and 3): role, colour, words
+MAP_LEGEND_ID = "da-map-legend"
+ROLE_LEGEND = [
+    (ROLE_FOCUS, da_styles.ROLE_FOCUS, "Focus: the program you are on"),
+    (ROLE_HUB, da_styles.ROLE_HUB, f"Hub: used by {HUB_MIN} or more programs"),
+    (ROLE_NOBODY, da_styles.ROLE_NOBODY, "Used by nobody: an entry point or unused code"),
+    (ROLE_NORMAL, da_styles.ROLE_NORMAL, "Normal"),
+    (ROLE_OUTSIDE, da_styles.ROLE_OUTSIDE, "Outside: another capability"),
+]
+ROLE_COLOURS = {role: colour for role, colour, _words in ROLE_LEGEND}
+
 FONT = da_styles.FONT
 LABEL_WIDTH = 90  # pixels; labels wrap here
 # G6 C5: concentric puts the most-linked bubble in the middle and gives the same picture every
@@ -103,6 +120,7 @@ STYLESHEET = [
     {"selector": ".function",
      "style": {"background-color": da_styles.NAVY, "shape": "round-rectangle"}},
     {"selector": ".faded", "style": {"opacity": 0.35, "background-color": da_styles.MUTED}},
+    {"selector": ".focus", "style": {"border-width": 4, "border-color": da_styles.NAVY}},
     {"selector": "edge", "style": {
         "line-color": da_styles.MUTED, "width": "data(px)", "curve-style": "bezier",
         "target-arrow-color": da_styles.MUTED,
@@ -124,10 +142,13 @@ def _elements(view: MapView) -> list[dict]:
     out = []
     smallest = min((n["size"] for n in view.nodes if n["size"] > 0), default=1)
     for node in view.nodes:
-        classes = " ".join(c for c in (node["kind"], "faded" if node["faded"] else "") if c)
-        # bubble size by program count, never more than 3 times the smallest bubble
+        role = node.get("role", "")
+        classes = " ".join(c for c in (node["kind"], "faded" if node["faded"] else "",
+                                       "focus" if role == ROLE_FOCUS else "") if c)  # fmt: skip
+        # bubble size by program count (or links), never more than 3 times the smallest bubble
         px = round(BASE_PX * min(max(node["size"], smallest) / smallest, MAX_SIZE_RATIO))
-        colour = capability_colour(node["label"])
+        # levels 2 and 3 colour by role; level 1 (no role) keeps the capability colour
+        colour = ROLE_COLOURS.get(role) or capability_colour(node["label"])
         data = {"id": node["id"], "label": node["label"], "kind": node["kind"], "px": px,
                 "color": colour}  # fmt: skip
         out.append({"data": data, "classes": classes})
@@ -300,6 +321,18 @@ def details_lines(view: MapView) -> list[str]:
     ]
 
 
+def legend_view(state: dict) -> list:
+    """G11 W1: one line of coloured dots and role words, only where bubbles are coloured by role
+    (level 2 and level 3)."""
+    if not (state.get("cap") or state.get("module")):
+        return []
+    return [
+        html.Span([html.Span("● ", style={"color": colour}), words],
+                  style={"marginRight": "16px"})
+        for _role, colour, words in ROLE_LEGEND
+    ]
+
+
 def render_map(view: MapView, state: dict) -> tuple[list[dict], str, str, list]:
     """(elements, crumb text, note, detail lines) for the page."""
     return _elements(view), crumb_text(state), view.note, details_lines(view)
@@ -341,7 +374,8 @@ def map_shell() -> html.Div:
         [focus_bar, html.Div(id=MAP_UNASSIGNED_ID, style={"padding": "0 16px"}),
          html.Div(id=MAP_HITS_ID, style={"padding": "0 16px"}),
          dmc.Text(id=MAP_NOTE_ID, size="sm", c=da_styles.MUTED, px="md"),
-         graph, html.Div(id=MAP_CHIPS_ID, style={"padding": "8px 16px"}),
+         graph, html.Div(id=MAP_LEGEND_ID, style={"padding": "4px 16px", "fontSize": "13px"}),
+         html.Div(id=MAP_CHIPS_ID, style={"padding": "8px 16px"}),
          html.Div(id=MAP_PANEL_ID, style={"padding": "0 16px"}),
          html.Div(id=MAP_DETAILS_ID, style={"padding": "16px"})],
         id=MAP_PICTURE_ID,

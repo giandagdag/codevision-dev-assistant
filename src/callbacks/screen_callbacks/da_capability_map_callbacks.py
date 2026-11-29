@@ -26,6 +26,7 @@ from layouts.da_capability_map_view import (
     MAP_GRAPH_ID,
     MAP_HITS_ID,
     MAP_HOOK_ID,
+    MAP_LEGEND_ID,
     MAP_MIN_CALLS_ID,
     MAP_NOTE_ID,
     MAP_OPEN_ID,
@@ -49,6 +50,7 @@ from layouts.da_capability_map_view import (
     clear_focus,
     filter_options,
     go_back,
+    legend_view,
     links_table_view,
     open_focus,
     panel_lines,
@@ -146,6 +148,7 @@ def register_da_capability_map_callbacks(app) -> None:
         Output(MAP_PICTURE_ID, "style"),
         Output(MAP_TABLE_ID, "style"),
         Output(MAP_TABLE_ID, "children"),
+        Output(MAP_LEGEND_ID, "children"),
         Input(MAP_VIEW_ID, "value"),
         Input(MAP_SORT_ID, "value"),
         Input(LOCATION_ID, "pathname"),
@@ -158,7 +161,7 @@ def register_da_capability_map_callbacks(app) -> None:
     )
     def show_map(mode, sort, pathname, state, text, chosen, show_unassigned, top_only, min_calls):
         if pathname != MAP_PATH:
-            return HIDDEN, [], "", "", [], [], [], [], [], [], {}, {"display": "none"}, []
+            return HIDDEN, [], "", "", [], [], [], [], [], [], {}, {"display": "none"}, [], []
         graph = load_graph(index_dir())
         capabilities = catalog_capabilities()
         tags = with_catalog_tags(graph, read_tags(), capabilities) if graph else {}
@@ -166,7 +169,8 @@ def register_da_capability_map_callbacks(app) -> None:
             rows = links_table(graph, tags, also_map(graph, capabilities), chosen or "",
                                sort == SORT_FEWEST)
             return ({}, [], "", "", [], [], filter_options(graph, tags), [], [], [],
-                    {"display": "none"}, {"padding": "16px"}, links_table_view(rows))  # fmt: skip
+                    {"display": "none"}, {"padding": "16px"}, links_table_view(rows),
+                    [])  # fmt: skip
         state = state or START_STATE
         opts = {"show_unassigned": bool(show_unassigned), "top_only": bool(top_only),
                 "min_calls": int(min_calls or 1)}  # fmt: skip
@@ -186,4 +190,4 @@ def register_da_capability_map_callbacks(app) -> None:
         return ({}, elements, crumb, note, details, hit_buttons(graph, text or ""),
                 filter_options(graph, tags), header, chips,
                 [dmc.Text(line, size="sm") for line in panel],
-                {}, {"display": "none"}, [])  # fmt: skip
+                {}, {"display": "none"}, [], legend_view(state))  # fmt: skip

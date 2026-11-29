@@ -44,6 +44,35 @@ def _module_links(graph: dict) -> dict[tuple[str, str], int]:
     return links
 
 
+HUB_MIN = 5  # G11 W1: used by this many modules or more is a Hub
+ROLE_FOCUS, ROLE_HUB, ROLE_NOBODY, ROLE_NORMAL, ROLE_OUTSIDE = (
+    "focus", "hub", "nobody", "normal", "outside")  # fmt: skip
+
+
+def _used_by_counts(links: dict[tuple[str, str], int]) -> dict[str, int]:
+    """module -> how many different modules use it."""
+    users: dict[str, set[str]] = {}
+    for a, b in links:
+        users.setdefault(b, set()).add(a)
+    return {m: len(u) for m, u in users.items()}
+
+
+def _role(used_by: int) -> str:
+    """Hub, Used by nobody (an entry point or unused code, never called "dead") or Normal."""
+    return ROLE_HUB if used_by >= HUB_MIN else ROLE_NOBODY if used_by == 0 else ROLE_NORMAL
+
+
+def _size_by_links(nodes: list[dict], edges: list[dict]) -> None:
+    """G11 W2: a bubble grows with the links that touch it in this view (the page caps it at 3x)."""
+    touching: dict[str, int] = {}
+    for edge in edges:
+        for end in (edge["source"], edge["target"]):
+            touching[end] = touching.get(end, 0) + 1
+    for node in nodes:
+        if node["kind"] != "function":
+            node["size"] = max(touching.get(node["id"], 0), 1)
+
+
 def _empty(graph: dict | None) -> bool:
     return not graph or not graph.get("files")
 
@@ -248,8 +277,12 @@ def capability_view(
     caps = _module_capabilities(graph, tags)
     inside = sorted(m for m, c in caps.items() if c == capability)
     nodes = {m: _node(m, m, "module", 1) for m in inside}
+    module_links = _module_links(graph)
+    used_by = _used_by_counts(module_links)
+    for m in inside:
+        nodes[m]["role"] = _role(used_by.get(m, 0))
     weights: dict[tuple[str, str], int] = {}
-    for (a, b), count in _module_links(graph).items():
+    for (a, b), count in module_links.items():
         if a not in nodes and b not in nodes:
             continue
         ends = []
@@ -257,10 +290,13 @@ def capability_view(
             if m in nodes:
                 ends.append(m)
             else:
-                nodes.setdefault(caps[m], _node(caps[m], caps[m], "capability", 0, faded=True))
+                other = _node(caps[m], caps[m], "capability", 0, faded=True)
+                other["role"] = ROLE_OUTSIDE
+                nodes.setdefault(caps[m], other)
                 ends.append(caps[m])
         weights[(ends[0], ends[1])] = weights.get((ends[0], ends[1]), 0) + count
     edges = [{"source": a, "target": b, "weight": w} for (a, b), w in sorted(weights.items())]
+    _size_by_links(list(nodes.values()), edges)
     if highlight:
         for node in nodes.values():
             owner = node["id"] if node["kind"] == "capability" else capability
@@ -280,11 +316,18 @@ def module_view(graph: dict | None, tags: dict, module: str, highlight: str = ""
         return MapView(note=f"{module} is not in the map")
     callers = sorted(a for (a, b) in links if b == module)
     callees = sorted(b for (a, b) in links if a == module)
+    used_by = _used_by_counts(links)
     nodes = [_node(module, module, "module", 1)]
+    nodes[0]["role"] = ROLE_FOCUS
     nodes += [_node(f"{module}.{n}", n, "function", 1) for n in sorted(entry.get("defs", {}))]
-    nodes += [_node(m, m, "module", 1, faded=True) for m in sorted({*callers, *callees})]
+    for m in sorted({*callers, *callees}):
+        outside = caps[m] != caps[module]  # only a module of another capability fades (G11 W1)
+        node = _node(m, m, "module", 1, faded=outside)
+        node["role"] = ROLE_OUTSIDE if outside else _role(used_by.get(m, 0))
+        nodes.append(node)
     edges = [{"source": a, "target": module, "weight": links[(a, module)]} for a in callers]
     edges += [{"source": module, "target": b, "weight": links[(module, b)]} for b in callees]
+    _size_by_links(nodes, edges)
     if highlight:
         for node in nodes:
             owner = caps.get(node["id"], caps[module]) if node["kind"] == "module" else caps[module]

@@ -12,6 +12,12 @@ LINE = "#E3E7EE"
 CANVAS = "#F6F8FB"
 FONT = "sans-serif"
 AMBER_LIGHT = "#FFF3DF"
+# G11 W1: map bubble colours by role at levels 2 and 3 (the focus is drawn with a thick border too)
+ROLE_FOCUS = BLUE
+ROLE_HUB = "#C7561E"
+ROLE_NOBODY = "#1B8A8F"
+ROLE_NORMAL = "#7A9CC6"
+ROLE_OUTSIDE = MUTED
 HIGHLIGHT = "#FFF1C2"
 
 CARD = {"border": f"1px solid {LINE}", "background": "white"}
