@@ -21,6 +21,7 @@ STOP_WORDS = frozenset({
     "of", "to", "in", "on", "by", "or", "an", "program", "programs", "module", "modules", "code",
     "data", "system", "service", "services", "common", "shared", "other", "general",
 })  # fmt: skip
+NO_INDEX = "Build the code index first (Admin, Index tab), then Find related."
 NO_SEEDS = "Assign one or two programs to this capability first, then Find related."
 
 
@@ -85,7 +86,7 @@ def find_related(
     {"path", "module", "steps", "seed", "seed_links", "words", "where"}. Nothing is saved."""
     out: dict = {"line": "", "seeds": [], "candidates": [], "skipped": []}
     if not graph or not graph.get("files"):
-        out["line"] = NO_SEEDS
+        out["line"] = NO_INDEX
         return out
     files = graph["files"]
     module_path = {e["module"]: p for p, e in files.items()}

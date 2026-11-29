@@ -210,7 +210,9 @@ def approve_card(
     note = f"AI scan: {path} to {capability}"
     if entry.get("source") == "find":  # Fix G11 F5: say where the proposal came from
         steps = entry.get("steps", 0)
-        note = (f"Find related from {capability}: {path}, {steps} step{'s' if steps != 1 else ''} "
+        # name the capability Find ran for, even when Admin used Assign to for another one
+        origin = entry.get("proposed_capability") or capability
+        note = (f"Find related from {origin}: {path}, {steps} step{'s' if steps != 1 else ''} "
                 f"from {entry.get('seed', '')}")
     return approve_pairs(settings, [(path, capability)], admin_id, note, base_version, directory)
 

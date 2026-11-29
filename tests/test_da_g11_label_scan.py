@@ -6,6 +6,8 @@ from agents import da_find_related as find
 from agents import da_placed_by as placed
 from agents.da_admin_labels import raw_names_in
 from layouts import da_capability_map_view as view
+from layouts.da_admin_catalog_panels import HOW_PLACED_HEAD
+from layouts.da_admin_catalog_tab import AI_SAYS_LABEL, EVIDENCE_LABEL, FIND_BUTTON
 from tests.test_da_admin_label_scan import CODE_NAMES
 
 
@@ -25,6 +27,12 @@ def test_g11_19_the_new_screen_words_show_no_raw_names():
         view.TWO_STEPS_LABEL,
         view.HOVER_MODULE_CLICK,
         view.HOVER_CAPABILITY_CLICK,
+        find.NO_INDEX,
+        FIND_BUTTON,
+        EVIDENCE_LABEL,
+        AI_SAYS_LABEL,
+        HOW_PLACED_HEAD,
+        *[words for _role, _colour, words in view.ROLE_LEGEND],
     ]
 
     assert all(lines)

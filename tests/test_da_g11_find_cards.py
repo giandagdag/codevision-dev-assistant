@@ -74,8 +74,15 @@ def test_audit_has_counts_only(tmp_path):
     assert "SECRET" not in str(event) and "md_" not in event["text"]
 
 
-def test_a_cap_of_find_max_cards():
-    assert FIND_MAX == 30
+def test_a_run_stops_at_find_max_cards(tmp_path):
+    files = dict(GRAPH["files"])
+    for i in range(FIND_MAX + 5):  # 35 programs one step from the seed
+        files[f"agents/md_x{i}.py"] = {"module": f"agents.md_x{i}", "defs": {}, "edges": [
+            ["imports", f"agents.md_x{i}", "agents.md_writer"]]}
+    result = _run(tmp_path, graph={"files": files})
+    mods = read_store(tmp_path)["modules"]
+    assert FIND_MAX == 30 and result["cards"] == 30
+    assert sum(1 for e in mods.values() if e.get("source") == "find") == 30
 
 
 def test_a_g6_links_rerun_leaves_an_open_find_card_alone(tmp_path):

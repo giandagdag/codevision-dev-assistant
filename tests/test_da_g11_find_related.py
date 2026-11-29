@@ -1,6 +1,6 @@
 """G11 step 10 (F2 to F4, G11-9, G11-11): the Find related seeds and the walk with walls."""
 
-from agents.da_find_related import FIND_STEPS, NO_SEEDS, find_related, words_of
+from agents.da_find_related import FIND_STEPS, NO_INDEX, NO_SEEDS, find_related, words_of
 from tests.da_find_samples import CAPS, GRAPH, TAGS, approved
 
 
@@ -11,6 +11,11 @@ def _paths(result):
 def test_g11_9_no_seed_says_assign_first_and_makes_nothing():
     result = find_related(GRAPH, {}, "Markdown", CAPS)
     assert result["line"] == NO_SEEDS and result["candidates"] == [] and result["seeds"] == []
+
+
+def test_no_code_index_says_build_the_index_first():
+    result = find_related(None, TAGS, "Markdown", CAPS)
+    assert result["line"] == NO_INDEX and result["line"] != NO_SEEDS
 
 
 def test_walk_goes_three_steps_fewest_steps_first():

@@ -26,10 +26,11 @@ def test_g11_13_approve_adds_the_exact_pattern_with_the_find_note(
     db_path, published_rulebook, make_settings, tmp_path
 ):
     _cards(tmp_path)
+    # Assign to another capability still names the one Find ran for
     result = approve_card(make_settings(), "agents/md_utils.py", "Uploads", ADMIN, 1, tmp_path)
     assert result.kind == "resolved" and result.new_version == 2
     note = get_active_version(db_path).change_note
-    assert note == "Find related from Uploads: agents/md_utils.py, 1 step from agents/md_writer.py"
+    assert note == "Find related from Markdown: agents/md_utils.py, 1 step from agents/md_writer.py"
     tags = read_tags(tmp_path)
     assert placed_by("agents/md_utils.py", [], tags)["how"] == FIND_RELATED
 

@@ -186,14 +186,20 @@ def register_da_capability_map_callbacks(app) -> None:
 
     @app.callback(
         Output(MAP_HOVER_ID, "children"),
+        Output(MAP_HOVER_ID, "data-scope"),
         Input(MAP_GRAPH_ID, "mouseoverNodeData"),
         Input(MAP_STATE_ID, "data"),
         Input(LOCATION_ID, "pathname"),
+        State(MAP_HOVER_ID, "data-scope"),
     )
-    def show_hover(node, _state, pathname):
-        """The card keeps the last bubble the mouse touched; a new level clears it."""
-        if ctx.triggered_id != MAP_GRAPH_ID or pathname != MAP_PATH:
-            return []
+    def show_hover(node, state, pathname, old_scope):
+        """The card keeps the last bubble the mouse touched; it clears only when the level
+        (capability or module) changes, not on a focus tap (G11-3)."""
+        scope = f"{(state or {}).get('cap', '')}|{(state or {}).get('module', '')}"
+        if pathname != MAP_PATH:
+            return [], scope
+        if ctx.triggered_id != MAP_GRAPH_ID:
+            return ([], scope) if scope != old_scope else (no_update, scope)
         graph = load_graph(index_dir())
         tags = with_catalog_tags(graph, read_tags(), catalog_capabilities()) if graph else {}
         placed = module_placed(graph, node["id"]) if node and node.get("kind") == "module" else ""
