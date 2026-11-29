@@ -300,9 +300,9 @@ def _destructive_zone() -> FlagReviewZone:
     """Fix G5 P5. Set by the app when the safety check finds destructive data work, so the
     pattern is a placeholder that no real path matches (path_patterns needs one)."""
     return FlagReviewZone(
-        name="Destructive data change",
-        description="Removing or overwriting data: a senior must review the pull request.",
-        examples=["Deleting two old work tables after a backup"],
+        name="Destructive change (data or code)",
+        description="Removing or overwriting data or code: a senior must review the pull request.",
+        examples=["Deleting two old work tables after a backup", "Retiring a named old module"],
         path_patterns=["*<destructive-data-change>*"],
     )
 

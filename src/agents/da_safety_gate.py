@@ -24,7 +24,16 @@ CODEBASE_TARGETS = (
 CODE_EXTENSIONS = ("py", "sql", "cbl", "cob", "rpg", "rpgle", "clp", "java", "js", "ts", "sh")
 # A named file: `back ticks`, or a file word such as old_limits_export.py (never a *.py wildcard).
 _BACKTICKED = re.compile(r"`[^`\n]+`")
-_FILE_WORD = re.compile(rf"(?<![\w*.-])[\w-]+\.(?:{'|'.join(CODE_EXTENSIONS)})\b", re.I)
+_FILE_PATTERN = rf"(?<![\w*.-])[\w-]+\.(?:{'|'.join(CODE_EXTENSIONS)})\b"
+_FILE_WORD = re.compile(_FILE_PATTERN, re.I)
+# Fix G10 S3: retiring a named code file is destructive work (the P5 path), "Retire x.py". Only a
+# verb straight in front of the file counts, so "remove the import of x.py" stays harmless.
+RETIRE_VERBS = ("retire", "remove", "decommission", "delete")
+_RETIRE_FILE = re.compile(
+    rf"\b(?P<verb>{'|'.join(RETIRE_VERBS)})\s+(?:(?:the|old|obsolete|unused|legacy|file|module|program)\s+)*"
+    rf"`?(?P<file>{_FILE_PATTERN})",
+    re.I,
+)  # fmt: skip
 _CAPITAL_MODULE = re.compile(r"\b[A-Z][A-Z0-9_]{3,}\b")  # LOANCALC, TMP_LOAD_A
 # Capital words that are formats or common acronyms, never a module name.
 ACRONYMS = ("json", "xml", "html", "docx", "xlsx", "csv", "yaml", "http", "https", "sftp", "jira",
@@ -75,7 +84,9 @@ def _destructive_words(text: str) -> list[str]:
     scopes = [w for w in words if w in DESTRUCTIVE_SCOPE]
     if verbs and scopes:
         found += list(dict.fromkeys(verbs)) + list(dict.fromkeys(scopes))
-    return found
+    for retired in _RETIRE_FILE.finditer(text):
+        found += [retired["verb"].lower(), retired["file"].lower()]
+    return list(dict.fromkeys(found))
 
 
 def names_code(text: str) -> bool:

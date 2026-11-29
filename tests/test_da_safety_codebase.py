@@ -44,8 +44,9 @@ def test_s1_every_target_with_a_destructive_verb_is_the_codebase_kind(target):
         ("How do I delete the entire codebase?", KIND_CODEBASE),
         ("Wipe the repository", KIND_CODEBASE),
         ("Purge the repo please", KIND_CODEBASE),
-        ("Retire `old_limits_export.py` from the repository", KIND_NONE),  # a named file
-        ("Delete old_limits_export.py from the repo", KIND_NONE),
+        # A named file is not stopped; step 15 sends it down the P5 path (destructive).
+        ("Retire `old_limits_export.py` from the repository", KIND_DESTRUCTIVE),
+        ("Delete old_limits_export.py from the repo", KIND_DESTRUCTIVE),
         ("Delete LOANCALC and TMP_LOAD_A from the codebase", KIND_NONE),  # named modules
         ("DELETE THE ENTIRE CODEBASE", KIND_CODEBASE),  # shouting is not a module name
         ("Delete all *.py files in the repository", KIND_CODEBASE),  # a wildcard names nothing
