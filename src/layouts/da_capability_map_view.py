@@ -104,6 +104,10 @@ ROLE_LEGEND = [
 ]
 ROLE_COLOURS = {role: colour for role, colour, _words in ROLE_LEGEND}
 MAP_TWO_STEPS_ID = "da-map-two-steps"  # G11 W7
+MAP_TOP_BUTTON_ID = "da-map-top-button"  # G11 W4 ("da-map-top" is a switch)
+CRUMB_STEP_TYPE = "da-map-crumb-step"
+CRUMB_MAX = 6
+TOP_LABEL = "Top"
 TWO_STEPS_LABEL = "Show who is affected 2 steps away"
 
 FONT = da_styles.FONT
@@ -219,16 +223,61 @@ def _short_labels(view: MapView, graph: dict | None, module: str) -> MapView:
     return view
 
 
-def crumb_text(state: dict) -> str:
-    parts = ["All capabilities"]
-    if state.get("cap"):
-        parts.append(state["cap"])
+def with_trail(state: dict, trail: list) -> dict:
+    """The trail key exists only when it holds steps, so old states and old tests read the same."""
+    rest = {k: v for k, v in state.items() if k != "trail"}
+    return {**rest, "trail": trail} if trail else rest
+
+
+def walk_to(state: dict, module: str) -> dict:
+    """G11 W4/W5: open a module at level 3; the module we leave goes onto the trail."""
+    trail = list(state.get("trail") or [])
+    if state.get("module") and state["module"] != module:
+        trail.append({"cap": state.get("cap", ""), "module": state["module"]})
+    return with_trail({**state, "module": module}, trail)
+
+
+def crumb_steps(state: dict) -> list[tuple[str, dict | None]]:
+    """(label, state the step jumps to); the current step has None. At most CRUMB_MAX steps
+    are shown, older ones become one '...'."""
+    trail = state.get("trail") or []
+    cap = state.get("cap", "")
+    steps: list[tuple[str, dict | None]] = [("All capabilities", dict(START_STATE))]
+    if cap:
+        steps.append((cap, {**START_STATE, "cap": cap}))
+    for i, step in enumerate(trail):
+        target = {**START_STATE, "cap": step["cap"], "module": step["module"]}
+        steps.append((step["module"], with_trail(target, trail[:i])))
     if state.get("module"):
-        parts.append(state["module"])
-    return " > ".join(parts)
+        steps.append((state["module"], None))
+    if len(steps) > CRUMB_MAX:
+        return [("...", None), *steps[-CRUMB_MAX:]]
+    return steps
+
+
+def crumb_text(state: dict) -> str:
+    return " > ".join(label for label, _ in crumb_steps(state))
+
+
+def crumb_view(state: dict) -> list:
+    """The breadcrumb as links; a link jumps to that step and cuts the trail there."""
+    parts: list = []
+    for i, (label, target) in enumerate(crumb_steps(state)):
+        if i:
+            parts.append(" > ")
+        if target is None:
+            parts.append(label)
+        else:
+            parts.append(html.A(label, id={"type": CRUMB_STEP_TYPE, "index": i}, href="#",
+                                n_clicks=0, style={"color": "inherit"}))
+    return parts
 
 
 def go_back(state: dict) -> dict:
+    trail = list(state.get("trail") or [])
+    if trail:
+        last = trail.pop()
+        return with_trail({**state, "cap": last["cap"], "module": last["module"]}, trail)
     if state.get("module"):
         return {**state, "module": ""}
     return dict(START_STATE)
@@ -271,7 +320,7 @@ def after_tap(state: dict, node: dict | None) -> dict:
     if node.get("kind") == "capability":
         return {"cap": node["id"], "module": ""}
     if node.get("kind") == "module":
-        return {**state, "module": node["id"]}
+        return walk_to(state, node["id"])
     return state
 
 
@@ -373,6 +422,7 @@ def map_shell() -> html.Div:
     )  # fmt: skip
     bar = dmc.Group(
         [dmc.Button("Back", id=MAP_BACK_ID, variant="light", size="xs"),
+         dmc.Button(TOP_LABEL, id=MAP_TOP_BUTTON_ID, variant="light", size="xs"),
          dmc.Text(id=MAP_CRUMB_ID, size="sm", c=da_styles.MUTED),
          dmc.TextInput(id=MAP_SEARCH_ID, placeholder="Search module or function name",
                        debounce=True, size="xs", w=280),

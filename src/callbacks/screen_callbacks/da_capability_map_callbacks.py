@@ -15,6 +15,7 @@ from layouts.da_capability_map_view import (
     ADMIN_LINK,
     BACKGROUND_TAP_JS,
     CHIP_TYPE,
+    CRUMB_STEP_TYPE,
     HIDDEN,
     MAP_BACK_ID,
     MAP_BG_ID,
@@ -40,6 +41,7 @@ from layouts.da_capability_map_view import (
     MAP_STATE_ID,
     MAP_STATUS_ID,
     MAP_TABLE_ID,
+    MAP_TOP_BUTTON_ID,
     MAP_TOP_ID,
     MAP_TWO_STEPS_ID,
     MAP_UNASSIGNED_ID,
@@ -50,6 +52,8 @@ from layouts.da_capability_map_view import (
     also_map,
     chip_text,
     clear_focus,
+    crumb_steps,
+    crumb_view,
     filter_options,
     go_back,
     legend_view,
@@ -62,6 +66,7 @@ from layouts.da_capability_map_view import (
     status_line,
     tap_state,
     unassigned_text,
+    walk_to,
 )
 from layouts.da_developer_assistant_page import LOCATION_ID
 
@@ -75,6 +80,11 @@ def next_state(
     state = state or START_STATE
     if trigger == MAP_BACK_ID:
         return go_back(state)
+    if trigger == MAP_TOP_BUTTON_ID:
+        return dict(START_STATE)
+    if trigger == CRUMB_STEP_TYPE:  # picked is the index of the clicked step
+        steps = crumb_steps(state)
+        return (steps[picked][1] if picked < len(steps) else None) or state
     if trigger == MAP_OPEN_ID:
         return open_focus(state)
     if trigger in (MAP_CLEAR_ID, MAP_BG_ID):  # the button, or a click on empty space
@@ -84,7 +94,7 @@ def next_state(
     if trigger == CHIP_TYPE:
         return {**state, "focus": picked, "tap": ["", 0]}
     if picked:
-        return {**state, "module": picked}
+        return walk_to(state, picked)
     return state
 
 
@@ -108,6 +118,8 @@ def register_da_capability_map_callbacks(app) -> None:
     @app.callback(
         Output(MAP_STATE_ID, "data"),
         Input(MAP_BACK_ID, "n_clicks"),
+        Input(MAP_TOP_BUTTON_ID, "n_clicks"),
+        Input({"type": CRUMB_STEP_TYPE, "index": ALL}, "n_clicks"),
         Input(MAP_OPEN_ID, "n_clicks"),
         Input(MAP_CLEAR_ID, "n_clicks"),
         Input(MAP_GRAPH_ID, "tapNode"),  # has a time stamp, so a second tap on a node still fires
@@ -117,16 +129,17 @@ def register_da_capability_map_callbacks(app) -> None:
         State(MAP_STATE_ID, "data"),
         prevent_initial_call=True,
     )
-    def move(_back, _open, _clear, tap, _hits, _chips, _bg, state):
+    def move(_back, _top, _crumbs, _open, _clear, tap, _hits, _chips, _bg, state):
         tapped = (tap or {}).get("data")
         stamp = (tap or {}).get("timeStamp") or 0
         trigger = ctx.triggered_id
-        picked = trigger["name"] if isinstance(trigger, dict) else None
+        picked = None
         if isinstance(trigger, dict):
-            clicks = _chips if trigger["type"] == CHIP_TYPE else _hits
+            picked = trigger["index"] if trigger["type"] == CRUMB_STEP_TYPE else trigger["name"]
+            clicks = {CRUMB_STEP_TYPE: _crumbs, CHIP_TYPE: _chips}.get(trigger["type"], _hits)
             if not any(clicks):
                 return state  # the list was redrawn: not a real click
-        known = (MAP_BACK_ID, MAP_OPEN_ID, MAP_CLEAR_ID, MAP_GRAPH_ID, MAP_BG_ID)
+        known = (MAP_BACK_ID, MAP_TOP_BUTTON_ID, MAP_OPEN_ID, MAP_CLEAR_ID, MAP_GRAPH_ID, MAP_BG_ID)
         kind = trigger if trigger in known else (trigger or {}).get("type", HIT_TYPE)
         return next_state(kind, state, tapped, picked, stamp)
 
@@ -181,7 +194,8 @@ def register_da_capability_map_callbacks(app) -> None:
         opts = {"show_unassigned": bool(show_unassigned), "top_only": bool(top_only),
                 "min_calls": int(min_calls or 1)}  # fmt: skip
         view = pick_view(graph, tags, state, chosen or "", capabilities, opts, bool(two_steps))
-        elements, crumb, note, lines = render_map(view, state)
+        elements, _crumb, note, lines = render_map(view, state)
+        crumb = crumb_view(state)
         details = [dmc.Text(line, size="sm") for line in lines]
         focus = state.get("focus", "")
         panel = panel_lines(focus, focus_panel(graph, tags, focus))
