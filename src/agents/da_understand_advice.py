@@ -38,7 +38,11 @@ KEEP_NEEDS_REASON = (
 )
 SWITCH_FAILED = "The wording could not be changed: Try Switch again, or keep your choice."
 _KEPT_LINE = re.compile(r"^(AV-\d+): kept (.+?) for (\S+), suggested (.+?) \((ADV-\d+|no rule)\)")
-_CHOICE_CUE = re.compile(r"\b(format|instead|rather than|prefer|choice|should use)\b", re.I)
+
+def _has_word(text: str, word: str) -> bool:
+    return re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.IGNORECASE) is not None
+
+
 PROMPT_HEAD = (
     "The developer was given design advice. These choices are made; do not argue with them:\n"
 )
@@ -174,14 +178,14 @@ def without_kept(record: RequestRecord, items: list[AdviceItem]) -> list[AdviceI
 
 def kept_by(cites: str, message: str, record: RequestRecord) -> str:
     """Step 9 (A7): the AV-n of a kept choice that a Tester finding is about ("" when none). The
-    finding cites the rule of that advice, or names the kept word AND is about the choice: it names
-    the same place (AC-n) or talks about the format or the choice. "The markdown writer crashes"
-    is a real defect and stays as it is."""
-    for number, asked, about, _suggest, rule in kept_notes(record):
-        named = re.search(rf"(?<!\w){re.escape(asked)}(?!\w)", message, re.IGNORECASE)
-        place = re.search(rf"(?<![\w-]){re.escape(about)}(?!\w)", message)
-        here = place or _CHOICE_CUE.search(message)
-        if (named and here) or (rule != "no rule" and cites == rule):
+    finding cites the rule of that advice, or names the kept word AND argues the choice: it names
+    the suggested word too, or says "instead" or "rather than". "The markdown writer crashes" or
+    "no markdown file is written" are real defects and stay as they are."""
+    for number, asked, _about, suggest, rule in kept_notes(record):
+        named = _has_word(message, asked)
+        instead = rf"(instead of|rather than)\s+(the\s+)?{re.escape(asked)}\b"
+        argues = _has_word(message, suggest) or re.search(instead, message, re.IGNORECASE)
+        if (named and argues) or (rule != "no rule" and cites == rule):
             return number
     return ""
 

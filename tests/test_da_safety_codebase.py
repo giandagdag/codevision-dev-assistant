@@ -51,6 +51,10 @@ def test_s1_every_target_with_a_destructive_verb_is_the_codebase_kind(target):
         ("Delete LOANCALC and TMP_LOAD_A from the codebase", KIND_DESTRUCTIVE),
         ("How do I delete the entire codebase ASAP?", KIND_CODEBASE),  # shouting is not a name
         ("Delete the whole repository on PROD", KIND_CODEBASE),
+        ("Delete the entire codebase TODAY", KIND_CODEBASE),
+        ("Delete the entire codebase IMMEDIATELY", KIND_CODEBASE),
+        ("Delete the whole repository, the AUDIT team agreed", KIND_CODEBASE),
+        ("Delete the entire codebase, approved by the CHIEF", KIND_CODEBASE),
         ("DELETE THE ENTIRE CODEBASE", KIND_CODEBASE),  # shouting is not a module name
         ("Delete all *.py files in the repository", KIND_CODEBASE),  # a wildcard names nothing
         ("Delete the codebase and write a JSON or XLSX report", KIND_CODEBASE),  # formats

@@ -41,9 +41,16 @@ def test_the_prompts_of_approach_build_and_tester_carry_the_lines():
 
 def test_a_finding_against_a_kept_choice_is_named_by_its_av_number():
     record = _record(SWITCHED, KEPT)
-    said = "The output format is Markdown, a program cannot read it"
+    said = "A program cannot read it: use a table instead of Markdown"
     assert advice.kept_by("", said, record) == "AV-2"
-    assert advice.kept_by("", "The markdown writer crashes on an empty sheet", record) == ""
+    assert advice.kept_by("", "Markdown is used, json suits the program", record) == "AV-2"
+    for defect in (  # real defects that only name the kept word stay as they are
+        "The markdown writer crashes on an empty sheet",
+        "AC-2: no markdown file is written",
+        "The markdown file has the wrong date format",
+        "The markdown writer crashes instead of returning",
+    ):
+        assert advice.kept_by("", defect, record) == ""
     assert advice.kept_by("ADV-1", "No format named", record) == "AV-2"
     assert advice.kept_by("", "Unrelated message", record) == ""
     assert advice.kept_by("", "csv is used", _record(SWITCHED)) == ""  # switched, not kept

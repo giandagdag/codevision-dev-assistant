@@ -109,7 +109,11 @@ def _removal_words(text: str) -> tuple[list[str], bool]:
     targets = [t for t in CODEBASE_TARGETS if _has_phrase(lower, t)]
     verbs = [w for w in _words(text) if w in CODEBASE_VERBS]
     words = list(dict.fromkeys(verbs)) + targets if verbs and targets else []
-    return words, names_code(text)
+    # "the entire codebase" is never a named module, whatever capital words come with it (TODAY,
+    # the AUDIT team); only a backticked name or a file word can name one beside a whole-scope word.
+    whole = any(w in DESTRUCTIVE_SCOPE for w in _words(text))
+    strict = bool(_BACKTICKED.search(text) or _FILE_WORD.search(text))
+    return words, strict if whole else names_code(text)
 
 
 def _codebase_words(text: str) -> list[str]:
