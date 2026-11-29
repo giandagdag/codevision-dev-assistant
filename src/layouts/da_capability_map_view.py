@@ -290,11 +290,11 @@ def go_back(state: dict) -> dict:
     return dict(START_STATE)
 
 
-def panel_lines(name: str, panel: dict) -> list[str]:
-    """G6 C4 side panel text for the focused capability."""
+def panel_lines(name: str, panel: dict, placed: str = "") -> list[str]:
+    """G6 C4 side panel text for the focused capability. `placed` is the H3 line."""
     if not name:
         return []
-    lines = [name]
+    lines = [name, *([placed] if placed else [])]
     for side, word in (("out", "Calls"), ("in", "Called by")):
         rows = [
             f"{r['capability']}: {r['calls']} calls ({r['programs']} programs)" for r in panel[side]
@@ -380,6 +380,7 @@ def details_lines(view: MapView) -> list[str]:
     return [
         *([f"File: {d['path']}"] if d.get("path") else []),
         f"Capability: {d['capability']}",
+        *([f"Placed by: {d['placed']}"] if d.get("placed") else []),
         "Functions: " + (", ".join(d["functions"]) or "none"),
         "Called by: " + (", ".join(d["callers"]) or "none"),
         "Calls: " + (", ".join(d["callees"]) or "none"),
@@ -387,8 +388,11 @@ def details_lines(view: MapView) -> list[str]:
     ]
 
 
-def hover_lines(graph: dict | None, tags: dict, node: dict | None) -> list[str]:
-    """G11 W3: the lines of the hover card for the bubble under the mouse."""
+def hover_lines(
+    graph: dict | None, tags: dict, node: dict | None, placed: str = ""
+) -> list[str]:
+    """G11 W3: the lines of the hover card for the bubble under the mouse. `placed` (H2) is the
+    ready "how placed" text of a module."""
     kind, name = (node or {}).get("kind", ""), (node or {}).get("id", "")
     if kind == "function":
         label = (node or {}).get("label", name)
@@ -400,6 +404,7 @@ def hover_lines(graph: dict | None, tags: dict, node: dict | None) -> list[str]:
         return [name, f"File: {facts['path']}", f"Capability: {facts['capability']}",
                 f"Used by {facts['used_by']} modules, uses {facts['uses']}",
                 f"Functions: {facts['functions']}, unresolved calls: {facts['unresolved']}",
+                *([f"Placed by: {placed}"] if placed else []),
                 HOVER_MODULE_CLICK]  # fmt: skip
     return [name, f"{facts['programs']} programs",
             f"Links in: {facts['links_in']}, links out: {facts['links_out']}",

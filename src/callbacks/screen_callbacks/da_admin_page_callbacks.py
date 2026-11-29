@@ -1341,13 +1341,14 @@ def modules_table_for(
         raise PreventUpdate
     policy = get_active_version(settings.db_path).rulebook.policy
     paths = module_paths(policy.index_folder_scope)
-    summaries = {p: str(e.get("summary", "")) for p, e in read_tags().items()}
+    tags = read_tags()
+    summaries = {p: str(e.get("summary", "")) for p, e in tags.items()}
     caps, target, search = list(policy.capabilities), target or "", search or ""
     if select_all:  # tick every row now shown
         rows = module_rows(caps, paths, summaries, target, search, unassigned)
         picked = [r["path"] for r in rows]
     return modules_table(
-        caps, paths, summaries, target, search, bool(unassigned), bool(show_summary), picked
+        caps, paths, summaries, target, search, bool(unassigned), bool(show_summary), picked, tags
     )
 
 
