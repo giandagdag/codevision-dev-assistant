@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from agents.da_admin_audit import read_admin_events
 from agents.da_advisor_rules import NO_RULE, covers_key
 from db_table_functions.da_db import open_db, to_db_time
 from db_table_functions.db_tbl_da_audit import ensure_audit_table
@@ -25,7 +26,9 @@ from pydantic_classes.da_rulebook_models import Rulebook
 WINDOW_DAYS = 30
 TEXT_MAX = 200  # why and trade-off on the card (R3)
 KEEP_REASONS_SHOWN = 3
+DISMISS_DAYS = 90  # R4: a dismissed key makes no card for this long
 GIVEN, SWITCHED, KEPT = "advice_given", "advice_switched", "advice_kept"
+DISMISSED = "advice_suggestion_dismissed"
 SUGGESTION_TITLE = "Suggested design advice rule"
 # Only these readers can be written into a rule's `when` (the fixed form of Step 6).
 RULE_CONSUMERS = ("ai_search", "program", "person", "mixed")
@@ -137,12 +140,30 @@ def _from_records(conn, key: tuple[str, str, str], request_ids: list[str]):
     return why, trade_off, tuple(reasons[:KEEP_REASONS_SHOWN])
 
 
+def dismissed_keys(now: datetime, directory: Path | None = None) -> set:
+    """Keys dismissed in the last 90 days. A damaged entry is skipped, never a crash."""
+    since = now - timedelta(days=DISMISS_DAYS)
+    keys = set()
+    for event in read_admin_events(directory):
+        if event.get("kind") != DISMISSED:
+            continue
+        try:
+            at = datetime.fromisoformat(event["at"]).astimezone(UTC)  # a naive time is local
+            if at >= since:
+                keys.add(tuple(json.loads(event["text"])["key"]))
+        except (KeyError, ValueError, TypeError):
+            continue
+    return keys
+
+
 def suggested_rules(
-    db_path: Path, rulebook: Rulebook, now: datetime | None = None
+    db_path: Path, rulebook: Rulebook, now: datetime | None = None, directory: Path | None = None
 ) -> list[AdviceSuggestion]:
     """R2 and R5: one card per key that reached the thresholds and has no rule yet, most given
-    first. Counted again each time the queue opens."""
-    since = to_db_time((now or datetime.now(UTC)) - timedelta(days=WINDOW_DAYS))
+    first. Counted again each time the queue opens. `directory` holds the Admin audit file."""
+    now = now or datetime.now(UTC)
+    since = to_db_time(now - timedelta(days=WINDOW_DAYS))
+    hidden = dismissed_keys(now, directory)
     policy = rulebook.policy
     with open_db(db_path) as conn:
         ensure_audit_table(conn)
@@ -151,7 +172,7 @@ def suggested_rules(
         cards = []
         for key, count in counts.items():
             asked, suggest, consumer = key
-            if consumer not in RULE_CONSUMERS or not asked or not suggest:
+            if consumer not in RULE_CONSUMERS or not asked or not suggest or key in hidden:
                 continue
             if count.given < policy.advice_suggest_times:
                 continue

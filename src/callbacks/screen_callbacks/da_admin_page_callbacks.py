@@ -86,6 +86,7 @@ from agents.da_admin_tag_cards import (
 )
 from agents.da_admin_tag_store import read_tags
 from agents.da_admin_watch import watch_step
+from agents.da_advice_decisions import accept_suggestion, dismiss_suggestion, key_of
 from agents.da_advice_suggestions import suggested_rules
 from agents.da_capability_suggest_job import offer_for, start_suggest
 from agents.da_group_cards import (
@@ -134,6 +135,8 @@ from layouts.da_admin_catalog_panels import (
 )
 from layouts.da_admin_catalog_tab import (
     LINKS_KEY,
+    Q_ADV_ACCEPT,
+    Q_ADV_DISMISS,
     Q_AI_ALL,
     Q_AI_ALL_DO,
     Q_AI_APPROVE,
@@ -658,6 +661,26 @@ def _suggest_action(
     return _queue_tab(settings, notice=[problem_notice(result.problems or [result.message])])
 
 
+def _advice_action(settings: Settings, name: str, uid: str, notes: dict, base_version):
+    """Accept (with the edited fields) or Dismiss on a design advice rule card (G10 R4)."""
+    key = key_of(uid)
+    typed = {f: notes.get(f"{uid}|{f}", "") for f in ("when", "suggest", "why", "trade_off")}
+    if name == Q_ADV_DISMISS:
+        reason = notes.get(f"{uid}|reason", "")
+        done = dismiss_suggestion(settings, key, reason, settings.developer_id)
+        text = "Dismissed. This suggestion stays hidden for 90 days." if done else (
+            "That suggestion is not open any more."
+        )
+        return _queue_tab(settings, notice=[message_notice(text, color="green" if done else "red")])
+    result = accept_suggestion(settings, key, typed, settings.developer_id, base_version)
+    if result.kind == RESULT_SAVED:
+        text = f"Accepted as {result.message}. The rulebook is now v{result.version_number}."
+        return _queue_tab(settings, notice=[message_notice(text, color="green")])
+    if result.kind == RESULT_STALE:
+        return _queue_tab(settings, notice=[message_notice(result.message)])
+    return _queue_tab(settings, notice=[problem_notice(result.problems)])
+
+
 def _ai_action(
     settings: Settings, name: str, path: str, picks: dict, base_version: int | None, cap: str
 ):
@@ -776,6 +799,8 @@ def _run_queue_action(settings, action, picks, notes, base_version, review):
         return _bulk_action(settings, name, action, picks, base_version, review)
     if name in (Q_AI_APPROVE, Q_AI_ASSIGN, Q_AI_REJECT, Q_AI_RETRY, Q_AI_ALL, Q_AI_ALL_DO):
         return _ai_action(settings, name, uid, picks, base_version, action["cap"])
+    if name in (Q_ADV_ACCEPT, Q_ADV_DISMISS):
+        return _advice_action(settings, name, uid, notes, base_version)
     if name == Q_ALSO_REJECT:
         reject_also(uid)
         return _queue_tab(settings, notice=[message_notice("Rejected.", color="green")])
