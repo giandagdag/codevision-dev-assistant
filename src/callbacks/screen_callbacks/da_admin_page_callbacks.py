@@ -103,11 +103,13 @@ from agents.da_group_cards import (
     reject_card as reject_group_card,
 )
 from agents.da_rule_draft import draft_report_state, draft_rulebook
+from agents.da_rule_impact_job import pdf_download_data, reports_by_version
 from agents.da_safety_release import ReleaseError, keep_stopped, release
 from callbacks.screen_callbacks.da_admin_draft_callbacks import (
     DRAFT_ACTIONS,
     check_impact,
     draft_action,
+    impact_download,
     open_draft_for,
 )
 from configs.da_config import Settings, load_settings
@@ -175,7 +177,7 @@ from layouts.da_admin_coding_tab import (
     rule_panel,
 )
 from layouts.da_admin_common import PAT_TYPE, pat_id
-from layouts.da_admin_draft import draft_banner
+from layouts.da_admin_draft import IMPACT_DOWNLOAD_TYPE, IMPACT_FILE_ID, draft_banner
 from layouts.da_admin_index_panels import (
     REBUILD_BTN,
     REBUILD_CONFIRM,
@@ -579,7 +581,9 @@ def _content(settings: Settings, tab: str, version, **kwargs):
     draft = open_draft_for(settings, tab)
     if draft and not kwargs.get("editable"):  # Upgrade H D4: the banner and the draft's values
         newest = get_active_version(settings.db_path).version_number
-        banner = draft_banner(tab, draft, newest, draft_report_state(draft))
+        state = draft_report_state(draft)
+        pdf_ready = state == "ready" and pdf_download_data(settings.db_path, draft["report_id"])
+        banner = draft_banner(tab, draft, newest, state, bool(pdf_ready))
         kwargs["notice"] = [banner, *(kwargs.get("notice") or [])]
         kwargs["shown_draft"] = True
         version = version.model_copy(update={"rulebook": draft_rulebook(draft)})
@@ -1090,7 +1094,8 @@ def history_content(settings: Settings, restore_target=None, notice=None, select
     changes = _selected_changes(settings, rows, selected)
     active = rows[0].version_number if rows else 0
     open_lines = open_request_lines(settings.db_path, active) if restore_target else None
-    return history_view(rows, restore_target, notice, selected, changes, open_lines)
+    reports = reports_by_version(settings.db_path)
+    return history_view(rows, restore_target, notice, selected, changes, open_lines, reports)
 
 
 def _selected_changes(settings: Settings, rows, selected):
@@ -1491,6 +1496,23 @@ def _register_history(app) -> None:
         return header_version(active).children
 
     history_body = body_id(TAB_HISTORY)
+
+    @app.callback(
+        Output(IMPACT_FILE_ID, "data"),
+        Input({"type": IMPACT_DOWNLOAD_TYPE, "report": ALL}, "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def download_impact_report(_clicks):
+        settings = get_admin_settings()
+        triggered = ctx.triggered_id
+        if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
+            raise PreventUpdate
+        if not is_admin(settings, settings.developer_id):
+            raise PreventUpdate
+        data = impact_download(settings, triggered["report"])
+        if data is None:
+            raise PreventUpdate
+        return data
 
     @app.callback(
         Output(history_body, "children", allow_duplicate=True),

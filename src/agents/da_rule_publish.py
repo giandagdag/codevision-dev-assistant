@@ -18,6 +18,7 @@ from agents.da_rule_draft import (
     is_out_of_date,
     read_draft,
 )
+from agents.da_rule_impact_job import link_published
 from db_table_functions.db_tbl_da_rulebook import (
     RulebookError,
     StaleSaveError,
@@ -70,6 +71,7 @@ def publish_draft(
     base = get_version(db_path, draft["base_version"])
     changes = len(diff_rulebooks(base.rulebook, saved.rulebook).paths)
     close_draft(db_path, STATE_PUBLISHED, saved.version_number)
+    link_published(db_path, draft["report_id"], saved.version_number)
     add_admin_event(
         "rule_published", user,
         f"v{saved.version_number} from draft {draft['draft_id']}, "

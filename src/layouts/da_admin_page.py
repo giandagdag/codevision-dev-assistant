@@ -109,6 +109,7 @@ from layouts.da_admin_draft import (  # noqa: F401 (callbacks and tests import t
     DRAFT_MARK,
     EDIT_BAR_DRAFT_TEXT,
     FIND_PATTERN_HINT,
+    IMPACT_FILE_ID,
 )
 from layouts.da_admin_history_tab import (  # noqa: F401 (callbacks import these)
     HIST_CANCEL,
@@ -196,6 +197,7 @@ def admin_page(
     return html.Div(
         [
             dcc.Store(id=DATA_VERSION_ID, data=START_STATE),
+            dcc.Download(id=IMPACT_FILE_ID),
             dcc.Interval(id=WATCH_ID, interval=IDLE_MS),
             dmc.Group(
                 [

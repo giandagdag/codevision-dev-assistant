@@ -9,10 +9,14 @@ from agents.da_rule_impact_job import (
     REPORT_JSON,
     REPORT_PDF,
     WAITING_REASON,
+    pdf_download_data,
+    read_report,
     report_files,
+    reports_by_version,
     save_report,
     start_report,
 )
+from agents.da_rule_publish import publish_draft
 from agents.da_search_index import IndexNotBuiltError
 from tests.test_da_check_impact import ADMIN, ui_form
 
@@ -131,3 +135,28 @@ def test_no_open_draft_means_no_job(db_path, published_rulebook, make_settings, 
     started, message = start_report(make_settings(), ADMIN, directory=tmp_path, wait=True)
 
     assert not started and "no open rule draft" in message
+
+
+def test_h18_a_published_version_keeps_its_report_and_the_history_row_downloads_it(
+    db_path, published_rulebook, make_settings, tmp_path, monkeypatch
+):
+    make_source(tmp_path, monkeypatch)
+    make_draft(db_path, published_rulebook.rulebook, find_pattern="hello_text")
+    start_report(make_settings(), ADMIN, directory=tmp_path / "idx", wait=True)
+    report_id = read_draft(db_path)["report_id"]
+
+    result = publish_draft(db_path, ADMIN, "ready", audit_dir=tmp_path)
+
+    assert read_report(db_path, report_id)["published_version"] == result.version_number
+    assert reports_by_version(db_path) == {result.version_number: report_id}
+    data, name = pdf_download_data(db_path, report_id)
+    assert data.startswith(b"%PDF") and name == f"rule-impact-v1-{report_id}.pdf"
+
+
+def test_a_report_without_a_pdf_has_no_download(db_path):
+    json_file = report_files(db_path, "old")[0]
+    json_file.parent.mkdir(parents=True)
+    json_file.write_text('{"base_version": 1, "draft_id": "old", "published_version": 3}')
+
+    assert pdf_download_data(db_path, "old") is None
+    assert reports_by_version(db_path) == {}  # no PDF kept, so no History button

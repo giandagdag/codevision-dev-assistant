@@ -8,6 +8,7 @@ from dash import html
 
 from layouts.da_admin_card import admin_card, card_grid
 from layouts.da_admin_common import version_pill
+from layouts.da_admin_draft import HISTORY_REPORT_LABEL, download_button
 from styles import da_admin_styles as admin_styles
 from styles import da_styles
 
@@ -42,6 +43,7 @@ def history_view(
     selected: int | None = None,
     selected_changes=None,
     open_lines=None,
+    impact_reports: dict[int, str] | None = None,
 ):
     """Timeline on the left, the selected version's side panel on the right.
 
@@ -69,11 +71,13 @@ def history_view(
                 actions=version_pill(active_row) if active_row else None,
             )
         ],
-        [admin_card("Version details", _side_panel(chosen, selected_changes), "🔍")],
+        [admin_card(
+            "Version details", _side_panel(chosen, selected_changes, impact_reports or {}), "🔍"
+        )],  # fmt: skip
     )
 
 
-def _side_panel(row, changes):
+def _side_panel(row, changes, impact_reports):
     if row is None:
         return dmc.Text("Pick a version to see what changed.", style=da_styles.EMPTY_TEXT)
     number = row.version_number
@@ -83,6 +87,8 @@ def _side_panel(row, changes):
     chips = [dmc.Badge(r, variant="light", tt="none") for r in row.pinned_request_ids]
     none = dmc.Text("None", size="xs", c=da_styles.MUTED)
     parts.append(dmc.Group(chips, gap=4) if chips else none)
+    if number in impact_reports:  # H-18: the report the version was published with
+        parts.append(download_button(impact_reports[number], HISTORY_REPORT_LABEL))
     if not row.is_active:
         parts.append(
             dmc.Button(f"Restore v{number}", id=hist_id(HIST_RESTORE, number), size="xs", mt="sm")

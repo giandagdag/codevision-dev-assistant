@@ -5,6 +5,8 @@ agents/da_admin_forms.py (checks and draft), agents/da_rule_publish.py and agent
 callbacks (they import this file).
 """
 
+from dash import dcc
+
 from agents.da_admin_diff import open_request_lines
 from agents.da_admin_forms import (
     RESULT_ASK_REPLACE,
@@ -14,7 +16,7 @@ from agents.da_admin_forms import (
     check_impact_from_form,
 )
 from agents.da_rule_draft import STATE_OPEN, discard_draft, draft_report_state, read_draft
-from agents.da_rule_impact_job import start_report
+from agents.da_rule_impact_job import pdf_download_data, start_report
 from agents.da_rule_publish import (
     ASK_WITHOUT_REPORT,
     KIND_ASK,
@@ -28,6 +30,7 @@ from layouts.da_admin_draft import (
     ACTION_PUBLISH,
     ACTION_PUBLISH_ANYWAY,
     ACTION_REPLACE,
+    ACTION_RUN_REPORT,
     DISCARDED,
     DRAFT_SAVED,
     REPLACE_LABEL,
@@ -35,7 +38,9 @@ from layouts.da_admin_draft import (
 )
 from layouts.da_admin_page import message_notice, problem_notice, saved_notice
 
-DRAFT_ACTIONS = (ACTION_PUBLISH, ACTION_PUBLISH_ANYWAY, ACTION_DISCARD, ACTION_REPLACE)
+DRAFT_ACTIONS = (
+    ACTION_PUBLISH, ACTION_PUBLISH_ANYWAY, ACTION_DISCARD, ACTION_REPLACE, ACTION_RUN_REPORT,
+)
 PUBLISH_ANYWAY_LABEL = "Publish without a report"
 
 
@@ -68,6 +73,9 @@ def draft_action(settings, tab, name, form, note, base_version, active, content)
     """One click on the banner or on a question. Returns (tab content, still editing)."""
     if name == ACTION_REPLACE:
         return check_impact(settings, tab, form, note, base_version, active, content, True)
+    if name == ACTION_RUN_REPORT:  # H-16: the report that waited, or one that failed or stopped
+        start_report(settings, settings.developer_id)
+        return content(settings, tab, active), False
     if name == ACTION_DISCARD:
         discard_draft(settings.db_path, settings.developer_id)
         return content(settings, tab, active, notice=[message_notice(DISCARDED)]), False
@@ -87,6 +95,12 @@ def draft_action(settings, tab, name, form, note, base_version, active, content)
         color = "yellow" if result.kind == KIND_STALE else "red"
         notice = message_notice(result.message, color=color)
     return content(settings, tab, get_active_version(settings.db_path), notice=[notice]), False
+
+
+def impact_download(settings, report_id: str):
+    """The dcc.Download data for one saved report, or None when its PDF is gone."""
+    found = pdf_download_data(settings.db_path, report_id or "")
+    return dcc.send_bytes(found[0], found[1]) if found else None
 
 
 def open_draft_for(settings, tab) -> dict:

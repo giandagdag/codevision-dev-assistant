@@ -43,7 +43,7 @@ from agents.da_rule_impact_ai import (
     ai_check_rule,
     coverage_line,
 )
-from agents.da_rule_impact_pdf import build_pdf
+from agents.da_rule_impact_pdf import build_pdf, pdf_file_name
 from agents.da_rule_impact_risk import estimate, module_rows
 from agents.da_search_index import get_search_index
 from configs.da_config import Settings
@@ -69,6 +69,43 @@ def reports_dir(db_path: Path) -> Path:
 def report_files(db_path: Path, report_id: str) -> tuple[Path, Path]:
     folder = reports_dir(db_path) / report_id
     return folder / REPORT_JSON, folder / REPORT_PDF
+
+
+def read_report(db_path: Path, report_id: str) -> dict:
+    try:
+        report = json.loads(report_files(db_path, report_id)[0].read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return {}
+    return report if isinstance(report, dict) else {}
+
+
+def link_published(db_path: Path, report_id: str, version: int) -> None:
+    """H-18: a published version keeps its report id. The link lives in report.json, never in the
+    append-only versions table. No report file (Publish without a report): nothing to link."""
+    report = read_report(db_path, report_id) if report_id else {}
+    if report:
+        report["published_version"] = version
+        report_files(db_path, report_id)[0].write_text(json.dumps(report, indent=1), "utf-8")
+
+
+def reports_by_version(db_path: Path) -> dict[int, str]:
+    """version number -> report id, only where the PDF is still there (the History row's button)."""
+    found: dict[int, str] = {}
+    folder = reports_dir(db_path)
+    for item in folder.iterdir() if folder.is_dir() else []:
+        version = read_report(db_path, item.name).get("published_version")
+        if version and report_files(db_path, item.name)[1].exists():
+            found[int(version)] = item.name
+    return found
+
+
+def pdf_download_data(db_path: Path, report_id: str) -> tuple[bytes, str] | None:
+    """(PDF bytes, P6 download name) for one report, or None when there is no PDF."""
+    pdf_file = report_files(db_path, report_id)[1]
+    report = read_report(db_path, report_id)
+    if not report or not pdf_file.exists():
+        return None
+    return pdf_file.read_bytes(), pdf_file_name(report["base_version"], report["draft_id"])
 
 
 def change_lines(items: dict) -> list[dict]:

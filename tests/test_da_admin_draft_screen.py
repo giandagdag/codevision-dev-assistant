@@ -3,8 +3,10 @@
 import pytest
 
 from agents import da_admin_audit
-from agents.da_rule_draft import read_draft
+from agents.da_rule_draft import read_draft, set_report_state
+from agents.da_rule_impact_job import report_files
 from callbacks.screen_callbacks import da_admin_draft_callbacks as draft_callbacks
+from callbacks.screen_callbacks.da_admin_draft_callbacks import impact_download
 from callbacks.screen_callbacks.da_admin_page_callbacks import run_action
 from db_table_functions.db_tbl_da_rulebook import (
     get_active_version,
@@ -63,6 +65,38 @@ def test_check_impact_makes_a_draft_and_shows_the_banner(settings):
     assert "Draft based on v1 by admin-0001" in text and "Impact report: not started" in text
     assert "Publish as v2" in text and "Discard draft" in text
     assert DRAFT_MARK in text  # the fields show the draft values, marked
+
+
+def test_a_waiting_report_shows_its_reason_and_run_report_starts_it(settings, monkeypatch):
+    check_impact(settings)
+    set_report_state(settings.db_path, "waiting", reason="An index job is running.")
+
+    content, _ = click(settings, "cancel")
+
+    text = all_text(content)
+    assert "Impact report: waiting" in text and "An index job is running." in text
+    assert "Run report" in text and "Download report" not in text
+    started = []
+    monkeypatch.setattr(draft_callbacks, "start_report", lambda *a, **k: started.append(1))
+    click(settings, "run-report")
+    assert started
+
+
+def test_a_ready_report_shows_the_download_button(settings):
+    check_impact(settings)
+    draft = read_draft(settings.db_path)
+    json_file, pdf_file = report_files(settings.db_path, draft["draft_id"])
+    json_file.parent.mkdir(parents=True)
+    json_file.write_text(f'{{"base_version": 1, "draft_id": "{draft["draft_id"]}"}}')
+    pdf_file.write_bytes(b"%PDF-1.4")
+    set_report_state(settings.db_path, "ready", draft["draft_id"])
+
+    content, _ = click(settings, "cancel")
+
+    assert "Download report" in all_text(content)
+    assert impact_download(settings, draft["draft_id"])["filename"] == (
+        f"rule-impact-v1-{draft['draft_id']}.pdf"
+    )
 
 
 def test_the_banner_stays_after_the_page_is_drawn_again(settings):

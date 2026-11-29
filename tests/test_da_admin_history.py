@@ -1,5 +1,6 @@
 """Version history on the Admin screen (plain functions, no browser): tests 11-33 and 11-37."""
 
+from agents.da_rule_impact_job import report_files
 from callbacks.screen_callbacks.da_admin_page_callbacks import run_history_action
 from db_table_functions.db_tbl_da_requests import create_request
 from db_table_functions.db_tbl_da_rulebook import (
@@ -140,3 +141,19 @@ def test_restoring_the_active_version_shows_the_phase_1_refusal(
 
     assert "already the active version" in all_text(content)
     assert get_active_version(settings.db_path).version_number == 3
+
+
+def test_h18_a_version_published_with_a_report_shows_the_impact_report_button(
+    make_settings, seed_rulebook, published_rulebook
+):
+    settings = settings_for(make_settings)
+    make_three_versions(settings, seed_rulebook)
+    json_file, pdf_file = report_files(settings.db_path, "abc")
+    json_file.parent.mkdir(parents=True)
+    json_file.write_text('{"base_version": 1, "draft_id": "abc", "published_version": 2}')
+    pdf_file.write_bytes(b"%PDF")
+
+    text = all_text(run_history_action(settings, click("view", 2), None))
+    other = all_text(run_history_action(settings, click("view", 1), None))
+
+    assert "Impact report" in text and "Impact report" not in other
