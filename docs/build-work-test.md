@@ -211,6 +211,20 @@ new (the map is drawn with it).
 4. Open Browse modules: the "How placed" column must match what you did in step 3.
 5. Show the walk (steps 1 and 2) to the director if he asks how the map changed.
 
+## After the Upgrade H merge (rule impact report, Publish, undo)
+
+Work as Admin. Use a test value, then put the real value back (step 5).
+
+1. Change the colour of one brand constant at work (to a test value) on the UI standards tab. Press
+   **Check impact**. Open the PDF with **Download report**: are the modules with the old hex code typed
+   in really the ones you know?
+2. Add a find pattern to one UI rule, check impact, compare the hits with a text search in VS Code.
+3. For one rule with no pattern, read 5 AI rows in the report. Are they right? Note how long the
+   report took on Qwen.
+4. **Publish** the draft. Start a new request (it uses the new version). Open an old request (it keeps
+   its version and shows "Rules were updated to v<N>. This request stays on v<N-1>.").
+5. History tab: under "Undo a change", undo that change. Then put the real colour back.
+
 ## Clean up
 
 `rmdir /s /q C:\Dev\practice`
