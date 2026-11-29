@@ -760,12 +760,30 @@ def _ai_card(card, capability_names: list[str], disabled: bool, checked: bool = 
             html.Details(
                 [
                     html.Summary("Why?", style={"fontSize": "12px", "cursor": "pointer"}),
-                    dmc.Text(card.reason, size="xs", style=da_styles.EMPTY_TEXT),
+                    *_why_lines(card),
                 ]
             ),
         ],
         style=admin_styles.REVIEW_ROW,
     )
+
+
+EVIDENCE_LABEL = "Evidence from the code"  # Fix G11 F9
+AI_SAYS_LABEL = "AI says"
+
+
+def _why_lines(card) -> list:
+    """F9: the plain-code evidence and the AI's own reason, each under its label. A card with
+    neither split (old data, unreadable) shows its one reason as before."""
+    pairs = [(EVIDENCE_LABEL, card.evidence), (AI_SAYS_LABEL, card.ai_reason)]
+    shown = [(label, text) for label, text in pairs if text]
+    if not shown or card.unreadable:
+        return [dmc.Text(card.reason, size="xs", style=da_styles.EMPTY_TEXT)]
+    return [
+        dmc.Text([dmc.Text(f"{label}: ", span=True, fw=600, size="xs"), text], size="xs",
+                 style=da_styles.EMPTY_TEXT)
+        for label, text in shown
+    ]
 
 
 LINKS_KEY = "links:"

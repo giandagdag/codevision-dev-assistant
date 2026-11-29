@@ -37,6 +37,18 @@ class AiCard:
     reason: str
     tagged_at: str = ""  # for "Newest first"
     unreadable: bool = False  # Fix G5 R5: "AI could not read this program"; `reason` is the word
+    # Fix G11 F9: "Why?" shows plain-code evidence and the AI's own reason apart
+    evidence: str = ""
+    ai_reason: str = ""
+
+
+def _split_reason(e: dict) -> tuple[str, str]:
+    """(evidence, AI says). A Find or code-links card's own reason is plain code, so it is the
+    evidence and the AI's reason sits under its `ai` entry; a plain AI tag has the AI's reason."""
+    ai = e.get("ai") if isinstance(e.get("ai"), dict) else {}
+    if e.get("source") in ("find", "links"):
+        return str(e.get("reason", "")), str(ai.get("reason", ""))
+    return "", str(e.get("reason", ""))
 
 
 def ai_cards(directory: Path | None = None) -> list[AiCard]:
@@ -51,6 +63,7 @@ def ai_cards(directory: Path | None = None) -> list[AiCard]:
             str(e.get("reason", "")),
             str(e.get("tagged_at", "")),
             e.get("state") == STATE_UNREADABLE,
+            *_split_reason(e),
         )
         for path, e in sorted(modules.items())
         if isinstance(e, dict)

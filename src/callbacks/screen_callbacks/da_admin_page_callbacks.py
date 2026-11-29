@@ -6,6 +6,7 @@ tests call without Dash; the Dash wrappers at the bottom only read ids and value
 """
 
 from contextvars import ContextVar
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import PurePosixPath
 
@@ -90,7 +91,8 @@ from agents.da_advice_decisions import accept_suggestion, dismiss_suggestion, ke
 from agents.da_advice_suggestions import suggested_rules
 from agents.da_capability_suggest_job import offer_for, start_suggest
 from agents.da_code_graph import load_graph
-from agents.da_find_related import write_find_cards
+from agents.da_code_impact_graph import with_catalog_tags
+from agents.da_find_related import evidence_lines, write_find_cards
 from agents.da_group_cards import (
     assign_card,
     create_card,
@@ -570,6 +572,18 @@ def _content(settings: Settings, tab: str, version, **kwargs):
 # --- Unassigned queue ---
 
 
+def _with_evidence(cards: list, capabilities) -> list:
+    """Fix G11 F9: AI tag cards get a plain-code "Evidence from the code" line from the saved graph.
+    No graph, no line: the card still shows what the AI says."""
+    plain = [c for c in cards if not c.evidence]
+    graph = load_graph(index_dir()) if plain else None
+    if not graph:
+        return cards
+    tags = with_catalog_tags(graph, read_tags(), capabilities)
+    lines = evidence_lines(graph, tags, plain, list(capabilities))
+    return [replace(c, evidence=lines.get(c.path, c.evidence)) for c in cards]
+
+
 def queue_data(
     settings: Settings, show_resolved: bool = False, dialog=None, notice=None, ai_confirm=False,
     suggest_dialog: str | None = None, review: dict | None = None,
@@ -580,7 +594,7 @@ def queue_data(
     confirm = {"counts": high_confidence_counts(), "suggestions": len(waiting)}
     rulebook = get_active_version(settings.db_path).rulebook
     policy = rulebook.policy
-    cards = ai_cards()
+    cards = _with_evidence(ai_cards(), policy.capabilities)
     review = dict(review or {})
     open_paths = {c.path for c in cards}
     review["selected"] = [p for p in review.get("selected", []) if p in open_paths]

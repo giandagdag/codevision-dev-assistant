@@ -167,6 +167,46 @@ def why(candidate: dict) -> str:
     return text
 
 
+EVIDENCE_NAMES = 3  # how many linked programs the evidence line names
+
+
+def evidence_lines(
+    graph: dict | None, tags: dict, cards: list, capabilities: list
+) -> dict[str, str]:
+    """F9: path -> "Linked to 3 Markdown programs: a, b, c. Words: markdown (function names)."
+    for AI tag cards, plain code from the module links and words. `tags` carry the catalog's
+    patterns. Cards of a module the graph does not know get no line."""
+    if not graph or not graph.get("files"):
+        return {}
+    files = graph["files"]
+    near = _neighbours(graph)
+    placed = _capabilities(graph, tags)
+    by_module = {e["module"]: p for p, e in files.items()}
+    out: dict[str, str] = {}
+    for card in cards:
+        if card.path not in files or not card.capability:
+            continue
+        mine = sorted(
+            by_module[m] for m in near.get(files[card.path]["module"], ())
+            if placed.get(m) == card.capability)
+        wanted = next((c for c in capabilities if c.name == card.capability), None)
+        entry = tags.get(card.path) if isinstance(tags.get(card.path), dict) else {}
+        hit, where = _matches(
+            words_of(card.capability, getattr(wanted, "description", "")), card.path,
+            files[card.path], str(entry.get("summary", "")))
+        parts = []
+        if mine:
+            more = ", ..." if len(mine) > EVIDENCE_NAMES else ""
+            names = ", ".join(mine[:EVIDENCE_NAMES]) + more
+            parts.append(f"Linked to {len(mine)} {card.capability} program"
+                         f"{'s' if len(mine) != 1 else ''}: {names}.")
+        if hit:
+            parts.append(f"Words: {', '.join(hit)} ({', '.join(where)}).")
+        none = f"No links to {card.capability} programs, no matching words."
+        out[card.path] = " ".join(parts) or none
+    return out
+
+
 def result_line(capability: str, cards: int, skipped: int) -> str:
     """F7: the line shown after a run."""
     line = f"Find related for {capability}: {cards} suggestion{'s' if cards != 1 else ''}"
