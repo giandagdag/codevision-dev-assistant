@@ -165,6 +165,15 @@ Plan review Must fix 1: most Save checks live inside `save_new_version`, not in 
   which names failed and stopped only). Publish with no draft or a damaged draft file is refused in
   plain words (a test in Step 3).
 
+- Step 11 (built): the report job shares the index job's lock, status file (`mode: "impact"`) and Stop
+  file (like the Suggest capabilities job) instead of its own `da_rule_impact_job.json`; spec P1 asked
+  for its own files. Reason: the job panel, the Stop button and "one job at a time" then work in both
+  directions with no panel changes. Report id = draft id. Reports live next to the database.
+- Step 12 (built): the banner offers "Run report" for waiting, failed or stopped; Publish writes
+  `published_version` into `report.json`; History button "Impact report" shows only while the PDF exists.
+- Step 13 (built): `agents/da_rule_undo.py`; an undo twice is refused with the U3 words naming the
+  version that holds the newer state (acceptable wording).
+
 ## Review results
 - Plan review round 2: APPROVE, 0 Must fix. Its one Should fix (retired fields) is in Step 2b.
 - Plan review round 1: 1 Must fix (Save checks live inside `save_new_version`; fixed in Step 2),
