@@ -120,6 +120,41 @@ def test_g6_14_no_label_overlaps_at_1366_and_1920(make_live_page, live):
         page.screenshot(path=str(OUT / f"map-{size['width']}.png"))
 
 
+def check_no_overlap(page, size, level) -> int:
+    """G11-17: no label touches a bubble or another label; a picture is saved. Returns the nodes."""
+    page.wait_for_timeout(800)  # the layout settles
+    nodes = page.evaluate(BOXES_JS)["nodes"]
+    for a in nodes:
+        for b in nodes:
+            if a["id"] != b["id"]:
+                assert not overlap(a["label"], b["bubble"]), (size, level, a["id"], b["id"])
+                assert not overlap(a["label"], b["label"]), (size, level, a["id"], b["id"])
+    page.screenshot(path=str(OUT / f"map-level{level}-{size['width']}.png"))
+    return len(nodes)
+
+
+def test_g11_17_levels_2_and_3_have_no_overlap_at_1366_and_1920(make_live_page, live):
+    OUT.mkdir(parents=True, exist_ok=True)
+    cy = "document.getElementById('da-map-graph')._cyreg.cy"
+    for size in SIZES:
+        page = make_live_page(live)
+        page.set_viewport_size(size)
+        page.reload()
+        page.wait_for_function(
+            f"() => document.getElementById('da-map-graph')._cyreg && {cy}.nodes().length >= 10",
+            timeout=20000)
+        wait_for_tap_hook(page)
+        page.evaluate(f"() => {cy}.getElementById('ingestion').emit('tap')")  # focus ...
+        page.get_by_text("Open", exact=True).first.click()  # ... and open: level 2
+        page.wait_for_function(
+            f"() => {cy}.getElementById('ingestion').empty() && {cy}.nodes().length >= 2",
+            timeout=10000)
+        assert check_no_overlap(page, size, 2) >= 2
+        page.evaluate(f"() => {cy}.nodes()[0].emit('tap')")  # a program: level 3
+        page.wait_for_function(f"() => {cy}.nodes().length >= 2", timeout=10000)
+        check_no_overlap(page, size, 3)
+
+
 def test_click_on_empty_space_clears_the_focus(make_live_page, live):  # G6 C4, parked item G6-a
     page = make_live_page(live)
     errors: list[str] = []  # a circular callback shows here, not as a failed click
