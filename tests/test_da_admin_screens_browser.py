@@ -25,6 +25,7 @@ from db_table_functions.db_tbl_da_rulebook import save_new_version
 from layouts.da_admin_common import TAB_CAPABILITY, TAB_CODING
 from layouts.da_admin_page import ADMIN_PATH, ADMIN_TABS, EDITABLE_TABS
 from layouts.da_capability_map_view import MAP_PATH
+from tests.da_browser import wait_for_tap_hook
 from web import da_home_web_server as server_module
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
@@ -149,6 +150,7 @@ def test_g1_8_capability_map_pictures(make_live_page, live, tmp_path):
     page.locator("#da-map-graph canvas").first.wait_for(timeout=15000)
     cy = "document.getElementById('da-map-graph')._cyreg.cy"
     page.wait_for_function(f"{cy}.nodes().length > 0", timeout=15000)
+    wait_for_tap_hook(page)  # G11 W8
     page.wait_for_timeout(1000)
     page.screenshot(path=str(OUT / "map-level1.png"))
     page.evaluate(f"{cy}.nodes()[0].emit('tap')")  # cytoscape's own tap event, as a click gives
@@ -181,6 +183,7 @@ def test_g2_4_dense_capability_picture(make_live_page, live, tmp_path):
     page.goto(live.replace(ADMIN_PATH, MAP_PATH))
     cy = "document.getElementById('da-map-graph')._cyreg.cy"
     page.wait_for_function(f"{cy}.nodes().length > 0", timeout=15000)
+    wait_for_tap_hook(page)  # G11 W8
     page.evaluate(f"{cy}.getElementById('Unassigned').emit('tap')")
     page.wait_for_function("document.getElementById('da-map-panel').innerText.length > 0")
     page.locator("#da-map-open").click()  # G6 C4: one tap focuses, Open goes down one level

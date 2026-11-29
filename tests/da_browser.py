@@ -16,6 +16,16 @@ SKIP_TEXT = (
     "the real-browser rows (5-15, 5-16, 5-23, 5-24, 5-27) are NOT proven"
 )
 ORIGIN = "http://127.0.0.1:8765/"
+MAP_CY = "document.getElementById('da-map-graph')._cyreg.cy"
+
+
+def wait_for_tap_hook(page) -> None:
+    """G11 W8: the map page sets `cy._daBg` once its tap hook is in place. A tap before that can be
+    lost (the flake of G9-c), so tests tap the map only after this returns."""
+    page.wait_for_function(
+        "() => { const el = document.getElementById('da-map-graph');"
+        " return !!(el && el._cyreg && el._cyreg.cy && el._cyreg.cy._daBg === true); }",
+        timeout=20000)
 
 # Keeps real folder handles in memory instead of IndexedDB, which crashes headless Chromium
 # (found in plan step 1). Plain values still go to the real IndexedDB.

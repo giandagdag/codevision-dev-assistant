@@ -15,6 +15,7 @@ from agents.da_code_graph import save_graph
 from callbacks.screen_callbacks import da_capability_map_callbacks as map_cb
 from layouts.da_capability_map_view import MAP_PATH
 from pydantic_classes.da_rulebook_models import Capability
+from tests.da_browser import wait_for_tap_hook
 from web import da_home_web_server as server_module
 
 OUT = Path(__file__).resolve().parents[1] / "logs" / "admin-screens" / "g6"
@@ -128,7 +129,7 @@ def test_click_on_empty_space_clears_the_focus(make_live_page, live):  # G6 C4, 
         "() => { const el = document.getElementById('da-map-graph');"
         " return el && el._cyreg && el._cyreg.cy.nodes().length >= 10; }", timeout=20000)
     cy = "document.getElementById('da-map-graph')._cyreg.cy"
-    page.wait_for_timeout(1000)  # let the page finish its first draw before the tap
+    wait_for_tap_hook(page)  # G11 W8: the tap hook must be set before the first tap
     page.evaluate(f"() => {cy}.nodes()[0].emit('tap')")
     page.wait_for_function(f"() => {cy}.nodes('.faded').length > 0", timeout=10000)
     page.evaluate(f"() => {cy}.emit('tap')")  # the target is the picture itself: empty space
