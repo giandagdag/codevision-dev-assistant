@@ -175,6 +175,11 @@ class PdfReport:
             x += w
         self.y -= height
 
+    def page_break(self) -> None:
+        """Start a new page now, unless the current one is still empty."""
+        if self.pages[-1]:
+            self._new_page()
+
     # ---- drawing parts (Upgrade H, P3) -------------------------------------
     def tiles(self, items: list[tuple[str, object]], colour: str = "#1E2B45") -> None:
         """Big number boxes in one row: (label, number). colour is a brand hex."""
