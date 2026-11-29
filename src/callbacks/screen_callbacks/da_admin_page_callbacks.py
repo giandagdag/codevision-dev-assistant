@@ -104,6 +104,7 @@ from agents.da_group_cards import (
 )
 from agents.da_rule_draft import draft_report_state, draft_rulebook
 from agents.da_rule_impact_job import pdf_download_data, reports_by_version
+from agents.da_rule_undo import KIND_UNDONE, changed_items, undo_item
 from agents.da_safety_release import ReleaseError, keep_stopped, release
 from callbacks.screen_callbacks.da_admin_draft_callbacks import (
     DRAFT_ACTIONS,
@@ -238,6 +239,8 @@ from layouts.da_admin_page import (
     HIST_PICK_TYPE,
     HIST_RESTORE,
     HIST_TYPE,
+    HIST_UNDO,
+    HIST_UNDO_OK,
     HIST_VIEW,
     MODULE_COLUMNS,
     MODULE_TABLE,
@@ -1086,16 +1089,24 @@ def _save(settings, tab, form, note, base_version, active):
 # --- Version history ---
 
 
-def history_content(settings: Settings, restore_target=None, notice=None, selected=None):
+def history_content(
+    settings: Settings, restore_target=None, notice=None, selected=None, undo_target=None
+):
     rows = build_timeline(settings.db_path)
     if selected is None and rows:
         # Default: the newest older version (the one an Admin most likely wants to look at).
         selected = rows[1].version_number if len(rows) > 1 else rows[0].version_number
     changes = _selected_changes(settings, rows, selected)
     active = rows[0].version_number if rows else 0
-    open_lines = open_request_lines(settings.db_path, active) if restore_target else None
+    open_lines = (
+        open_request_lines(settings.db_path, active) if restore_target or undo_target else None
+    )
     reports = reports_by_version(settings.db_path)
-    return history_view(rows, restore_target, notice, selected, changes, open_lines, reports)
+    undo_items = changed_items(settings.db_path, selected) if selected else []
+    return history_view(
+        rows, restore_target, notice, selected, changes, open_lines, reports, undo_items,
+        undo_target,
+    )  # fmt: skip
 
 
 def _selected_changes(settings: Settings, rows, selected):
@@ -1118,7 +1129,25 @@ def run_history_action(settings: Settings, action: dict, note: str | None):
         return history_content(settings, restore_target=number, selected=number)
     if name == HIST_CONFIRM:
         return _restore(settings, number, note)
+    if name.startswith(HIST_UNDO) or name.startswith(HIST_UNDO_OK):
+        items = changed_items(settings.db_path, number)
+        position = name.split(":")[1]
+        if not (position.isdigit() and int(position) < len(items)):
+            return history_content(settings, selected=number)
+        item = items[int(position)]["item"]
+        if name.startswith(HIST_UNDO):
+            return history_content(settings, selected=number, undo_target=item)
+        return _undo(settings, number, item)
     return history_content(settings)  # Cancel, or anything else: back to the plain timeline
+
+
+def _undo(settings: Settings, number: int, item: str):
+    """U2: one item back, saved at once as a new version. U3 refusals are shown as they are."""
+    result = undo_item(settings.db_path, number, item, settings.developer_id)
+    if result.kind != KIND_UNDONE:
+        notice = message_notice(result.message, color="red")
+        return history_content(settings, notice=[notice], selected=number)
+    return history_content(settings, notice=[saved_notice(result.version_number, [])])
 
 
 def _restore(settings: Settings, number: int, note: str | None):

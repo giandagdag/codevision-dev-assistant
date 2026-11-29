@@ -174,6 +174,10 @@ Plan review Must fix 1: most Save checks live inside `save_new_version`, not in 
 - Step 13 (built): `agents/da_rule_undo.py`; an undo twice is refused with the U3 words naming the
   version that holds the newer state (acceptable wording).
 
+- Step 14 (built): History side panel lists "Undo a change" rows from `changed_items`; the button ids hold
+  the list position (`undo:<n>`, `undook:<n>`), never the item path (AF-2 label scan reads ids). Cancel
+  is a plain View click. The confirm shows `open_request_lines`.
+
 ## Review results
 - Plan review round 2: APPROVE, 0 Must fix. Its one Should fix (retired fields) is in Step 2b.
 - Plan review round 1: 1 Must fix (Save checks live inside `save_new_version`; fixed in Step 2),

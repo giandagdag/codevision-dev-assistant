@@ -18,6 +18,8 @@ HIST_RESTORE = "restore"
 HIST_CONFIRM = "confirm"
 HIST_CANCEL = "cancel"
 HIST_VIEW = "view"
+HIST_UNDO = "undo:"  # followed by the item's position in the version's changed-item list
+HIST_UNDO_OK = "undook:"
 
 _DOT = {
     "width": "12px",
@@ -44,6 +46,8 @@ def history_view(
     selected_changes=None,
     open_lines=None,
     impact_reports: dict[int, str] | None = None,
+    undo_items=None,
+    undo_target: str | None = None,
 ):
     """Timeline on the left, the selected version's side panel on the right.
 
@@ -72,12 +76,16 @@ def history_view(
             )
         ],
         [admin_card(
-            "Version details", _side_panel(chosen, selected_changes, impact_reports or {}), "🔍"
+            "Version details",
+            _side_panel(
+                chosen, selected_changes, impact_reports or {}, undo_items, undo_target, open_lines
+            ),
+            "🔍",
         )],  # fmt: skip
     )
 
 
-def _side_panel(row, changes, impact_reports):
+def _side_panel(row, changes, impact_reports, undo_items=None, undo_target=None, open_lines=None):
     if row is None:
         return dmc.Text("Pick a version to see what changed.", style=da_styles.EMPTY_TEXT)
     number = row.version_number
@@ -87,6 +95,8 @@ def _side_panel(row, changes, impact_reports):
     chips = [dmc.Badge(r, variant="light", tt="none") for r in row.pinned_request_ids]
     none = dmc.Text("None", size="xs", c=da_styles.MUTED)
     parts.append(dmc.Group(chips, gap=4) if chips else none)
+    if undo_items:
+        parts.extend(_undo_list(number, undo_items, undo_target, open_lines))
     if number in impact_reports:  # H-18: the report the version was published with
         parts.append(download_button(impact_reports[number], HISTORY_REPORT_LABEL))
     if not row.is_active:
@@ -94,6 +104,43 @@ def _side_panel(row, changes, impact_reports):
             dmc.Button(f"Restore v{number}", id=hist_id(HIST_RESTORE, number), size="xs", mt="sm")
         )
     return html.Div(parts)
+
+
+def _undo_list(number: int, items, target: str | None, open_lines):
+    """U1: "Undo a change", one row per changed item. U2: the confirm names the item and shows the
+    open request lines. Cancel is a plain View click, which brings the panel back as it was."""
+    parts = [dmc.Text("Undo a change", fw=600, size="sm", mt="sm")]
+    for position, entry in enumerate(items):  # the id holds the list position, never the item path
+        row = [dmc.Text(f"{entry['label']} ({entry['what']})", size="xs")]
+        if entry["item"] == target:
+            row.append(_undo_dialog(number, position, entry["label"], open_lines))
+        else:
+            button = dmc.Button(
+                "Undo", id=hist_id(f"{HIST_UNDO}{position}", number), size="compact-xs",
+                variant="default",
+            )  # fmt: skip
+            row.append(button)
+        parts.append(dmc.Group(row, gap=6))
+    return parts
+
+
+def _undo_dialog(number: int, position: int, label: str, open_lines):
+    return dmc.Alert(
+        [
+            dmc.Text(f"Undo {label} from v{number} as a new version?", size="sm", fw=600),
+            *[dmc.Text(line, size="xs") for line in open_lines or []],
+            dmc.Group(
+                [
+                    dmc.Button("Undo", id=hist_id(f"{HIST_UNDO_OK}{position}", number), size="xs"),
+                    dmc.Button(
+                        "Cancel", id=hist_id(HIST_VIEW, number), size="xs", variant="default"
+                    ),
+                ],
+                mt="xs",
+            ),
+        ],
+        color="blue",
+    )
 
 
 def _plain_diff(changes):

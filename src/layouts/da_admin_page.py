@@ -117,6 +117,8 @@ from layouts.da_admin_history_tab import (  # noqa: F401 (callbacks import these
     HIST_PICK_TYPE,
     HIST_RESTORE,
     HIST_TYPE,
+    HIST_UNDO,
+    HIST_UNDO_OK,
     HIST_VIEW,
     hist_id,
     history_view,
