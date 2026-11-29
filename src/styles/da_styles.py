@@ -18,6 +18,7 @@ ROLE_HUB = "#C7561E"
 ROLE_NOBODY = "#1B8A8F"
 ROLE_NORMAL = "#7A9CC6"
 ROLE_OUTSIDE = MUTED
+ROLE_LIGHTER = "#B8CBE3"  # G11 W7: users of users
 HIGHLIGHT = "#FFF1C2"
 
 CARD = {"border": f"1px solid {LINE}", "background": "white"}

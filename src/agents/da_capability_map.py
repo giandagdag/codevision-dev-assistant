@@ -46,8 +46,8 @@ def _module_links(graph: dict) -> dict[tuple[str, str], int]:
 
 
 HUB_MIN = 5  # G11 W1: used by this many modules or more is a Hub
-ROLE_FOCUS, ROLE_HUB, ROLE_NOBODY, ROLE_NORMAL, ROLE_OUTSIDE = (
-    "focus", "hub", "nobody", "normal", "outside")  # fmt: skip
+ROLE_FOCUS, ROLE_HUB, ROLE_NOBODY, ROLE_NORMAL, ROLE_OUTSIDE, ROLE_LIGHTER = (
+    "focus", "hub", "nobody", "normal", "outside", "lighter")  # fmt: skip
 
 
 def _used_by_counts(links: dict[tuple[str, str], int]) -> dict[str, int]:
@@ -306,9 +306,12 @@ def capability_view(
     return _cap(list(nodes.values()), edges, _degree(edges))
 
 
-def module_view(graph: dict | None, tags: dict, module: str, highlight: str = "") -> MapView:
+def module_view(
+    graph: dict | None, tags: dict, module: str, highlight: str = "", two_steps: bool = False
+) -> MapView:  # fmt: skip
     """Level 3: one module's functions, who calls it, who it calls, capability, unresolved calls.
-    `highlight` (the filter): only nodes of that capability stay solid."""
+    `highlight` (the filter): only nodes of that capability stay solid. `two_steps` (G11 W7) adds
+    the users of the callers as faded nodes with dashed links."""
     if _empty(graph):
         return MapView(note=EMPTY_TEXT)
     caps = _module_capabilities(graph, tags)
@@ -330,6 +333,7 @@ def module_view(graph: dict | None, tags: dict, module: str, highlight: str = ""
     edges = [{"source": a, "target": module, "weight": links[(a, module)]} for a in callers]
     edges += [{"source": module, "target": b, "weight": links[(module, b)]} for b in callees]
     _size_by_links(nodes, edges)
+    far = _add_second_step(nodes, edges, links, module, callers, callees) if two_steps else []
     if highlight:
         for node in nodes:
             owner = caps.get(node["id"], caps[module]) if node["kind"] == "module" else caps[module]
@@ -342,7 +346,21 @@ def module_view(graph: dict | None, tags: dict, module: str, highlight: str = ""
         "callees": callees,
         "unresolved": entry.get("unresolved", 0),
     }
+    if two_steps:
+        view.details["affected_2"] = len(far)
     return view
+
+
+def _add_second_step(nodes, edges, links, module, callers, callees) -> list[str]:
+    """G11 W7: modules that use a caller, shown lighter; the link to the caller is dashed."""
+    far = sorted({a for (a, b) in links if b in callers} - {module, *callers, *callees})
+    for m in far:
+        node = _node(m, m, "module", 1, faded=True)
+        node["role"] = ROLE_LIGHTER
+        nodes.append(node)
+    edges += [{"source": a, "target": b, "weight": w, "also": True}
+              for (a, b), w in sorted(links.items()) if a in far and b in callers]  # fmt: skip
+    return far
 
 
 def search(graph: dict | None, text: str) -> list[str]:

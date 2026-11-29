@@ -16,6 +16,7 @@ from agents.da_capability_map import (
     HUB_MIN,
     ROLE_FOCUS,
     ROLE_HUB,
+    ROLE_LIGHTER,
     ROLE_NOBODY,
     ROLE_NORMAL,
     ROLE_OUTSIDE,
@@ -102,6 +103,8 @@ ROLE_LEGEND = [
     (ROLE_OUTSIDE, da_styles.ROLE_OUTSIDE, "Outside: another capability"),
 ]
 ROLE_COLOURS = {role: colour for role, colour, _words in ROLE_LEGEND}
+MAP_TWO_STEPS_ID = "da-map-two-steps"  # G11 W7
+TWO_STEPS_LABEL = "Show who is affected 2 steps away"
 
 FONT = da_styles.FONT
 LABEL_WIDTH = 90  # pixels; labels wrap here
@@ -149,7 +152,8 @@ def _elements(view: MapView) -> list[dict]:
         # bubble size by program count (or links), never more than 3 times the smallest bubble
         px = round(BASE_PX * min(max(node["size"], smallest) / smallest, MAX_SIZE_RATIO))
         # levels 2 and 3 colour by role; level 1 (no role) keeps the capability colour
-        colour = ROLE_COLOURS.get(role) or capability_colour(node["label"])
+        colour = (da_styles.ROLE_LIGHTER if role == ROLE_LIGHTER  # not in the legend (W7 switch)
+                  else ROLE_COLOURS.get(role) or capability_colour(node["label"]))  # fmt: skip
         data = {"id": node["id"], "label": node["label"], "kind": node["kind"], "px": px,
                 "color": colour}  # fmt: skip
         out.append({"data": data, "classes": classes})
@@ -166,12 +170,12 @@ def _elements(view: MapView) -> list[dict]:
 
 def pick_view(
     graph: dict | None, tags: dict, state: dict, highlight: str = "",
-    capabilities: list | None = None, opts: dict | None = None,
+    capabilities: list | None = None, opts: dict | None = None, two_steps: bool = False,
 ) -> MapView:  # fmt: skip
     """Which level the state asks for: capabilities, one capability, one module. At the top level
     `opts` (G6: show_unassigned, min_calls, top_only) asks for the readable map."""
     if state.get("module"):
-        view = module_view(graph, tags, state["module"], highlight)
+        view = module_view(graph, tags, state["module"], highlight, two_steps)
     elif state.get("cap"):
         view = capability_view(graph, tags, state["cap"], highlight)
     elif opts is not None:
@@ -330,7 +334,9 @@ def status_line(view: MapView, state: dict) -> str:
         d = view.details
         name = state["module"].rsplit(".", 1)[-1]
         return (f"{name}: uses {len(d['callees'])} modules, used by {len(d['callers'])}, "
-                f"{len(d['functions'])} functions, {len(view.nodes)} shown")  # fmt: skip
+                f"{len(d['functions'])} functions, {len(view.nodes)} shown"
+                + (f", {d['affected_2']} modules affected within 2 steps"
+                   if d.get("affected_2") else ""))  # fmt: skip
     if state.get("cap"):
         kinds = {n["id"]: n["kind"] for n in view.nodes}
         inside = sum(kinds[e["source"]] == kinds[e["target"]] == "module" for e in view.edges)
@@ -377,6 +383,7 @@ def map_shell() -> html.Div:
     focus_bar = dmc.Group(
         [dmc.Switch(id=MAP_SHOW_UNASSIGNED_ID, label=SHOW_UNASSIGNED, checked=False),
          dmc.Switch(id=MAP_TOP_ID, label=TOP_LINKS_LABEL, checked=True),
+         dmc.Switch(id=MAP_TWO_STEPS_ID, label=TWO_STEPS_LABEL, checked=False),
          dmc.Text(MIN_CALLS_LABEL, size="sm"),
          dmc.Slider(id=MAP_MIN_CALLS_ID, min=1, max=20, step=1, value=3, w=200),
          dmc.Button(OPEN_LABEL, id=MAP_OPEN_ID, variant="light", size="xs"),

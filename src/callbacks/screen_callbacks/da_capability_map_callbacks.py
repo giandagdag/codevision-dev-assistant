@@ -41,6 +41,7 @@ from layouts.da_capability_map_view import (
     MAP_STATUS_ID,
     MAP_TABLE_ID,
     MAP_TOP_ID,
+    MAP_TWO_STEPS_ID,
     MAP_UNASSIGNED_ID,
     MAP_VIEW_ID,
     SORT_FEWEST,
@@ -161,8 +162,10 @@ def register_da_capability_map_callbacks(app) -> None:
         Input(MAP_SHOW_UNASSIGNED_ID, "checked"),
         Input(MAP_TOP_ID, "checked"),
         Input(MAP_MIN_CALLS_ID, "value"),
+        Input(MAP_TWO_STEPS_ID, "checked"),
     )
-    def show_map(mode, sort, pathname, state, text, chosen, show_unassigned, top_only, min_calls):
+    def show_map(mode, sort, pathname, state, text, chosen, show_unassigned, top_only, min_calls,
+                 two_steps):
         if pathname != MAP_PATH:
             return HIDDEN, [], "", "", [], [], [], [], [], [], {}, {"display": "none"}, [], [], ""
         graph = load_graph(index_dir())
@@ -177,7 +180,7 @@ def register_da_capability_map_callbacks(app) -> None:
         state = state or START_STATE
         opts = {"show_unassigned": bool(show_unassigned), "top_only": bool(top_only),
                 "min_calls": int(min_calls or 1)}  # fmt: skip
-        view = pick_view(graph, tags, state, chosen or "", capabilities, opts)
+        view = pick_view(graph, tags, state, chosen or "", capabilities, opts, bool(two_steps))
         elements, crumb, note, lines = render_map(view, state)
         details = [dmc.Text(line, size="sm") for line in lines]
         focus = state.get("focus", "")
