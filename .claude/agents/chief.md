@@ -75,6 +75,18 @@ off only if three different allowed commands in a row are refused; then say so i
 
 One command per Bash call (no `;`, `&&` or `|`). Use the Read, Grep and Glob tools to look at files.
 
+## A red CI run: read it yourself first (Fix CI-1, 30 Nov)
+When a PR's checks fail, do not ask Gian first. Read the
+failing tests with `.venv/Scripts/python ops/ci_failures.py <branch>` (the PR's head branch). It
+prints each `FAILED <test id>: <message>` from the public CI annotations, or `no failure lines found`.
+- FAILED lines: launch the builder on the same branch with those lines in the prompt (plain text, no
+  quotes) and the order: fix the test or the code, push, both CI runs must pass. Log `CI-1: <test id>`.
+- Open a `needs-gian` issue only when (a) it prints `no failure lines found` for a red run, or (b) the
+  same test id still fails after 2 builder fix attempts on that PR. Put the printed lines in the body.
+- A test that fails only in one of the two runs (push or pull_request) and passes in the other is
+  flaky: the builder may park it (`xfail`, strict=False, a row in `specs/parked-items.md`), never
+  delete it.
+
 ## How you open a question or pause a stage
 - `.venv/Scripts/python ops/chief_tick.py issue --label needs-gian --title "..." --body "..."`
 - `.venv/Scripts/python ops/chief_tick.py pause --stage "..." --issue "issue title or number"`
