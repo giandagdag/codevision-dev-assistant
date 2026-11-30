@@ -5,6 +5,8 @@ font widths are a table here, text wrapping is exact and no font file is needed.
 Think of it as a spool file printer: we lay out lines ourselves, then write them.
 """
 
+from styles.da_styles import NAVY
+
 PAGE_W, PAGE_H = 841.89, 595.28  # A4 landscape in points
 MARGIN = 15 * 72 / 25.4  # 15 mm
 FOOTER_H = 22  # room kept at the bottom for the footer line
@@ -32,6 +34,15 @@ WIDTHS = {
     "F1": [int(n) for n in _REGULAR.split()],
     "F2": [int(n) for n in _BOLD.split()],
 }
+
+
+BAR_MAX = 15  # bars shown in a bar chart; the rest become "+N more"
+
+
+def _rgb(hex_colour: str) -> str:
+    """'#1E2B45' -> '0.118 0.169 0.271' for the PDF fill operator."""
+    h = hex_colour.lstrip("#")
+    return " ".join(f"{int(h[i : i + 2], 16) / 255:.3f}" for i in (0, 2, 4))
 
 
 def clean(text) -> str:
@@ -165,6 +176,58 @@ class PdfReport:
                 self._text(x + PAD, top - PAD - (i + 1) * lead + 3, line, font)
             x += w
         self.y -= height
+
+    def page_break(self) -> None:
+        """Start a new page now, unless the current one is still empty."""
+        if self.pages[-1]:
+            self._new_page()
+
+    # ---- drawing parts (Upgrade H, P3) -------------------------------------
+    def tiles(self, items: list[tuple[str, object]], colour: str = NAVY) -> None:
+        """Big number boxes in one row: (label, number). colour is a brand hex."""
+        height, gap = 54.0, 8.0
+        total = PAGE_W - 2 * MARGIN
+        width = (total - gap * (len(items) - 1)) / max(len(items), 1)
+        if self.y - height - gap < self._bottom():
+            self._new_page()
+        top, x = self.y - gap, MARGIN
+        for label, number in items:
+            out = self.pages[-1]
+            out.append(f"0.95 g {x:.2f} {top - height:.2f} {width:.2f} {height:.2f} re f 0 g")
+            out.append(f"{_rgb(colour)} rg {x:.2f} {top - height:.2f} 4 {height:.2f} re f 0 g")
+            self._text(x + 12, top - 30, clean(number), "F2", 22)
+            line = wrap(label, "F1", BODY_PT, width - 16)[0]
+            self._text(x + 12, top - 46, line, "F1", BODY_PT)
+            x += width + gap
+        self.y = top - height
+
+    def bar_chart(self, title: str, rows: list[tuple[str, float, str]], note: str = "") -> None:
+        """Horizontal bars: (label, value, brand hex). Longest bar = full width. 15 bars at most."""
+        shown, extra = rows[:BAR_MAX], max(len(rows) - BAR_MAX, 0)
+        label_w, value_w, row_h = 170.0, 50.0, 16.0
+        bar_w = PAGE_W - 2 * MARGIN - label_w - value_w
+        if self.y - row_h * (min(len(shown), 4) + 2) < self._bottom():
+            self._new_page()
+        self.paragraph(title, bold=True)
+        biggest = max((v for _, v, _ in shown), default=0) or 1
+        for label, value, colour in shown:
+            if self.y - row_h < self._bottom():
+                self._new_page()
+            top = self.y
+            length = bar_w * value / biggest
+            if length > 0:
+                self.pages[-1].append(
+                    f"{_rgb(colour)} rg {MARGIN + label_w:.2f} {top - row_h + 3:.2f} "
+                    f"{length:.2f} {row_h - 5:.2f} re f 0 g"
+                )
+            self._text(MARGIN, top - row_h + 5, wrap(label, "F1", BODY_PT, label_w - 6)[0])
+            shown_value = f"{value:g}" if isinstance(value, float) else str(value)
+            self._text(MARGIN + label_w + length + 4, top - row_h + 5, clean(shown_value))
+            self.y -= row_h
+        if extra:
+            self.paragraph(f"+{extra} more")
+        if note:
+            self.paragraph(note)
 
     def to_bytes(self) -> bytes:
         total = len(self.pages)

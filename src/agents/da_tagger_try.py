@@ -11,9 +11,9 @@ from pathlib import Path
 
 from agents.da_admin_modules import module_paths
 from agents.da_admin_rebuild import (
-    ALREADY_RUNNING,
     _lock_path,
     _take_lock,
+    busy_reason,
     running_since,
     source_folder,
 )
@@ -44,7 +44,7 @@ def try_tagger(
     if not is_sendable(path, [e.pattern for e in policy.index_exclusions]):
         return TryResult("That program is never sent to the AI.")
     if running_since(None, directory) is not None or not _take_lock(datetime.now(), directory):
-        return TryResult(ALREADY_RUNNING)
+        return TryResult(busy_reason(directory))
     try:
         root = source_folder(policy, settings.llm_provider, settings)
         text = (root / path).read_text(encoding="utf-8", errors="replace")

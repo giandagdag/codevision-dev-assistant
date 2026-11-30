@@ -8,6 +8,7 @@ Form values come from the screen as text, so numbers may arrive as "9". Pydantic
 numbers, and a value that does not fit is reported as "field: message" (11-19).
 """
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -15,9 +16,11 @@ from pydantic import ValidationError
 
 from agents.da_admin_tag_requeue import requeue_for_removed
 from agents.da_approach_checks import library_name
+from agents.da_rule_draft import DraftExistsError, write_draft
 from db_table_functions.db_tbl_da_rulebook import (
     RulebookError,
     StaleSaveError,
+    check_before_save,
     get_version,
     next_rule_id,
     save_new_version,
@@ -42,12 +45,16 @@ TAB_REPO = "repo"
 # The rule table each rule tab edits (the kind is fixed by the tab).
 KIND_OF_TAB = {TAB_UI: "ui_convention", TAB_CODING: "judgement"}
 _RULE_TEXT_FIELDS = ("title", "why", "good_example", "bad_example", "source")
+REGEX_PREFIX = "re:"  # a find pattern line starting with this is a regular expression
 
 RESULT_SAVED = "saved"
 RESULT_PROBLEMS = "problems"
 RESULT_STALE = "stale"
 RESULT_UNCHANGED = "unchanged"
 RESULT_REFUSED_NOTE = "refused_note"
+RESULT_DRAFTED = "drafted"  # Upgrade H: Check impact kept the change as a draft
+RESULT_ASK_REPLACE = "ask_replace"  # an open draft exists; message is the question
+DRAFT_TABS = (TAB_UI, TAB_CODING)  # D-D: only these two tabs make drafts
 
 # Shown on the Build and test tab as plain fields, in this order.
 CORE_BUILD_FIELDS: tuple[str, ...] = (
@@ -151,21 +158,9 @@ def save_from_form(
     db_path: Path, tab: str, form: dict, base_version: int, user_id: str, note: str
 ) -> SaveResult:
     """Validate the form and save it as the next version. Never raises for an Admin mistake."""
-    base = get_version(db_path, base_version)
-    if base is None:
-        return SaveResult(RESULT_PROBLEMS, problems=[f"Version v{base_version} does not exist."])
-    try:
-        edited = rulebook_from_form(base.rulebook, tab, form)
-    except ValidationError as error:
-        return SaveResult(RESULT_PROBLEMS, problems=_plain_errors(error))
-    except FormError as error:
-        return SaveResult(RESULT_PROBLEMS, problems=error.problems)
-    tab_problems = _tab_problems(tab, edited)
-    if tab_problems:
-        # The whole list at once: this tab's checks plus the Phase 1 checks (spec 11-14).
-        return SaveResult(
-            RESULT_PROBLEMS, problems=[*tab_problems, *find_rulebook_problems(edited)]
-        )
+    base, edited, refused = _edited_rulebook(db_path, tab, form, base_version)
+    if refused:
+        return refused
     try:
         saved = save_new_version(db_path, edited, base_version, user_id, note)
     except StaleSaveError as error:
@@ -180,6 +175,55 @@ def save_from_form(
         removed = {c.name for c in base.rulebook.policy.capabilities if c.name.lower() not in kept}
         requeue_for_removed(removed, user_id)
     return SaveResult(RESULT_SAVED, version_number=saved.version_number, warnings=warnings)
+
+
+def _edited_rulebook(db_path: Path, tab: str, form: dict, base_version: int):
+    """(base version, edited rulebook, None), or (None, None, the refusing SaveResult)."""
+    base = get_version(db_path, base_version)
+    if base is None:
+        problem = [f"Version v{base_version} does not exist."]
+        return None, None, SaveResult(RESULT_PROBLEMS, problems=problem)
+    try:
+        edited = rulebook_from_form(base.rulebook, tab, form)
+    except ValidationError as error:
+        return None, None, SaveResult(RESULT_PROBLEMS, problems=_plain_errors(error))
+    except FormError as error:
+        return None, None, SaveResult(RESULT_PROBLEMS, problems=error.problems)
+    tab_problems = _tab_problems(tab, edited)
+    if tab_problems:
+        # The whole list at once: this tab's checks plus the Phase 1 checks (spec 11-14).
+        problems = [*tab_problems, *find_rulebook_problems(edited)]
+        return None, None, SaveResult(RESULT_PROBLEMS, problems=problems)
+    return base, edited, None
+
+
+def check_impact_from_form(
+    db_path: Path,
+    tab: str,
+    form: dict,
+    base_version: int,
+    user_id: str,
+    note: str,
+    replace: bool = False,
+) -> SaveResult:
+    """Upgrade H D1: the same checks as Save, then the edited rulebook is kept as the draft.
+
+    Only the UI and Coding tabs make drafts (D-D). Nothing is added to the version table."""
+    if tab not in DRAFT_TABS:
+        return SaveResult(RESULT_PROBLEMS, problems=["This tab saves at once; it has no draft."])
+    _, edited, refused = _edited_rulebook(db_path, tab, form, base_version)
+    if refused:
+        return refused
+    try:
+        edited = check_before_save(db_path, edited, base_version, user_id, note)
+        draft = write_draft(db_path, edited, base_version, tab, note, user_id, replace=replace)
+    except StaleSaveError as error:
+        return SaveResult(RESULT_STALE, message=str(error), newest_version=_newest(error))
+    except RulebookError as error:
+        return _result_from_refusal(str(error))
+    except DraftExistsError as error:
+        return SaveResult(RESULT_ASK_REPLACE, message=str(error))
+    return SaveResult(RESULT_DRAFTED, message=draft["draft_id"], warnings=_warnings(edited))
 
 
 # --- Charter ---
@@ -347,6 +391,7 @@ def _rules_from_form(current: list[Rule], kind: str, form: dict) -> list[Rule]:
     if "rules" not in form:
         return list(current)
     rows, problems = [], []
+    saved_patterns = {rule.rule_id: rule.find_pattern for rule in current}
     for row in form["rules"]:
         rule_id = str(row.get("rule_id", "")).strip()
         typed = {name: str(row.get(name, "")).strip() for name in _RULE_TEXT_FIELDS}
@@ -357,10 +402,21 @@ def _rules_from_form(current: list[Rule], kind: str, form: dict) -> list[Rule]:
         if not rule_id:
             problems.append("A rule row has no rule ID. Use Add row to get one.")
             continue
+        # A row without the key (a screen that has no such field yet) keeps the saved pattern.
+        pattern = _clean_pattern(row["find_pattern"]) if "find_pattern" in row else None
+        if pattern is None:
+            pattern = saved_patterns.get(rule_id, "")
+        bad = _pattern_problems(rule_id, pattern)
+        if bad:
+            problems.extend(bad)
+            continue
         try:
             rows.append(
                 Rule.model_validate(
-                    {"rule_id": rule_id, "kind": kind, "tags": tags, "severity": severity, **typed}
+                    {
+                        "rule_id": rule_id, "kind": kind, "tags": tags, "severity": severity,
+                        "find_pattern": pattern, **typed,
+                    }
                 )
             )
         except ValidationError as error:
@@ -368,6 +424,25 @@ def _rules_from_form(current: list[Rule], kind: str, form: dict) -> list[Rule]:
     if problems:
         raise FormError(problems)
     return _merge_rules(current, kind, rows)
+
+
+def _clean_pattern(value) -> str:
+    """One pattern per line, blank lines dropped."""
+    return "\n".join(_clean_list(value))
+
+
+def _pattern_problems(rule_id: str, pattern: str) -> list[str]:
+    """A line starting with "re:" must be a regular expression that compiles (C2, H-7)."""
+    problems = []
+    for number, line in enumerate(pattern.splitlines(), 1):
+        if line.lower().startswith(REGEX_PREFIX):
+            try:
+                re.compile(line[len(REGEX_PREFIX):])
+            except re.error as error:
+                problems.append(
+                    f"{rule_id} find pattern line {number} is not a valid pattern: {error}."
+                )
+    return problems
 
 
 def _merge_rules(current: list[Rule], kind: str, rows: list[Rule]) -> list[Rule]:

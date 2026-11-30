@@ -104,12 +104,21 @@ from layouts.da_admin_common import (  # noqa: F401 (some are re-exported for th
     version_pill,
     word_chips,
 )
+from layouts.da_admin_draft import (  # noqa: F401 (callbacks and tests import these)
+    CHECK_IMPACT_LABEL,
+    DRAFT_MARK,
+    EDIT_BAR_DRAFT_TEXT,
+    FIND_PATTERN_HINT,
+    IMPACT_FILE_ID,
+)
 from layouts.da_admin_history_tab import (  # noqa: F401 (callbacks import these)
     HIST_CANCEL,
     HIST_CONFIRM,
     HIST_PICK_TYPE,
     HIST_RESTORE,
     HIST_TYPE,
+    HIST_UNDO,
+    HIST_UNDO_OK,
     HIST_VIEW,
     hist_id,
     history_view,
@@ -190,6 +199,7 @@ def admin_page(
     return html.Div(
         [
             dcc.Store(id=DATA_VERSION_ID, data=START_STATE),
+            dcc.Download(id=IMPACT_FILE_ID),
             dcc.Interval(id=WATCH_ID, interval=IDLE_MS),
             dmc.Group(
                 [
@@ -296,6 +306,7 @@ def tab_content(
     fires: dict[str, int] | None = None,
     ask_rebuild: bool = False,
     panel: dict | None = None,
+    shown_draft: bool = False,
 ):
     """One editable tab: notice lines, the view or the form, and the buttons that fit the mode.
 
@@ -307,7 +318,9 @@ def tab_content(
     elif tab in (TAB_UI, TAB_CODING):
         if modules is None and tab == TAB_CODING and editable:  # the golden module picker
             modules = module_paths(version.rulebook.policy.index_folder_scope)
-        body = rules_view(tab, version, editable, draft, active, cited or {}, fires or {}, modules)
+        body = rules_view(
+            tab, version, editable, draft, active, cited or {}, fires or {}, modules, shown_draft
+        )
     elif tab == TAB_CAPABILITY:
         if modules is None:
             modules = module_paths(version.rulebook.policy.index_folder_scope)
@@ -345,12 +358,17 @@ def _buttons(tab: str, version: RulebookVersion, editable: bool):
             leftSection=DashIconify(icon="tabler:pencil", width=14),
         )
     label = next(name for tab_id, name, _ in ADMIN_TABS if tab_id == tab)
+    is_draft_tab = tab in (TAB_UI, TAB_CODING)  # Upgrade H D1: these two tabs make a draft
+    bar_text = (
+        EDIT_BAR_DRAFT_TEXT if is_draft_tab else "Nothing changes for developers until you save."
+    )
+    save_label = CHECK_IMPACT_LABEL if is_draft_tab else "Save as new version"
     # The shared edit bar (AF-3): stays at the bottom of the window while the Admin scrolls.
     return dmc.Paper(
         dmc.Stack(
             [
                 dmc.Text(
-                    f"Editing {label}. Nothing changes for developers until you save.",
+                    f"Editing {label}. {bar_text}",
                     size="sm",
                     fw=600,
                 ),
@@ -361,7 +379,7 @@ def _buttons(tab: str, version: RulebookVersion, editable: bool):
                 ),
                 dmc.Group(
                     [
-                        dmc.Button("Save as new version", id=act_id(tab, ACTION_SAVE)),
+                        dmc.Button(save_label, id=act_id(tab, ACTION_SAVE)),
                         dmc.Button("Cancel", id=act_id(tab, ACTION_CANCEL), variant="default"),
                     ]
                 ),
@@ -509,6 +527,7 @@ RULE_COLUMNS = (
     "why",
     "good_example",
     "bad_example",
+    "find_pattern",
     "source",
 )
 GOLDEN_COLUMNS = ("title", "program_type", "module_path", "tags", "code", "why")
@@ -561,8 +580,10 @@ def rules_view(
     cited: dict[str, int] | None = None,
     fires: dict[str, int] | None = None,
     modules: list[str] | None = None,
+    shown_draft: bool = False,
 ):
-    """UI standards (ui_convention rules) or Coding standards (judgement rules plus lists)."""
+    """UI standards (ui_convention rules) or Coding standards (judgement rules plus lists).
+    `shown_draft`: the rows are the rule draft's values (Upgrade H D4), marked "(draft)"."""
     kind = RULE_KIND_OF_TAB[tab]
     cited = cited or {}
     rows = _rule_rows(version, kind, draft)
@@ -572,11 +593,19 @@ def rules_view(
         columns = (*RULE_COLUMNS, CITED_COLUMN)
         rows = [{**row, CITED_COLUMN: cited.get(str(row.get("rule_id", "")), 0)} for row in rows]
     pill = version_line(version, active)
+    mark = f" {DRAFT_MARK}" if shown_draft else ""
     counter = dmc.Text(
-        f"{RULE_TITLE_OF_TAB[tab]}: {rule_counter_text(kind, len(rows))}", size="sm", fw=600
+        f"{RULE_TITLE_OF_TAB[tab]}{mark}: {rule_counter_text(kind, len(rows))}", size="sm", fw=600
     )
     tags = dmc.Text(_tags_hint(version, kind), size="xs", c=da_styles.MUTED)
-    hint = [dmc.Text(RULE_ID_HINT, size="xs", c=da_styles.MUTED)] if editable else []
+    hint = (
+        [
+            dmc.Text(RULE_ID_HINT, size="xs", c=da_styles.MUTED),
+            dmc.Text(FIND_PATTERN_HINT, size="xs", c=da_styles.MUTED),
+        ]
+        if editable
+        else []
+    )
     table = list_table(
         tab,
         RULES_TABLE,

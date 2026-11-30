@@ -102,7 +102,17 @@ from agents.da_group_cards import (
 from agents.da_group_cards import (
     reject_card as reject_group_card,
 )
+from agents.da_rule_draft import draft_report_state, draft_rulebook
+from agents.da_rule_impact_job import pdf_download_data, reports_by_version
+from agents.da_rule_undo import KIND_UNDONE, changed_items, undo_item
 from agents.da_safety_release import ReleaseError, keep_stopped, release
+from callbacks.screen_callbacks.da_admin_draft_callbacks import (
+    DRAFT_ACTIONS,
+    check_impact,
+    draft_action,
+    impact_download,
+    open_draft_for,
+)
 from configs.da_config import Settings, load_settings
 from db_table_functions.db_tbl_da_rulebook import (
     RulebookError,
@@ -168,6 +178,7 @@ from layouts.da_admin_coding_tab import (
     rule_panel,
 )
 from layouts.da_admin_common import PAT_TYPE, pat_id
+from layouts.da_admin_draft import IMPACT_DOWNLOAD_TYPE, IMPACT_FILE_ID, draft_banner
 from layouts.da_admin_index_panels import (
     REBUILD_BTN,
     REBUILD_CONFIRM,
@@ -228,6 +239,8 @@ from layouts.da_admin_page import (
     HIST_PICK_TYPE,
     HIST_RESTORE,
     HIST_TYPE,
+    HIST_UNDO,
+    HIST_UNDO_OK,
     HIST_VIEW,
     MODULE_COLUMNS,
     MODULE_TABLE,
@@ -496,6 +509,8 @@ def run_action(
             return _content(settings, tab, active, editable=True), True
         if name in (ACTION_CANCEL, ACTION_RELOAD):
             return _content(settings, tab, active), False
+        if name in DRAFT_ACTIONS:
+            return draft_action(settings, tab, name, form, note, base_version, active, _content)
         if name == ACTION_SAVE:
             return _save(settings, tab, form, note, base_version, active)
         if name == ACTION_ALL or name.startswith(ACTION_ONE):
@@ -566,6 +581,15 @@ def _content(settings: Settings, tab: str, version, **kwargs):
     queue = queue_data(settings) if tab == TAB_CAPABILITY else None
     server = server_settings_view(settings) if tab in (TAB_REPO, TAB_BUILD) else None
     fires = fires_in(settings.db_path) if tab == TAB_CODING else None
+    draft = open_draft_for(settings, tab)
+    if draft and not kwargs.get("editable"):  # Upgrade H D4: the banner and the draft's values
+        newest = get_active_version(settings.db_path).version_number
+        state = draft_report_state(draft)
+        pdf_ready = state == "ready" and pdf_download_data(settings.db_path, draft["report_id"])
+        banner = draft_banner(tab, draft, newest, state, bool(pdf_ready))
+        kwargs["notice"] = [banner, *(kwargs.get("notice") or [])]
+        kwargs["shown_draft"] = True
+        version = version.model_copy(update={"rulebook": draft_rulebook(draft)})
     return tab_content(tab, version, cited=cited, queue=queue, server=server, fires=fires, **kwargs)
 
 
@@ -1038,6 +1062,8 @@ def _register_rebuild(app) -> None:
 
 
 def _save(settings, tab, form, note, base_version, active):
+    if tab in (TAB_UI, TAB_CODING):  # Upgrade H D1: these two tabs make a draft, not a version
+        return check_impact(settings, tab, form, note, base_version, active, _content)
     base_number = base_version or active.version_number
     result = save_from_form(settings.db_path, tab, form, base_number, settings.developer_id, note)
     if result.kind == RESULT_SAVED:
@@ -1063,15 +1089,24 @@ def _save(settings, tab, form, note, base_version, active):
 # --- Version history ---
 
 
-def history_content(settings: Settings, restore_target=None, notice=None, selected=None):
+def history_content(
+    settings: Settings, restore_target=None, notice=None, selected=None, undo_target=None
+):
     rows = build_timeline(settings.db_path)
     if selected is None and rows:
         # Default: the newest older version (the one an Admin most likely wants to look at).
         selected = rows[1].version_number if len(rows) > 1 else rows[0].version_number
     changes = _selected_changes(settings, rows, selected)
     active = rows[0].version_number if rows else 0
-    open_lines = open_request_lines(settings.db_path, active) if restore_target else None
-    return history_view(rows, restore_target, notice, selected, changes, open_lines)
+    open_lines = (
+        open_request_lines(settings.db_path, active) if restore_target or undo_target else None
+    )
+    reports = reports_by_version(settings.db_path)
+    undo_items = changed_items(settings.db_path, selected) if selected else []
+    return history_view(
+        rows, restore_target, notice, selected, changes, open_lines, reports, undo_items,
+        undo_target,
+    )  # fmt: skip
 
 
 def _selected_changes(settings: Settings, rows, selected):
@@ -1094,7 +1129,25 @@ def run_history_action(settings: Settings, action: dict, note: str | None):
         return history_content(settings, restore_target=number, selected=number)
     if name == HIST_CONFIRM:
         return _restore(settings, number, note)
+    if name.startswith(HIST_UNDO) or name.startswith(HIST_UNDO_OK):
+        items = changed_items(settings.db_path, number)
+        position = name.split(":")[1]
+        if not (position.isdigit() and int(position) < len(items)):
+            return history_content(settings, selected=number)
+        item = items[int(position)]["item"]
+        if name.startswith(HIST_UNDO):
+            return history_content(settings, selected=number, undo_target=item)
+        return _undo(settings, number, item)
     return history_content(settings)  # Cancel, or anything else: back to the plain timeline
+
+
+def _undo(settings: Settings, number: int, item: str):
+    """U2: one item back, saved at once as a new version. U3 refusals are shown as they are."""
+    result = undo_item(settings.db_path, number, item, settings.developer_id)
+    if result.kind != KIND_UNDONE:
+        notice = message_notice(result.message, color="red")
+        return history_content(settings, notice=[notice], selected=number)
+    return history_content(settings, notice=[saved_notice(result.version_number, [])])
 
 
 def _restore(settings: Settings, number: int, note: str | None):
@@ -1472,6 +1525,23 @@ def _register_history(app) -> None:
         return header_version(active).children
 
     history_body = body_id(TAB_HISTORY)
+
+    @app.callback(
+        Output(IMPACT_FILE_ID, "data"),
+        Input({"type": IMPACT_DOWNLOAD_TYPE, "report": ALL}, "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def download_impact_report(_clicks):
+        settings = get_admin_settings()
+        triggered = ctx.triggered_id
+        if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
+            raise PreventUpdate
+        if not is_admin(settings, settings.developer_id):
+            raise PreventUpdate
+        data = impact_download(settings, triggered["report"])
+        if data is None:
+            raise PreventUpdate
+        return data
 
     @app.callback(
         Output(history_body, "children", allow_duplicate=True),

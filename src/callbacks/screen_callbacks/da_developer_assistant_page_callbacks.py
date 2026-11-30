@@ -42,6 +42,7 @@ from agents.da_refine_screen import (
     get_refine_build_panel,
     get_tagged_build,
 )
+from agents.da_rule_update_line import rules_updated_line
 from agents.da_senior_actions import get_chat_lock
 from agents.da_understand_flow import (
     EDIT_ASSUMPTION_PREFIX,
@@ -109,6 +110,7 @@ from layouts.da_developer_assistant_page import (
     TABS_ID,
     TEXT_ID,
     add_pill_note,
+    add_rules_line,
     approach_buttons,
     discover_buttons,
     render_approach_workspace,
@@ -435,6 +437,7 @@ def show_page(search: str | None, refresh: int | None, pathname: str | None = No
     page = _draw_page(search, refresh)
     params = parse_qs((search or "").lstrip("?"))
     if params.get("request"):
+        add_rules_line(page, rules_updated_line(get_settings().db_path, params["request"][0]))
         if is_busy(params["request"][0]):
             lock_buttons(page)  # B2 S5: the AI is still working on it
         try:

@@ -1,0 +1,101 @@
+"""Screen words and pieces for the rule draft (Upgrade H, D1, D4, D5, D6). Presentation only.
+
+The UI standards and Coding standards tabs use "Check impact" in place of Save: the change waits
+as a draft until Publish. The ids use the same act_id as Edit, Save and Cancel, so the one click
+callback of the page reads them.
+"""
+
+from datetime import datetime
+
+import dash_mantine_components as dmc
+
+from agents.da_admin_scheduler import sgt
+from agents.da_rule_draft import is_out_of_date, out_of_date_text
+from layouts.da_admin_common import act_id
+
+ACTION_PUBLISH = "publish"
+ACTION_PUBLISH_ANYWAY = "publish-anyway"
+ACTION_DISCARD = "discard"
+ACTION_REPLACE = "replace-draft"
+
+CHECK_IMPACT_LABEL = "Check impact"
+EDIT_BAR_DRAFT_TEXT = "Nothing changes for developers until you publish."
+FIND_PATTERN_HINT = (
+    "Find pattern (optional): exact text that breaks the rule, one per line, "
+    "for example #FF0000. Start a line with re: for a regular expression."
+)
+DRAFT_MARK = "(draft)"
+ACTION_RUN_REPORT = "run-report"
+RUN_REPORT_LABEL = "Run report"
+DOWNLOAD_LABEL = "Download report"
+HISTORY_REPORT_LABEL = "Impact report"
+IMPACT_DOWNLOAD_TYPE = "adm-impact-dl"
+IMPACT_FILE_ID = "da-admin-impact-file"  # the dcc.Download of the PDF buttons
+REPORT_WORDS = {
+    "none": "not started", "ready": "ready", "running": "running", "waiting": "waiting",
+    "failed": "failed", "stopped": "stopped",
+}  # fmt: skip
+DRAFT_SAVED = (
+    "Draft saved. New requests still use v{base}. Publish it when you are ready, "
+    "or Discard the draft."
+)
+DISCARDED = "The draft was discarded. Nothing changed for developers."
+REPLACE_LABEL = "Replace draft"
+
+
+def publish_label(active_number: int) -> str:
+    return f"Publish as v{active_number + 1}"
+
+
+def draft_time(draft: dict) -> str:
+    return sgt(datetime.fromisoformat(draft["created_at"])).strftime("%d %b %Y %H:%M")
+
+
+def download_button(report_id: str, label: str = DOWNLOAD_LABEL):
+    """P6: the click downloads the PDF at once, no new tab."""
+    return dmc.Button(
+        label, id={"type": IMPACT_DOWNLOAD_TYPE, "report": report_id}, size="xs", variant="light"
+    )
+
+
+def draft_banner(
+    tab: str, draft: dict, active_number: int, report_state: str = "none", pdf_ready: bool = False
+):
+    """D4: who and when, the impact report state, and Publish and Discard. Out of date (D3):
+    the words of a stale save and no Publish. `pdf_ready`: the report's PDF can be downloaded."""
+    stale = is_out_of_date(draft, active_number)
+    line = (
+        f"Draft based on v{draft['base_version']} by {draft['created_by']}, {draft_time(draft)}. "
+        f"Impact report: {REPORT_WORDS.get(report_state, report_state)}."
+    )
+    parts: list = [dmc.Text(line, size="sm", fw=600)]
+    if report_state == "waiting" and draft.get("report_reason"):
+        parts.append(dmc.Text(draft["report_reason"], size="sm"))
+    if stale:
+        parts.append(dmc.Text(out_of_date_text(draft, active_number), size="sm"))
+    buttons = []
+    if pdf_ready and draft.get("report_id"):
+        buttons.append(download_button(draft["report_id"]))
+    if not stale and report_state in ("waiting", "failed", "stopped"):
+        buttons.append(
+            dmc.Button(
+                RUN_REPORT_LABEL, id=act_id(tab, ACTION_RUN_REPORT), size="xs", variant="default"
+            )
+        )
+    if not stale:
+        buttons.append(
+            dmc.Button(publish_label(active_number), id=act_id(tab, ACTION_PUBLISH), size="xs")
+        )
+    buttons.append(
+        dmc.Button(
+            "Discard draft", id=act_id(tab, ACTION_DISCARD), size="xs", variant="default"
+        )
+    )
+    parts.append(dmc.Group(buttons, mt="xs"))
+    return dmc.Alert(parts, color="red" if stale else "blue", mb="sm")
+
+
+def ask_notice(tab: str, message: str, action: str, label: str):
+    """A question with one button that answers yes (replace the draft, publish without a report)."""
+    button = dmc.Button(label, id=act_id(tab, action), size="xs", mt="xs")
+    return dmc.Alert([dmc.Text(message, size="sm"), button], color="yellow", mb="sm")

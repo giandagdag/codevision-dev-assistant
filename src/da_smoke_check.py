@@ -144,6 +144,7 @@ def run_smoke_check(settings: Settings) -> int:
             _run_approach_steps(Path(folder) / "smoke_understand.db", settings)
             _run_admin_steps(Path(folder) / "smoke_admin.db")
             _run_code_index_step(Path(folder))
+            _run_rule_impact_step(Path(folder) / "smoke_admin.db", Path(folder))
     except (
         ConfigError,
         LLMClientError,
@@ -294,6 +295,29 @@ def _run_admin_11c_steps(db_path: Path, admin_settings) -> None:
 
     report = health_report(db_path, WINDOW_ALL)
     print(f"39. Health numbers: requests {report.requests.text}; handoffs {report.handoffs.text}")
+
+
+def _run_rule_impact_step(db_path: Path, folder: Path) -> None:
+    """Item 41 (Upgrade H): a rule draft is published as a new version and a report PDF is made
+    from fake data. No AI, no network; the audit goes to the throwaway folder."""
+    from agents.da_rule_draft import write_draft
+    from agents.da_rule_impact_pdf import build_pdf
+    from agents.da_rule_publish import KIND_PUBLISHED, publish_draft
+
+    active = get_active_version(db_path)
+    rulebook = _with_stricter_rule(active.rulebook, CHANGED_RULE_ID)
+    write_draft(db_path, rulebook, active.version_number, "ui", "Smoke draft", SAMPLE_ADMIN)
+    published = publish_draft(db_path, SAMPLE_ADMIN, "ready", audit_dir=folder / "impact_audit")
+    report = {
+        "draft_id": "SMOKE", "base_version": active.version_number, "user": SAMPLE_ADMIN,
+        "when": "today", "changes": [], "rows": [], "open_requests": [],
+        "estimate": {"modules": 0, "lines": 0, "hours": 0, "ai_rounds": 0, "high": 0},
+        "coverage_lines": [], "not_checked": [],
+    }  # fmt: skip
+    pdf = build_pdf(report)
+    if published.kind != KIND_PUBLISHED or not pdf.startswith(b"%PDF"):
+        raise RulebookError(f"The rule publish check failed: {published.kind} {published.message}")
+    print(f"41. Rule draft published as v{published.version_number}; report PDF {len(pdf)} bytes")
 
 
 def _run_code_index_step(folder: Path) -> None:

@@ -28,6 +28,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SRC_FOLDER = Path(__file__).resolve().parents[1]  # B1's default source when nothing is set
 SERVER_STARTED = datetime.now()  # when this server process started (tests age locks from it)
 ALREADY_RUNNING = "A rebuild is already running. Wait for it to finish."
+REPORT_RUNNING = "A rule impact report is running. Wait for it to finish."
 ONE_JOB_AT_A_TIME = "One job at a time: wait for the other one to finish."
 MADE_UP_SCOPE_REFUSED = (
     "The made-up practice folder cannot be used at work. "
@@ -219,6 +220,12 @@ def _with_seconds(extra: dict, started: datetime) -> dict:
     return {**extra, "seconds": int((datetime.now() - started).total_seconds())}
 
 
+def busy_reason(directory: Path | None) -> str:
+    """H-16: why a job could not start, naming the rule impact report when that holds the lock."""
+    report_runs = job.read_status(directory).get("mode") == "impact"
+    return REPORT_RUNNING if report_runs else ALREADY_RUNNING
+
+
 def start_rebuild(
     policy: Policy,
     started_by: str,
@@ -242,7 +249,7 @@ def start_rebuild(
             job.fail(directory, refusal)  # C5: the job card's red box shows it, like any job error
         return False, refusal
     if running_since(started, directory) is not None or not _take_lock(started, directory):
-        return False, ALREADY_RUNNING
+        return False, busy_reason(directory)
     args = (
         policy, started_by, started, embedder, directory, provider, mode, trigger, settings,
         tag_client,

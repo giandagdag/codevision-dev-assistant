@@ -564,6 +564,14 @@ def add_pill_note(page, note: str):
     return page
 
 
+def add_rules_line(page, line: str):
+    """Upgrade H D7: one muted line between the title row and the chat. A page that is not a
+    workspace (a message page) is returned unchanged."""
+    if line and isinstance(page, list) and len(page) >= 2:
+        page.insert(-1, dmc.Text(line, size="sm", c=da_styles.MUTED, id="da-rules-updated"))
+    return page
+
+
 def replace_composer(page: list, line: str, note: str = "") -> list:
     """Swap the composer (the last part of the chat box) for one read-only line with a lock.
     `note` (the open item) is shown small under the line.

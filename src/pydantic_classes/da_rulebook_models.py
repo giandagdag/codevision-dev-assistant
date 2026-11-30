@@ -85,6 +85,9 @@ class Rule(_RulebookPart):
     good_example: str = Field(min_length=1)
     bad_example: str = Field(min_length=1)
     source: str = Field(min_length=1)
+    # Upgrade H C2: exact text that breaks this rule, one per line; "re:" starts a regular
+    # expression. Empty in every version saved before Upgrade H.
+    find_pattern: str = ""
 
 
 ADVICE_ID_PATTERN = r"^ADV-\d+$"
