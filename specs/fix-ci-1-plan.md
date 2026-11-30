@@ -29,7 +29,7 @@ Spec: `specs/fix-ci-1.md`. Branch `phase-fix-ci-1`. Builder does C1, C3, C4, C5,
 | 0 (before fixes, commit 1ad0706) | success (46352807912) | failure (46352819722) | workspace_e2e rescan, refine_e2e 8_42, map g11_17 (fixed or parked in 6befc4a) |
 | 1 (commit 6befc4a) | success (46356339286) | success (46356343996) | none |
 | 2 (commit 389df15) | success (46358095333) | success (46358103167) | none |
-| 3 | | | |
+| 3 (commit d53c5a2) | success (46360149923) | success (46360157364) | none |
 
 ## Done checks
 
