@@ -101,7 +101,7 @@ def test_g6_14_no_label_overlaps_at_1366_and_1920(make_live_page, live):
         page.reload()  # lay the map out at this width
         page.wait_for_function(
             "() => { const el = document.getElementById('da-map-graph');"
-            " return el && el._cyreg && el._cyreg.cy.nodes().length >= 10; }", timeout=20000)
+            " return !!(el && el._cyreg && el._cyreg.cy.nodes().length >= 10); }", timeout=20000)
         page.wait_for_timeout(800)
         found = page.evaluate(BOXES_JS)
         nodes = found["nodes"]
@@ -141,17 +141,21 @@ def test_g11_17_levels_2_and_3_have_no_overlap_at_1366_and_1920(make_live_page, 
         page.set_viewport_size(size)
         page.reload()
         page.wait_for_function(
-            f"() => document.getElementById('da-map-graph')._cyreg && {cy}.nodes().length >= 10",
-            timeout=20000)
+            "() => { const el = document.getElementById('da-map-graph');"
+            " return !!(el && el._cyreg && el._cyreg.cy.nodes().length >= 10); }", timeout=20000)
         wait_for_tap_hook(page)
         page.evaluate(f"() => {cy}.getElementById('ingestion').emit('tap')")  # focus ...
         page.get_by_text("Open", exact=True).first.click()  # ... and open: level 2
         page.wait_for_function(
-            f"() => {cy}.getElementById('ingestion').empty() && {cy}.nodes().length >= 2",
+            "() => { const el = document.getElementById('da-map-graph');"
+            " const c = el && el._cyreg && el._cyreg.cy;"
+            " return !!(c && c.getElementById('ingestion').empty() && c.nodes().length >= 2); }",
             timeout=10000)
         assert check_no_overlap(page, size, 2) >= 2
         page.evaluate(f"() => {cy}.nodes()[0].emit('tap')")  # a program: level 3
-        page.wait_for_function(f"() => {cy}.nodes().length >= 2", timeout=10000)
+        page.wait_for_function(
+            "() => { const el = document.getElementById('da-map-graph');"
+            " return !!(el && el._cyreg && el._cyreg.cy.nodes().length >= 2); }", timeout=10000)
         check_no_overlap(page, size, 3)
 
 
@@ -162,11 +166,16 @@ def test_click_on_empty_space_clears_the_focus(make_live_page, live):  # G6 C4, 
     page.reload()
     page.wait_for_function(
         "() => { const el = document.getElementById('da-map-graph');"
-        " return el && el._cyreg && el._cyreg.cy.nodes().length >= 10; }", timeout=20000)
+        " return !!(el && el._cyreg && el._cyreg.cy.nodes().length >= 10); }", timeout=20000)
     cy = "document.getElementById('da-map-graph')._cyreg.cy"
     wait_for_tap_hook(page)  # G11 W8: the tap hook must be set before the first tap
     page.evaluate(f"() => {cy}.nodes()[0].emit('tap')")
-    page.wait_for_function(f"() => {cy}.nodes('.faded').length > 0", timeout=10000)
+    page.wait_for_function(
+        "() => { const el = document.getElementById('da-map-graph');"
+        " return !!(el && el._cyreg && el._cyreg.cy.nodes('.faded').length > 0); }", timeout=10000)
     page.evaluate(f"() => {cy}.emit('tap')")  # the target is the picture itself: empty space
-    page.wait_for_function(f"() => {cy}.nodes('.faded').length === 0", timeout=10000)
+    page.wait_for_function(
+        "() => { const el = document.getElementById('da-map-graph');"
+        " return !!(el && el._cyreg && el._cyreg.cy.nodes('.faded').length === 0); }",
+        timeout=10000)
     assert errors == []
