@@ -155,17 +155,26 @@ def test_changed_items_of_an_unchanged_rulebook_are_empty(published_rulebook):
 
 def test_h23_the_scan_never_writes_under_the_source_folder(tmp_path, db_path, published_rulebook):
     src = make_source(tmp_path)
-    for file in src.rglob("*"):
-        file.chmod(stat.S_IREAD)
-    before = sorted((p.relative_to(src).as_posix(), p.stat().st_mtime_ns) for p in src.rglob("*"))
-    old = published_rulebook.rulebook
+    files = [p for p in src.rglob("*") if p.is_file()]
+    try:
+        # Files only: read-only folders break tmp cleanup on Linux.
+        for file in files:
+            file.chmod(stat.S_IREAD)
 
-    exact_report(db_path, old, with_rule(old, "CV-UI-001", find_pattern="#123456"), src)
+        def snapshot():
+            return sorted(
+                (p.relative_to(src).as_posix(), p.stat().st_mtime_ns) for p in src.rglob("*")
+            )
 
-    after = sorted((p.relative_to(src).as_posix(), p.stat().st_mtime_ns) for p in src.rglob("*"))
-    assert before == after
-    for file in src.rglob("*"):
-        file.chmod(stat.S_IWRITE | stat.S_IREAD)
+        before = snapshot()
+        old = published_rulebook.rulebook
+
+        exact_report(db_path, old, with_rule(old, "CV-UI-001", find_pattern="#123456"), src)
+
+        assert before == snapshot()
+    finally:
+        for file in files:
+            file.chmod(stat.S_IWRITE | stat.S_IREAD)
 
 
 def test_a_capital_re_prefix_is_a_regular_expression_in_the_scan():
