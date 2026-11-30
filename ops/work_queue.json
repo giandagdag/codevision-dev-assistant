@@ -133,14 +133,14 @@
    "branch": "phase-g-fix-10",
    "size": 20,
    "plan": "specs/fix-g-10-plan.md",
-   "done": false
+   "done": true
   },
   {
    "name": "Fix G11 (map walk, Find related, how placed)",
    "branch": "phase-g-fix-11",
    "size": 16,
    "plan": "specs/fix-g-11-plan.md",
-   "done": false,
+   "done": true,
    "spec": "logs/queued/fix-g-11.md"
   },
   {
@@ -148,8 +148,16 @@
    "branch": "phase-upgrade-h",
    "size": 18,
    "plan": "specs/upgrade-h-plan.md",
-   "done": false,
+   "done": true,
    "spec": "logs/queued/upgrade-h.md"
+  },
+  {
+   "name": "Fix CI-1 (team reads CI failures, steadier browser tests, 30 min limit)",
+   "branch": "phase-fix-ci-1",
+   "size": 8,
+   "plan": "specs/fix-ci-1-plan.md",
+   "done": false,
+   "spec": "logs/queued/fix-ci-1.md"
   }
  ]
 }

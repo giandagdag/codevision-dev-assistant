@@ -15,7 +15,7 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       DA_LLM_PROVIDER: fake
     steps:
@@ -26,7 +26,10 @@ jobs:
       - name: Install the pinned libraries
         run: python -m pip install -r requirements-home.txt
       - name: Tests
-        run: python -m pytest
+        run: python -m pytest --junitxml=ci-junit.xml --durations=15
+      - name: Failure lines (public annotations)
+        if: failure()
+        run: python .github/scripts/ci_annotate.py ci-junit.xml
       - name: Style (ruff)
         run: python -m ruff check .
       - name: Smoke check

@@ -5,6 +5,7 @@ Skipped, not failed, when Playwright or its browser is missing.
 """
 
 import threading
+import time
 import zipfile
 
 import pytest
@@ -98,8 +99,14 @@ def test_the_build_button_rescans_the_folder_and_sees_the_edited_file(
     button(page, "Build").click()
     wait_for_text(page, "Building. This takes a few minutes")
 
-    with open_db(settings.db_path) as conn:
-        latest = read_file_versions(conn, request_id, MODIFY)[-1]
+    # The "Building" text can show before the server stores the re-scan, so poll the database.
+    deadline = time.monotonic() + WAIT_MS / 1000
+    while True:
+        with open_db(settings.db_path) as conn:
+            latest = read_file_versions(conn, request_id, MODIFY)[-1]
+        if latest.kind == "scanned" or time.monotonic() > deadline:
+            break
+        time.sleep(0.2)
     assert latest.kind == "scanned" and "return False" in latest.text  # the edit was seen
 
 

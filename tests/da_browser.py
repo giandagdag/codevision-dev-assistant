@@ -19,6 +19,17 @@ ORIGIN = "http://127.0.0.1:8765/"
 MAP_CY = "document.getElementById('da-map-graph')._cyreg.cy"
 
 
+def wait_for_map_ready(page, min_nodes: int = 1, timeout: int = 20000) -> None:
+    """Fix CI-1 C3: wait until the capability map exists and has `min_nodes` bubbles.
+    The check never throws: before the map exists it just answers "not yet" (the old waits
+    died with "_cyreg of null" when they ran too early). Use this, not your own wait."""
+    page.wait_for_function(
+        "(n) => { try { const el = document.getElementById('da-map-graph');"
+        " return !!(el && el._cyreg && el._cyreg.cy && el._cyreg.cy.nodes().length >= n); }"
+        " catch (e) { return false; } }",
+        arg=min_nodes, timeout=timeout)
+
+
 def wait_for_tap_hook(page) -> None:
     """G11 W8: the map page sets `cy._daBg` once its tap hook is in place. A tap before that can be
     lost (the flake of G9-c), so tests tap the map only after this returns."""
@@ -113,9 +124,11 @@ def make_page(_chromium):
         page.add_script_tag(content=workspace_script())
         return page
 
-    yield build
-    for context in contexts:
-        context.close()
+    try:
+        yield build
+    finally:  # Fix CI-1 C4: close even when a test failed
+        for context in contexts:
+            context.close()
 
 
 # Put files into the private folder: {"src/web/a.py": "text"}.
@@ -174,6 +187,8 @@ def make_live_page(_chromium):
         page.goto(url)
         return page
 
-    yield build
-    for context in contexts:
-        context.close()
+    try:
+        yield build
+    finally:  # Fix CI-1 C4
+        for context in contexts:
+            context.close()
