@@ -78,7 +78,7 @@ def _chromium():
     browser = None
     for channel in (None, "msedge"):  # Chromium first, then the Edge Windows already has
         try:
-            browser = playwright.chromium.launch(channel=channel)
+            browser = playwright.chromium.launch(channel=channel, args=["--disable-dev-shm-usage"])
             break
         except Exception:  # this browser is missing or cannot start
             continue
