@@ -34,3 +34,5 @@ ops/state/
 /STATUS.md
 # Per-laptop Claude Code settings (Ponytail trial, 13 Nov): never in git
 .claude/settings.local.json
+# CI test report from a local run with --junitxml (Fix CI-1)
+ci-junit.xml

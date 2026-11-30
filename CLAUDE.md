@@ -47,7 +47,7 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-Upgrade H (rule impact report, Publish, quick rule undo): in build: spec `specs/upgrade-h.md`, plan `specs/upgrade-h-plan.md`, branch `phase-upgrade-h`, PR into `auto/phases-7-10`. Fix G11 (PR #125) and G10 (PR #124) and G9 (PR #118) and G8 (PR #117), G7 (PR #116), G6 and G5 are merged. Fix G4 (merged), Fix G3 (PR #110), Fix G2 (PR #109), Fix G1 (PR #106), Upgrade G (PR #105) and Fix NP are merged. Phase 11 fix 3 (admin polish, one index job, work embedder): PR #98, spec `specs/phase-11-fix-3.md`. Fix batches C, D1 and B2 are merged there. Phase 11 (with fixes 1 and 2) and fix batch B1 are merged. Phase 11 (a to c) is built; "Review my code" (called 10b in the spec) comes later.
+Fix CI-1 (CI failure lines, steadier map tests, 30 min limit): in build: spec `specs/fix-ci-1.md`, plan `specs/fix-ci-1-plan.md`, branch `phase-fix-ci-1`, PR into `auto/phases-7-10`. Upgrade H (PR #126) and Fix G11 (PR #125) and G10 (PR #124) and G9 (PR #118) and G8 (PR #117), G7 (PR #116), G6 and G5 are merged. Fix G4 (merged), Fix G3 (PR #110), Fix G2 (PR #109), Fix G1 (PR #106), Upgrade G (PR #105) and Fix NP are merged. Phase 11 fix 3 (admin polish, one index job, work embedder): PR #98, spec `specs/phase-11-fix-3.md`. Fix batches C, D1 and B2 are merged there. Phase 11 (with fixes 1 and 2) and fix batch B1 are merged. Phase 11 (a to c) is built; "Review my code" (called 10b in the spec) comes later.
 (Phases 0 to 6 and Phase A are merged into `main`; Phases 7 to 9 and Phase A fixes 1 to 4 are in `auto/phases-7-10`; their specs stay in `specs/`.)
 
 Phases 4 onwards were redesigned on 31 Oct 2026 (LLM writes 100% of the code, built-in testing,
