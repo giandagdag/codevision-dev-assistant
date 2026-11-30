@@ -15,7 +15,7 @@ from agents.da_code_graph import save_graph
 from callbacks.screen_callbacks import da_capability_map_callbacks as map_cb
 from layouts.da_capability_map_view import MAP_PATH
 from pydantic_classes.da_rulebook_models import Capability
-from tests.da_browser import wait_for_tap_hook
+from tests.da_browser import wait_for_map_ready, wait_for_tap_hook
 from web import da_home_web_server as server_module
 
 OUT = Path(__file__).resolve().parents[1] / "logs" / "admin-screens" / "g6"
@@ -93,31 +93,42 @@ def live(make_settings, monkeypatch, tmp_path):
     server.shutdown()
 
 
+def close_page(page) -> None:
+    """Fix CI-1 C4: close the page and its context at once, so no tab piles up on the runner."""
+    page.close()
+    page.context.close()
+
+
 def test_g6_14_no_label_overlaps_at_1366_and_1920(make_live_page, live):
     OUT.mkdir(parents=True, exist_ok=True)
-    for size in SIZES:
+    for size in SIZES:  # a fresh page per screen size
         page = make_live_page(live)
-        page.set_viewport_size(size)
-        page.reload()  # lay the map out at this width
-        page.wait_for_function(
-            "() => { const el = document.getElementById('da-map-graph');"
-            " return !!(el && el._cyreg && el._cyreg.cy.nodes().length >= 10); }", timeout=20000)
-        page.wait_for_timeout(800)
-        found = page.evaluate(BOXES_JS)
-        nodes = found["nodes"]
-        for n in nodes:  # the whole picture is inside the frame (a vacuous pass is no pass)
-            assert n["bubble"]["x1"] >= 0 and n["label"]["x2"] <= found["width"], (size, n["id"])
-            assert n["bubble"]["y1"] >= 0 and n["label"]["y2"] <= found["height"], (size, n["id"])
-        ids = [n["id"] for n in nodes]
-        assert "Unassigned" not in ids and len(ids) == 10  # foundations are chips, not bubbles
-        assert max(found["degree"].values()) <= 3
-        for a in nodes:
-            for b in nodes:
-                if a["id"] == b["id"]:
-                    continue
-                assert not overlap(a["label"], b["bubble"]), (size, a["id"], b["id"])
-                assert not overlap(a["label"], b["label"]), (size, a["id"], b["id"])
-        page.screenshot(path=str(OUT / f"map-{size['width']}.png"))
+        try:
+            check_sizes_g6_14(page, size)
+        finally:
+            close_page(page)
+
+
+def check_sizes_g6_14(page, size) -> None:
+    page.set_viewport_size(size)
+    page.reload()  # lay the map out at this width
+    wait_for_map_ready(page, min_nodes=10)
+    page.wait_for_timeout(800)
+    found = page.evaluate(BOXES_JS)
+    nodes = found["nodes"]
+    for n in nodes:  # the whole picture is inside the frame (a vacuous pass is no pass)
+        assert n["bubble"]["x1"] >= 0 and n["label"]["x2"] <= found["width"], (size, n["id"])
+        assert n["bubble"]["y1"] >= 0 and n["label"]["y2"] <= found["height"], (size, n["id"])
+    ids = [n["id"] for n in nodes]
+    assert "Unassigned" not in ids and len(ids) == 10  # foundations are chips, not bubbles
+    assert max(found["degree"].values()) <= 3
+    for a in nodes:
+        for b in nodes:
+            if a["id"] == b["id"]:
+                continue
+            assert not overlap(a["label"], b["bubble"]), (size, a["id"], b["id"])
+            assert not overlap(a["label"], b["label"]), (size, a["id"], b["id"])
+    page.screenshot(path=str(OUT / f"map-{size['width']}.png"))
 
 
 def check_no_overlap(page, size, level) -> int:
@@ -133,42 +144,48 @@ def check_no_overlap(page, size, level) -> int:
     return len(nodes)
 
 
-@pytest.mark.xfail(strict=False, reason="G11-b: Chromium tab crash on the GitHub runner")
 def test_g11_17_levels_2_and_3_have_no_overlap_at_1366_and_1920(make_live_page, live):
     OUT.mkdir(parents=True, exist_ok=True)
-    cy = "document.getElementById('da-map-graph')._cyreg.cy"
-    for size in SIZES:
+    for size in SIZES:  # a fresh page per screen size
         page = make_live_page(live)
-        page.set_viewport_size(size)
-        page.reload()
-        page.wait_for_function(
-            "() => { const el = document.getElementById('da-map-graph');"
-            " return !!(el && el._cyreg && el._cyreg.cy.nodes().length >= 10); }", timeout=20000)
-        wait_for_tap_hook(page)
-        page.evaluate(f"() => {cy}.getElementById('ingestion').emit('tap')")  # focus ...
-        page.get_by_text("Open", exact=True).first.click()  # ... and open: level 2
-        page.wait_for_function(
-            "() => { const el = document.getElementById('da-map-graph');"
-            " const c = el && el._cyreg && el._cyreg.cy;"
-            " return !!(c && c.getElementById('ingestion').empty() && c.nodes().length >= 2); }",
-            timeout=10000)
-        assert check_no_overlap(page, size, 2) >= 2
-        page.evaluate(f"() => {cy}.nodes()[0].emit('tap')")  # a program: level 3
-        page.wait_for_function(
-            "() => { const el = document.getElementById('da-map-graph');"
-            " return !!(el && el._cyreg && el._cyreg.cy.nodes().length >= 2); }", timeout=10000)
-        check_no_overlap(page, size, 3)
+        try:
+            check_levels_g11_17(page, size)
+        finally:
+            close_page(page)
 
 
-@pytest.mark.xfail(strict=False, reason="G11-b: Chromium tab crash on the GitHub runner")
+def check_levels_g11_17(page, size) -> None:
+    page.set_viewport_size(size)
+    page.reload()
+    wait_for_map_ready(page, min_nodes=10)
+    cy = "document.getElementById('da-map-graph')._cyreg.cy"
+    wait_for_tap_hook(page)
+    page.evaluate(f"() => {cy}.getElementById('ingestion').emit('tap')")  # focus ...
+    page.get_by_text("Open", exact=True).first.click()  # ... and open: level 2
+    page.wait_for_function(
+        "() => { const el = document.getElementById('da-map-graph');"
+        " const c = el && el._cyreg && el._cyreg.cy;"
+        " return !!(c && c.getElementById('ingestion').empty() && c.nodes().length >= 2); }",
+        timeout=10000)
+    assert check_no_overlap(page, size, 2) >= 2
+    page.evaluate(f"() => {cy}.nodes()[0].emit('tap')")  # a program: level 3
+    wait_for_map_ready(page, min_nodes=2)
+    check_no_overlap(page, size, 3)
+
+
 def test_click_on_empty_space_clears_the_focus(make_live_page, live):  # G6 C4, parked item G6-a
     page = make_live_page(live)
+    try:
+        check_empty_click(page)
+    finally:
+        close_page(page)
+
+
+def check_empty_click(page) -> None:
     errors: list[str] = []  # a circular callback shows here, not as a failed click
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     page.reload()
-    page.wait_for_function(
-        "() => { const el = document.getElementById('da-map-graph');"
-        " return !!(el && el._cyreg && el._cyreg.cy.nodes().length >= 10); }", timeout=20000)
+    wait_for_map_ready(page, min_nodes=10)
     cy = "document.getElementById('da-map-graph')._cyreg.cy"
     wait_for_tap_hook(page)  # G11 W8: the tap hook must be set before the first tap
     page.evaluate(f"() => {cy}.nodes()[0].emit('tap')")

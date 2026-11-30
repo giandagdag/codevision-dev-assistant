@@ -25,7 +25,7 @@ from db_table_functions.db_tbl_da_rulebook import save_new_version
 from layouts.da_admin_common import TAB_CAPABILITY, TAB_CODING
 from layouts.da_admin_page import ADMIN_PATH, ADMIN_TABS, EDITABLE_TABS
 from layouts.da_capability_map_view import MAP_PATH
-from tests.da_browser import wait_for_tap_hook
+from tests.da_browser import wait_for_map_ready, wait_for_tap_hook
 from web import da_home_web_server as server_module
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
@@ -149,8 +149,8 @@ def test_g1_8_capability_map_pictures(make_live_page, live, tmp_path):
     page.set_viewport_size(VIEWPORT)
     page.goto(live.replace(ADMIN_PATH, MAP_PATH))  # listeners are attached before this open
     page.locator("#da-map-graph canvas").first.wait_for(timeout=15000)
+    wait_for_map_ready(page)
     cy = "document.getElementById('da-map-graph')._cyreg.cy"
-    page.wait_for_function(f"{cy}.nodes().length > 0", timeout=15000)
     wait_for_tap_hook(page)  # G11 W8
     page.wait_for_timeout(1000)
     page.screenshot(path=str(OUT / "map-level1.png"))
@@ -165,7 +165,6 @@ def test_g1_8_capability_map_pictures(make_live_page, live, tmp_path):
     assert errors == []
 
 
-@pytest.mark.xfail(reason="G10-c", strict=False)
 def test_g2_4_dense_capability_picture(make_live_page, live, tmp_path):
     """G2-4: 40 made-up modules with long names in one capability (they have no tag, so they
     all sit in 'Unassigned'), linked in a ring; the picture is saved as map-dense.png."""
@@ -182,8 +181,8 @@ def test_g2_4_dense_capability_picture(make_live_page, live, tmp_path):
     page = make_live_page(live)
     page.set_viewport_size(VIEWPORT)
     page.goto(live.replace(ADMIN_PATH, MAP_PATH))
+    wait_for_map_ready(page)
     cy = "document.getElementById('da-map-graph')._cyreg.cy"
-    page.wait_for_function(f"{cy}.nodes().length > 0", timeout=15000)
     wait_for_tap_hook(page)  # G11 W8
     page.evaluate(f"{cy}.getElementById('Unassigned').emit('tap')")
     page.wait_for_function("document.getElementById('da-map-panel').innerText.length > 0")
