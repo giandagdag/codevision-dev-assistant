@@ -1,6 +1,6 @@
 {
  "title": "Fix queue (since 14 Nov)",
- "note": "Edited by Claude chat or Gian only. size = planned steps (an estimate until the plan exists). Order = build order. 19 Nov: the upgrade waits for a design talk and a spec in chat; the team does not start it until its tracking issue says Go. 27 Nov: G3 to G9 added by Claude chat (issue #111); sizes for G4 to G7 are estimates. 29 Nov: G10 added by Claude chat (size is an estimate).",
+ "note": "Edited by Claude chat or Gian only. size = planned steps (an estimate until the plan exists). Order = build order. 19 Nov: the upgrade waits for a design talk and a spec in chat; the team does not start it until its tracking issue says Go. 27 Nov: G3 to G9 added by Claude chat (issue #111); sizes for G4 to G7 are estimates. 29 Nov: G10 added by Claude chat (size is an estimate). 4 Dec: CI-1 marked done (PR #128 merged); G12 added by Claude chat (size is an estimate).",
  "items": [
   {
    "name": "Fix batch B1",
@@ -156,8 +156,16 @@
    "branch": "phase-fix-ci-1",
    "size": 8,
    "plan": "specs/fix-ci-1-plan.md",
-   "done": false,
+   "done": true,
    "spec": "logs/queued/fix-ci-1.md"
+  },
+  {
+   "name": "Fix G12 (W4-1 to 4: never stuck on Opening, old data reads, regression net, version summary PDF, whole-version undo)",
+   "branch": "phase-g-fix-12",
+   "size": 16,
+   "plan": "specs/fix-g-12-plan.md",
+   "done": false,
+   "spec": "specs/fix-g-12.md"
   }
  ]
 }
