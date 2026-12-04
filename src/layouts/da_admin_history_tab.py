@@ -3,6 +3,8 @@
 Presentation only. Imports the shared helpers from da_admin_common, never from da_admin_page.
 """
 
+import re
+
 import dash_mantine_components as dmc
 from dash import html
 
@@ -21,8 +23,9 @@ HIST_CANCEL = "cancel"
 HIST_VIEW = "view"
 SUMMARY_LABEL = "Download summary"
 SUMMARY_DOWNLOAD_TYPE = "adm-summary-dl"
-HIST_UNDO ="undo:"  # followed by the item's position in the version's changed-item list
-HIST_UNDO_OK = "undook:"
+HIST_UNDO = "undo"  # G12 U2: step back from the active version N to N-1
+HIST_UNDO_OK = "undook"
+OLD_UNDO_TAG = "Undone item (older feature)"  # G12 U4
 
 _DOT = {
     "width": "12px",
@@ -49,8 +52,7 @@ def history_view(
     selected_changes=None,
     open_lines=None,
     impact_reports: dict[int, str] | None = None,
-    undo_items=None,
-    undo_target: str | None = None,
+    undo_of: int | None = None,
 ):
     """Timeline on the left, the selected version's side panel on the right.
 
@@ -62,7 +64,11 @@ def history_view(
     timeline = html.Div(
         [
             *(notice or []),
-            *([_restore_dialog(restore_target, active, open_lines)] if restore_target else []),
+            *(
+                [_restore_dialog(restore_target, active, open_lines, undo_of)]
+                if restore_target
+                else []
+            ),
             dmc.Stack([_timeline_row(row, row is chosen) for row in rows], gap=0)
             if rows
             else dmc.Text("No versions yet.", style=da_styles.EMPTY_TEXT),
@@ -80,15 +86,13 @@ def history_view(
         ],
         [admin_card(
             "Version details",
-            _side_panel(
-                chosen, selected_changes, impact_reports or {}, undo_items, undo_target, open_lines
-            ),
+            _side_panel(chosen, selected_changes, impact_reports or {}),
             "🔍",
         )],  # fmt: skip
     )
 
 
-def _side_panel(row, changes, impact_reports, undo_items=None, undo_target=None, open_lines=None):
+def _side_panel(row, changes, impact_reports):
     if row is None:
         return dmc.Text("Pick a version to see what changed.", style=da_styles.EMPTY_TEXT)
     number = row.version_number
@@ -101,8 +105,6 @@ def _side_panel(row, changes, impact_reports, undo_items=None, undo_target=None,
     chips = [dmc.Badge(r, variant="light", tt="none") for r in row.pinned_request_ids]
     none = dmc.Text("None", size="xs", c=da_styles.MUTED)
     parts.append(dmc.Group(chips, gap=4) if chips else none)
-    if undo_items:
-        parts.extend(_undo_list(number, undo_items, undo_target, open_lines))
     if number in impact_reports:  # H-18: the report the version was published with
         parts.append(download_button(impact_reports[number], HISTORY_REPORT_LABEL))
     parts.append(
@@ -111,6 +113,13 @@ def _side_panel(row, changes, impact_reports, undo_items=None, undo_target=None,
             variant="light", mt="sm", ml="xs",
         )  # fmt: skip
     )
+    if row.is_active and number > 1:  # G12 U2: only the newest version can be undone
+        parts.append(
+            dmc.Button(
+                f"Undo v{number} (go back to v{number - 1})", id=hist_id(HIST_UNDO, number),
+                size="xs", mt="sm", ml="xs", variant="default",
+            )  # fmt: skip
+        )
     if not row.is_active:
         parts.append(
             dmc.Button(f"Restore v{number}", id=hist_id(HIST_RESTORE, number), size="xs", mt="sm")
@@ -118,41 +127,9 @@ def _side_panel(row, changes, impact_reports, undo_items=None, undo_target=None,
     return html.Div(parts)
 
 
-def _undo_list(number: int, items, target: str | None, open_lines):
-    """U1: "Undo a change", one row per changed item. U2: the confirm names the item and shows the
-    open request lines. Cancel is a plain View click, which brings the panel back as it was."""
-    parts = [dmc.Text("Undo a change", fw=600, size="sm", mt="sm")]
-    for position, entry in enumerate(items):  # the id holds the list position, never the item path
-        row = [dmc.Text(f"{entry['label']} ({entry['what']})", size="xs")]
-        if entry["item"] == target:
-            row.append(_undo_dialog(number, position, entry["label"], open_lines))
-        else:
-            button = dmc.Button(
-                "Undo", id=hist_id(f"{HIST_UNDO}{position}", number), size="compact-xs",
-                variant="default",
-            )  # fmt: skip
-            row.append(button)
-        parts.append(dmc.Group(row, gap=6))
-    return parts
-
-
-def _undo_dialog(number: int, position: int, label: str, open_lines):
-    return dmc.Alert(
-        [
-            dmc.Text(f"Undo {label} from v{number} as a new version?", size="sm", fw=600),
-            *[dmc.Text(line, size="xs") for line in open_lines or []],
-            dmc.Group(
-                [
-                    dmc.Button("Undo", id=hist_id(f"{HIST_UNDO_OK}{position}", number), size="xs"),
-                    dmc.Button(
-                        "Cancel", id=hist_id(HIST_VIEW, number), size="xs", variant="default"
-                    ),
-                ],
-                mt="xs",
-            ),
-        ],
-        color="blue",
-    )
+def _is_old_item_undo(note: str) -> bool:
+    """G12 U4: an older version saved by the per-change Undo (note "Undo <item> from v<N>")."""
+    return re.fullmatch(r"Undo .+ from v\d+", note) is not None
 
 
 def _timeline_row(row, selected: bool = False):
@@ -170,6 +147,8 @@ def _timeline_row(row, selected: bool = False):
         tags.append(
             dmc.Badge(f"Restored from v{row.restored_from}", variant="outline", tt="none")
         )
+    if _is_old_item_undo(row.change_note):
+        tags.append(dmc.Badge(OLD_UNDO_TAG, variant="outline", tt="none"))
     head = dmc.Group(
         [dmc.Text(f"v{row.version_number}  {saved}  {row.saved_by}", fw=600, size="sm"), *tags],
         gap=6,
@@ -208,10 +187,19 @@ def _pinned(row):
     )
 
 
-def _restore_dialog(number: int, active: int = 0, open_lines=None):
+def _restore_dialog(number: int, active: int = 0, open_lines=None, undo_of: int | None = None):
+    """Restore v<number>. With undo_of (G12 U2) it is the Undo of the active version: same dialog,
+    same open request lines, its own note and its own confirm."""
+    title = (
+        f"Undo v{undo_of} (go back to v{number}) as a new version?"
+        if undo_of
+        else f"Restore v{number} as a new version?"
+    )
+    note = f"Undo v{undo_of} (back to v{number})" if undo_of else f"Restored from v{number}"
+    confirm = hist_id(HIST_UNDO_OK, undo_of) if undo_of else hist_id(HIST_CONFIRM, number)
     return dmc.Alert(
         [
-            dmc.Text(f"Restore v{number} as a new version?", size="sm", fw=600),
+            dmc.Text(title, size="sm", fw=600),
             dmc.Text(
                 f"v{active + 1} becomes active for new requests. Requests in progress keep "
                 f"their version. v{active} stays in history.",
@@ -221,11 +209,11 @@ def _restore_dialog(number: int, active: int = 0, open_lines=None):
             dmc.TextInput(
                 label="Change note (required)",
                 id=pick_id("note"),
-                value=f"Restored from v{number}",
+                value=note,
             ),
             dmc.Group(
                 [
-                    dmc.Button("Restore", id=hist_id(HIST_CONFIRM, number), size="xs"),
+                    dmc.Button("Undo" if undo_of else "Restore", id=confirm, size="xs"),
                     dmc.Button(
                         "Cancel", id=hist_id(HIST_CANCEL, number), size="xs", variant="default"
                     ),

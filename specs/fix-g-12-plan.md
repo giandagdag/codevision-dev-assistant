@@ -33,4 +33,6 @@ Saved data from older versions: what still reads it: see the old-data pack (R1) 
 
 PARKED step 7: the safety hook refuses edits under `.claude/` (and `ops/`), so the builder cannot add the R5 rule to `.claude/agents/spec-writer.md` or the R4/R5 merge check to `.claude/agents/chief.md`. Tried: Edit on both files, both refused. The CI workflow already runs R2 and R3 (plain `pytest`). Text to add is in `ops/state/worker_note.md`. Severity Medium (process rule, not a bug). W4-1 stays open: no R3 click path failed (step 6).
 
+Step 10 note: the safety hook refuses file deletes, so `src/agents/da_rule_undo.py` and `tests/test_da_rule_undo.py` are left in place. No screen or callback imports the module any more (dead code). Gian can delete both files by hand. Severity Low.
+
 Unclear points are asked, not assumed. If step 14 is too big it continues on the same branch (SO-3).
