@@ -1,0 +1,106 @@
+"""Clicks in the question popup (Fix G12 Q1, Q3, Q4). Thin (R12): the checks live in
+`da_understand_answers` and `da_question_popup`.
+
+Like the function keys of a 5250 panel: Enter (Next) saves the field and shows the next one, F12
+(Back) goes one back, and the last Enter runs the batch. The functions are at the top so tests can
+call them; `register_da_question_popup_callbacks` attaches them.
+"""
+
+from dash import Input, Output, State, ctx, no_update
+from dash.exceptions import PreventUpdate
+
+from agents.da_ai_lock import locked_call
+from agents.da_question_popup import open_questions
+from agents.da_understand_answers import popup_back, popup_next
+from db_table_functions.da_db import DatabaseBusyError
+from db_table_functions.db_tbl_da_understand import UnderstandError, get_session
+from layouts.da_developer_assistant_page import BUSY_ID, MESSAGE_ID, REFRESH_ID, STATE_ID
+from layouts.da_question_popup_layout import (
+    OWN_BOX_LABEL,
+    QUESTION_BACK_ID,
+    QUESTION_ERROR_ID,
+    QUESTION_MODAL_ID,
+    QUESTION_NEXT_ID,
+    QUESTION_OPTIONS_ID,
+    QUESTION_REOPEN_ID,
+    QUESTION_TEXT_ID,
+    REASON_BOX_LABEL,
+)
+
+SHOWN_ERRORS = (UnderstandError, DatabaseBusyError)
+
+
+def handle_popup(next_clicks, back_clicks, option, text, state, refresh, settings):
+    """Next, Finish or Back was pressed. Returns (refresh counter, message under the chat, the
+    popup's own error line)."""
+    trigger = ctx.triggered_id
+    if trigger not in (QUESTION_NEXT_ID, QUESTION_BACK_ID) or not ctx.triggered[0]["value"]:
+        raise PreventUpdate
+    return perform_popup(settings, trigger, option, text, state, refresh)
+
+
+def perform_popup(settings, trigger, option, text, state, refresh):
+    state = state or {}
+    return locked_call(
+        state.get("request_id"),
+        lambda: _perform_popup(settings, trigger, option, text, state, refresh),
+        lambda message: (no_update, message, ""),
+    )
+
+
+def _perform_popup(settings, trigger, option, text, state, refresh):
+    request_id, revision = state.get("request_id"), state.get("revision")
+    try:
+        if trigger == QUESTION_BACK_ID:
+            popup_back(settings, request_id, revision)
+        else:
+            popup_next(settings, request_id, option or "", text or "", revision)
+    except SHOWN_ERRORS as error:
+        return no_update, "", str(error)  # the sentence shows inside the popup, nothing redraws
+    return (refresh or 0) + 1, "", ""
+
+
+def box_for_option(settings, state, option):
+    """The text box under the options: its label and whether it shows (an own answer or a
+    reason needs it)."""
+    session = get_session(settings.db_path, (state or {}).get("request_id"))
+    questions = open_questions(session) if session is not None else []
+    if not questions:
+        raise PreventUpdate
+    question = questions[min(session.popup_index, len(questions) - 1)]
+    chosen = next((o for o in question.options if o.label == option), None)
+    show = chosen is not None and (chosen.own or chosen.needs_reason)
+    label = OWN_BOX_LABEL if chosen is not None and chosen.own else REASON_BOX_LABEL
+    return label, {} if show else {"display": "none"}
+
+
+def register_da_question_popup_callbacks(app, get_settings) -> None:
+    app.callback(
+        Output(REFRESH_ID, "data", allow_duplicate=True),
+        Output(MESSAGE_ID, "children", allow_duplicate=True),
+        Output(QUESTION_ERROR_ID, "children"),
+        Input(QUESTION_NEXT_ID, "n_clicks"),
+        Input(QUESTION_BACK_ID, "n_clicks"),
+        State(QUESTION_OPTIONS_ID, "value"),
+        State(QUESTION_TEXT_ID, "value"),
+        State(STATE_ID, "data"),
+        State(REFRESH_ID, "data"),
+        running=[
+            (Output(BUSY_ID, "style"), {"display": "block"}, {"display": "none"}),
+            (Output(QUESTION_NEXT_ID, "loading"), True, False),
+        ],
+        prevent_initial_call=True,
+    )(lambda n, b, o, t, s, r: handle_popup(n, b, o, t, s, r, get_settings()))
+
+    app.callback(
+        Output(QUESTION_TEXT_ID, "label"),
+        Output(QUESTION_TEXT_ID, "style"),
+        Input(QUESTION_OPTIONS_ID, "value"),
+        State(STATE_ID, "data"),
+    )(lambda option, state: box_for_option(get_settings(), state, option))
+
+    app.callback(
+        Output(QUESTION_MODAL_ID, "opened", allow_duplicate=True),
+        Input(QUESTION_REOPEN_ID, "n_clicks"),
+        prevent_initial_call=True,
+    )(lambda clicks: True if clicks else no_update)

@@ -68,7 +68,8 @@ def test_confirm_is_refused_and_the_chat_names_the_conflict(settings):
     for part in (criterion, "CV-PY-001", "Error messages are plain sentences",
                  "Not a plain sentence", "Suggested wording: " + FIX):  # fmt: skip
         assert part in chat
-    assert after.choices[:2] == [f"{USE_WORDING_PREFIX}1", f"{CHANGE_MYSELF_PREFIX}1"]
+    # G12 Q4: the popup asks; the numbered rows of buttons are gone.
+    assert after.choices == [] and after.open_questions == 1
     with pytest.raises(UnderstandError):
         flow.choose_option(settings, after.request.request_id, flow.PROCEED_OPTION, after.revision)
 

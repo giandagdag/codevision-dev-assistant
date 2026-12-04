@@ -1,0 +1,184 @@
+"""Fix G12 Q3/Q4: the popup's answers become one chat message and one rule check.
+
+Like a 5250 batch of panel entries: the developer fills the whole list one question at a time, and
+only on the last Finish does the program apply everything and run its check, once. Each Next saves
+that one answer on the session; the AI is not asked until the end.
+"""
+
+from dataclasses import replace
+from datetime import UTC, datetime
+
+from agents import da_understand_rules as rules
+from agents.da_llm_client import LLMClient
+from agents.da_question_popup import (
+    ADD_CRITERION,
+    ASK_SENIOR,
+    CONFLICT,
+    GAP,
+    NOT_NEEDED,
+    OWN_ANSWER,
+    USE_WORDING,
+    Question,
+    answer_for,
+    open_questions,
+    save_answer,
+)
+from agents.da_understand_flow import (
+    _accept_developer_text,
+    _check_rules,
+    _load_session,
+    _run_gate,
+    _store_rule_check,
+    _turn,
+    get_understand_view,
+    open_exception,
+)
+from configs.da_config import Settings
+from db_table_functions.db_tbl_da_understand import UnderstandError
+from pydantic_classes.da_models import STATUS_ESCALATION
+from pydantic_classes.da_request_record_models import (
+    LIST_LENGTH_LIMIT,
+    RequestRecord,
+    UnderstandSession,
+    UnderstandView,
+)
+
+ANSWERS_HEAD = "Your answers:"
+ALREADY_COVERED = "{id} already covers this"
+NOT_FOUND = "That question is not open any more. Please reload the page."
+
+
+def _question_at(session: UnderstandSession) -> list[Question]:
+    return open_questions(session) if session.step == "correction" else []
+
+
+def _require_questions(session: UnderstandSession) -> list[Question]:
+    questions = _question_at(session)
+    if not questions:
+        raise UnderstandError(NOT_FOUND)
+    return questions
+
+
+def popup_next(
+    settings: Settings,
+    request_id: str,
+    option: str,
+    text: str,
+    base_revision: int,
+    client: LLMClient | None = None,
+    now: datetime | None = None,
+) -> UnderstandView:
+    """Save the answer to the question on screen. On the last one, apply all the answers."""
+    now = now or datetime.now(UTC)
+    session = _load_session(settings.db_path, request_id, base_revision)
+    questions = _require_questions(session)
+    index = min(session.popup_index, len(questions) - 1)
+    text = text.strip()
+    if text:
+        text = _accept_developer_text(text)  # same checks as any message (R8, R9)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        problem = save_answer(turn.session, questions[index], option, text)
+        if problem:
+            raise UnderstandError(problem)
+        turn.session.popup_index = min(index + 1, len(questions) - 1)
+        turn.session.last_changed_fields = []
+    if index < len(questions) - 1:
+        return get_understand_view(settings, request_id)
+    return _apply_answers(settings, request_id, base_revision + 1, client, now)
+
+
+def popup_back(
+    settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
+) -> UnderstandView:
+    now = now or datetime.now(UTC)
+    _require_questions(_load_session(settings.db_path, request_id, base_revision))
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        turn.session.popup_index = max(turn.session.popup_index - 1, 0)
+        turn.session.last_changed_fields = []
+    return get_understand_view(settings, request_id)
+
+
+def _apply_answers(
+    settings: Settings,
+    request_id: str,
+    base_revision: int,
+    client: LLMClient | None,
+    now: datetime,
+) -> UnderstandView:
+    """All answers in one go: one chat message, the record changed, one rule check, the gate."""
+    session = _load_session(settings.db_path, request_id, base_revision)
+    questions = _require_questions(session)
+    record, lines, seniors = session.record, [], []
+    for number, question in enumerate(questions, 1):
+        answer = answer_for(session, question)
+        if answer is None:
+            raise UnderstandError(NOT_FOUND)
+        record, line, senior = _apply_one(session, record, question, answer.option, answer.text)
+        lines.append(f"{_label(question, number)}: {line}")
+        seniors += [senior] if senior else []
+    checked = _check_rules(settings, session.model_copy(update={"record": record}), client)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        turn.say("developer", "\n".join([ANSWERS_HEAD, *lines]))
+        turn.session.record = record
+        turn.session.last_changed_fields = [
+            name for name in RequestRecord.model_fields
+            if getattr(record, name) != getattr(session.record, name)
+        ]  # fmt: skip
+        turn.session.question_answers, turn.session.popup_index = [], 0
+        turn.session.popup_open = False
+        turn.audit("developer", "popup_answers_applied", {"questions": len(questions)})
+        for conflict, reason in seniors:
+            open_exception(turn, conflict, reason)
+        _store_rule_check(turn, *checked)
+        if turn.request.status != STATUS_ESCALATION:
+            _run_gate(turn)
+    return get_understand_view(settings, request_id)
+
+
+def _label(question: Question, number: int) -> str:
+    kind = {CONFLICT: "Conflict", GAP: "Gap"}.get(question.kind, "Question")
+    return f"{kind} {number}"
+
+
+def _apply_one(session, record, question: Question, option: str, text: str):
+    """(new record, the line for the message, (conflict, reason) when a senior is asked)."""
+    if question.kind == CONFLICT:
+        return _apply_conflict(session, record, question, option, text)
+    return _apply_gap(session, record, question, option, text)
+
+
+def _apply_conflict(session, record, question: Question, option: str, text: str):
+    found = {f"{CONFLICT}:{c.criterion}:{c.rule}": c for c in rules.open_conflicts(session)}
+    conflict = found.get(question.key)
+    if conflict is None:
+        raise UnderstandError(NOT_FOUND)
+    if option == ASK_SENIOR:
+        return record, f"{conflict.criterion} → Ask a senior: {text}", (conflict, text)
+    chosen = conflict if option == USE_WORDING else replace(conflict, fix=text)
+    try:
+        record, _ = rules.with_wording(record, chosen)
+    except ValueError as error:
+        raise UnderstandError(str(error)) from error
+    return record, f"{conflict.criterion} → {option}: {chosen.fix}", None
+
+
+def _apply_gap(session, record, question: Question, option: str, text: str):
+    gap = next((g for g in rules.open_gaps(session) if f"{GAP}:{g.case}" == question.key), None)
+    if gap is None:
+        raise UnderstandError(NOT_FOUND)
+    if option == NOT_NEEDED:
+        if len(record.out_of_scope) >= LIST_LENGTH_LIMIT:
+            raise UnderstandError(rules.NO_ROOM_MESSAGE)
+        line = rules.not_needed_line(gap, text)
+        record = record.model_copy(update={"out_of_scope": [*record.out_of_scope, line]})
+        return record, f"{gap.case} → Not needed: {text}", None
+    chosen = gap if option == ADD_CRITERION else replace(gap, suggested_criterion=text)
+    covered = rules.duplicate_of(record, chosen.suggested_criterion)
+    if covered:  # Q5: never the same criterion twice
+        return record, f"{gap.case} → {ALREADY_COVERED.format(id=covered)}", None
+    try:
+        record = rules.with_gap_criterion(record, chosen)
+    except ValueError as error:
+        raise UnderstandError(str(error)) from error
+    kind = "Add" if option == ADD_CRITERION else OWN_ANSWER
+    return record, f"{gap.case} → {kind}: {chosen.suggested_criterion}", None

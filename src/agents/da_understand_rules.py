@@ -7,7 +7,7 @@ reads that result: the lines that block Confirm, the buttons, and what a button 
 import re
 
 from agents.da_rule_check_agent import COULD_NOT_RUN
-from agents.da_rule_conflicts import SUMMARY, record_fingerprint
+from agents.da_rule_conflicts import SUMMARY, record_fingerprint, same_criterion
 from pydantic_classes.da_request_record_models import (
     LIST_ITEM_LIMIT,
     LIST_LENGTH_LIMIT,
@@ -125,6 +125,16 @@ def buttons(session: UnderstandSession) -> list[str]:
     if check_failed(session):
         out.append(TRY_AGAIN_OPTION)
     return out
+
+
+def retry_buttons(session: UnderstandSession) -> list[str]:
+    """G12 Q4: the numbered rows are gone (the popup asks); only Try again stays on the screen."""
+    return [TRY_AGAIN_OPTION] if check_failed(session) else []
+
+
+def duplicate_of(record: RequestRecord, suggestion: str) -> str:
+    """G12 Q5: the ID of a criterion that already says the same, or "" when none does."""
+    return next((c.id for c in record.acceptance_criteria if same_criterion(c, suggestion)), "")
 
 
 def conflict_for(session: UnderstandSession, option: str, prefix: str) -> RuleConflict | None:

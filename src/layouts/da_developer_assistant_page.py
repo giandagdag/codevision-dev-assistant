@@ -44,6 +44,7 @@ from agents.da_understand_flow import (
 from layouts.da_approach_panel import approach_panel
 from layouts.da_build_panel import build_tab, poll_interval, tests_tab
 from layouts.da_capability_map_view import map_link
+from layouts.da_question_popup_layout import reopen_button, send_hint
 from layouts.da_refine_panels import (
     approach_version_blocks,
     refine_build_blocks,
@@ -359,6 +360,7 @@ def render_workspace(
             view.custom_choice_allowed,
             view.send_label,
             view.text_prompt,
+            view.open_questions,
         ),
         panel=_summary_panel(view),
         state={"request_id": view.request.request_id, "revision": view.revision},
@@ -1334,6 +1336,7 @@ def _composer(
     custom_allowed: bool = False,
     send_label: str = "Send",
     typing_prompt: str = "",
+    open_questions: int = 0,
 ) -> dmc.Box:
     """The bottom of the chat. The text box, Send and Skip always exist (the callbacks name
     them); the mode decides which ones can be used. At a decision the buttons stay and the text
@@ -1352,7 +1355,9 @@ def _composer(
             dmc.Textarea(
                 id=TEXT_ID,
                 placeholder=(
-                    typing_prompt
+                    send_hint(open_questions)
+                    if open_questions
+                    else typing_prompt
                     if typing_prompt
                     else OTHER_PLACEHOLDER
                     if custom_allowed
@@ -1377,7 +1382,7 @@ def _composer(
                     dmc.Button(
                         send_label,
                         id=SEND_ID,
-                        disabled=not text_open,
+                        disabled=not text_open or bool(open_questions),
                         leftSection=DashIconify(icon="tabler:send", width=16),
                     ),
                 ],
@@ -1387,9 +1392,11 @@ def _composer(
         ],
         style=da_styles.COMPOSER,
     )
+    # G12 Q4: while questions are open the popup's reopen button sits above the buttons.
+    reopen = [reopen_button(open_questions)] if open_questions else []
     if mode == "choices" or choices:  # the decision limit has buttons but a paused text box
-        return dmc.Box([_choices_bar(choices), controls])
-    return controls
+        return dmc.Box([*reopen, _choices_bar(choices), controls])
+    return dmc.Box([*reopen, controls]) if reopen else controls
 
 
 def _form() -> dmc.Box:
