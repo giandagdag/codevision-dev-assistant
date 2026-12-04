@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import PurePosixPath
 
 import dash_mantine_components as dmc
-from dash import ALL, Input, Output, State, ctx, html, no_update
+from dash import ALL, Input, Output, State, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
 from agents import da_admin_job as job
@@ -105,7 +105,7 @@ from agents.da_rule_draft import draft_report_state, draft_rulebook
 from agents.da_rule_impact_job import pdf_download_data, reports_by_version
 from agents.da_rule_undo import KIND_UNDONE, changed_items, undo_item
 from agents.da_safety_release import ReleaseError, keep_stopped, release
-from agents.da_version_summary import summary_lines
+from agents.da_version_summary import summary_lines, summary_pdf
 from callbacks.screen_callbacks.da_admin_draft_callbacks import (
     DRAFT_ACTIONS,
     check_impact,
@@ -265,6 +265,7 @@ from layouts.da_admin_page import (
     SONAR_REFRESH_BTN,
     SONAR_SAMPLE_ID,
     SONAR_STATUS,
+    SUMMARY_DOWNLOAD_TYPE,
     TAB_BUILD,
     TAB_CAPABILITY,
     TAB_CHARTER,
@@ -1542,6 +1543,23 @@ def _register_history(app) -> None:
         if data is None:
             raise PreventUpdate
         return data
+
+    @app.callback(
+        Output(IMPACT_FILE_ID, "data", allow_duplicate=True),
+        Input({"type": SUMMARY_DOWNLOAD_TYPE, "version": ALL}, "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def download_version_summary(_clicks):
+        settings = get_admin_settings()
+        triggered = ctx.triggered_id
+        if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
+            raise PreventUpdate
+        if not is_admin(settings, settings.developer_id):
+            raise PreventUpdate
+        found = summary_pdf(settings.db_path, triggered["version"])
+        if found is None:
+            raise PreventUpdate
+        return dcc.send_bytes(found[0], found[1])
 
     @app.callback(
         Output(history_body, "children", allow_duplicate=True),

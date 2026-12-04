@@ -19,7 +19,9 @@ HIST_RESTORE = "restore"
 HIST_CONFIRM = "confirm"
 HIST_CANCEL = "cancel"
 HIST_VIEW = "view"
-HIST_UNDO = "undo:"  # followed by the item's position in the version's changed-item list
+SUMMARY_LABEL = "Download summary"
+SUMMARY_DOWNLOAD_TYPE = "adm-summary-dl"
+HIST_UNDO ="undo:"  # followed by the item's position in the version's changed-item list
 HIST_UNDO_OK = "undook:"
 
 _DOT = {
@@ -103,6 +105,12 @@ def _side_panel(row, changes, impact_reports, undo_items=None, undo_target=None,
         parts.extend(_undo_list(number, undo_items, undo_target, open_lines))
     if number in impact_reports:  # H-18: the report the version was published with
         parts.append(download_button(impact_reports[number], HISTORY_REPORT_LABEL))
+    parts.append(
+        dmc.Button(
+            SUMMARY_LABEL, id={"type": SUMMARY_DOWNLOAD_TYPE, "version": number}, size="xs",
+            variant="light", mt="sm", ml="xs",
+        )  # fmt: skip
+    )
     if not row.is_active:
         parts.append(
             dmc.Button(f"Restore v{number}", id=hist_id(HIST_RESTORE, number), size="xs", mt="sm")
