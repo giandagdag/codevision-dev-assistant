@@ -35,4 +35,6 @@ PARKED step 7: the safety hook refuses edits under `.claude/` (and `ops/`), so t
 
 Step 10 note: the safety hook refuses file deletes, so `src/agents/da_rule_undo.py` and `tests/test_da_rule_undo.py` are left in place. No screen or callback imports the module any more (dead code). Gian can delete both files by hand. Severity Low.
 
+Step 14c note: the popup asks conflicts and gaps at the correction step. Open decisions (including the purpose question) keep their existing choice buttons at the decision step, because each decision needs its own AI call to update the Summary; Send is disabled only while popup questions are open. The old numbered handlers (`_rule_button`, `ask_for_exception`, `gap_not_needed`) stay in the engine for old windows and tests; their buttons are no longer drawn. Severity Medium (Q-1 names decisions in the popup).
+
 Unclear points are asked, not assumed. If step 14 is too big it continues on the same branch (SO-3).

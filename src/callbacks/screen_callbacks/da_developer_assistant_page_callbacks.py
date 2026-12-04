@@ -1129,7 +1129,6 @@ def register_da_developer_assistant_page_callbacks(app) -> None:
     register_da_workspace_callbacks(app, lambda: get_settings())
     register_da_refine_callbacks(app, lambda: get_settings())
     register_da_handoff_callbacks(app, lambda: get_settings())
-    register_da_question_popup_callbacks(app, lambda: get_settings())
 
     # Card 1 switch offer (Phase 9 step 18a). Registered last so the order tests above still hold.
     app.callback(
@@ -1207,3 +1206,5 @@ def register_da_developer_assistant_page_callbacks(app) -> None:
         State(TAB_KEY_ID, "data", allow_optional=True),
         prevent_initial_call=True,
     )
+    # Fix G12 Q1: the three question-popup callbacks, last so the order tests above still hold.
+    register_da_question_popup_callbacks(app, lambda: get_settings())

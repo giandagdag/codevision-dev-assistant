@@ -409,7 +409,8 @@ def test_register_attaches_the_workspace_hops():
     # then one more (B1 step 6: the two buttons of a test that disagrees with a criterion)
     # then one more (B2 step 10: Let the AI describe it)
     # then three at the very end (Fix G9: See the findings scroll, keep and restore the open tab)
-    assert len(hops) == 8 + 3 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 3
+    # then three at the very end (Fix G12 Q1: Next/Back, the answer box, the reopen button)
+    assert len(hops) == 8 + 3 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 3 + 3
     click_hop = hops[0]
     assert click_hop["prevent_initial_call"] is True
     assert click_hop["clientside_function"]["function_name"]
