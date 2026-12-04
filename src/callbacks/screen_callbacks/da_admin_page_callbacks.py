@@ -27,7 +27,6 @@ from agents.da_admin_diff import (
     build_timeline,
     diff_rulebooks,
     open_request_lines,
-    plain_diff_lines,
 )
 from agents.da_admin_forms import (
     RESULT_PROBLEMS,
@@ -106,6 +105,7 @@ from agents.da_rule_draft import draft_report_state, draft_rulebook
 from agents.da_rule_impact_job import pdf_download_data, reports_by_version
 from agents.da_rule_undo import KIND_UNDONE, changed_items, undo_item
 from agents.da_safety_release import ReleaseError, keep_stopped, release
+from agents.da_version_summary import summary_lines
 from callbacks.screen_callbacks.da_admin_draft_callbacks import (
     DRAFT_ACTIONS,
     check_impact,
@@ -1116,7 +1116,7 @@ def _selected_changes(settings: Settings, rows, selected):
         return []  # nothing before the first version
     new = get_version(settings.db_path, selected)
     old = get_version(settings.db_path, numbers[numbers.index(selected) + 1])
-    return plain_diff_lines(diff_rulebooks(old.rulebook, new.rulebook))
+    return summary_lines(diff_rulebooks(old.rulebook, new.rulebook))
 
 
 def run_history_action(settings: Settings, action: dict, note: str | None):

@@ -6,6 +6,7 @@ Presentation only. Imports the shared helpers from da_admin_common, never from d
 import dash_mantine_components as dmc
 from dash import html
 
+from agents.da_version_summary import NO_CHANGES_LINE
 from layouts.da_admin_card import admin_card, card_grid
 from layouts.da_admin_common import version_pill
 from layouts.da_admin_draft import HISTORY_REPORT_LABEL, download_button
@@ -51,8 +52,8 @@ def history_view(
 ):
     """Timeline on the left, the selected version's side panel on the right.
 
-    `selected_changes` is the plain (kind, text) lines for the selected version (see
-    plain_diff_lines). Rows come newest first."""
+    `selected_changes` is the summary (one line per area, see da_version_summary) for the selected
+    version. The full +/- list is only in the PDF (G12 V3). Rows come newest first."""
     chosen = next((row for row in rows if row.version_number == selected), None)
     active_row = next((row for row in rows if row.is_active), None)
     active = active_row.version_number if active_row else 0
@@ -89,8 +90,11 @@ def _side_panel(row, changes, impact_reports, undo_items=None, undo_target=None,
     if row is None:
         return dmc.Text("Pick a version to see what changed.", style=da_styles.EMPTY_TEXT)
     number = row.version_number
+    saved = row.saved_at.strftime("%Y-%m-%d %H:%M")
     parts = [dmc.Text(f"What changed in v{number}", fw=600, size="sm", c=da_styles.NAVY)]
-    parts.extend(_plain_diff(changes or []))
+    parts.extend(dmc.Text(line, size="xs") for line in changes or [NO_CHANGES_LINE])
+    parts.append(dmc.Text(f"Saved by {row.saved_by} on {saved}", size="xs", c=da_styles.MUTED))
+    parts.append(dmc.Text(f"Note: {row.change_note}", size="xs", c=da_styles.MUTED))
     parts.append(dmc.Text("Requests pinned", fw=600, size="sm", mt="sm"))
     chips = [dmc.Badge(r, variant="light", tt="none") for r in row.pinned_request_ids]
     none = dmc.Text("None", size="xs", c=da_styles.MUTED)
@@ -141,18 +145,6 @@ def _undo_dialog(number: int, position: int, label: str, open_lines):
         ],
         color="blue",
     )
-
-
-def _plain_diff(changes):
-    if not changes:
-        return [dmc.Text("No changes.", size="sm")]
-    style = {
-        "area": {"color": admin_styles.BLUE, "fontWeight": 600},
-        "+": {"color": admin_styles.GREEN, "background": admin_styles.GREEN_LIGHT},
-        "-": {"color": admin_styles.RED, "background": admin_styles.RED_LIGHT},
-    }
-    marks = {"area": "", "+": "+ ", "-": "− "}
-    return [dmc.Text(marks[k] + text, size="xs", style=style[k]) for k, text in changes]
 
 
 def _timeline_row(row, selected: bool = False):
