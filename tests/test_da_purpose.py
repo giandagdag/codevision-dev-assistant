@@ -70,6 +70,16 @@ def test_reply_update_is_kept_only_when_valid_and_never_over_a_known_value():
     assert build_candidate(_record(output_consumer="person"), good).output_consumer == "person"
 
 
+def test_q_6_purpose_question_only_for_files():
+    """G12 Q8: a function returning a number is not asked who reads the file."""
+    from agents.da_purpose import needs_purpose_question
+
+    number = _record(objective="Count the characters in a text", outputs="The number of characters")
+    assert not needs_purpose_question(number)
+    assert needs_purpose_question(_record(outputs="A markdown file"))
+    assert not needs_purpose_question(_record(outputs="A markdown file", output_consumer="person"))
+
+
 def test_produces_output():
     assert produces_output(_record(outputs="A markdown file"))
     assert produces_output(_record(objective="An Excel module that creates markdown"))

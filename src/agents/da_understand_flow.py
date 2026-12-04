@@ -39,6 +39,7 @@ from agents.da_llm_client import LLMClient, LLMClientError
 from agents.da_purpose import (
     PURPOSE_CHOICES,
     PURPOSE_QUESTION,
+    PURPOSE_REASON,
     needs_purpose_question,
     with_consumer,
 )
@@ -1160,6 +1161,7 @@ def _ask_purpose(turn: _Turn) -> bool:
         PendingDecision(question=PURPOSE_QUESTION, options=list(PURPOSE_CHOICES))
     )
     _ask_decision(turn)
+    turn.say("assistant", PURPOSE_REASON)  # why we ask; shown once because the question is
     return True
 
 

@@ -103,7 +103,9 @@ def _gap(item: dict) -> Gap | None:
 
 def _conflict(item: dict) -> RuleConflict | None:
     values = [str(item.get(key, "")).strip() for key in CONFLICT_KEYS]
-    return RuleConflict(*values) if all(values[:2]) else None
+    if not all(values[:2]):
+        return None
+    return RuleConflict(*values, evidence=str(item.get("evidence", "")).strip())
 
 
 def _merge(plain: list[RuleConflict], from_ai: list[RuleConflict]) -> list[RuleConflict]:

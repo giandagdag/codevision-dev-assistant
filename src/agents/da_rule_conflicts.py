@@ -12,7 +12,13 @@ from agents.da_approach_checks import library_name
 from agents.da_destructive import DESTRUCTIVE_ZONE, missing_questions, zone_key
 from da_logging import get_logger
 from pydantic_classes.da_request_record_models import RequestRecord
-from pydantic_classes.da_rule_conflict_models import GAP_LIMIT, TEXT_MAX, Gap, RuleConflict
+from pydantic_classes.da_rule_conflict_models import (
+    EVIDENCE_MAX,
+    GAP_LIMIT,
+    TEXT_MAX,
+    Gap,
+    RuleConflict,
+)
 from pydantic_classes.da_rulebook_models import Rulebook
 
 logger = get_logger(__name__)
@@ -170,7 +176,7 @@ def titled(conflicts: list[RuleConflict], rulebook: Rulebook) -> list[RuleConfli
     """Add the rule's title (for a rule ID) so the chat line can name the rule in words."""
     titles = {rule.rule_id: rule.title for rule in rulebook.rules}
     return [
-        RuleConflict(c.criterion, c.rule, c.why, c.fix, titles.get(c.rule, c.title))
+        RuleConflict(c.criterion, c.rule, c.why, c.fix, titles.get(c.rule, c.title), c.evidence)
         for c in conflicts
     ]
 
@@ -188,6 +194,8 @@ def keep_real_conflicts(
             dropped.append("unknown place")
         elif not _rule_exists(conflict.rule, rulebook):
             dropped.append("unknown rule")
+        elif not _evidence_ok(conflict, record, rulebook):
+            dropped.append("no evidence")
         else:
             kept.append(conflict.cut())
     if dropped:
@@ -229,6 +237,24 @@ def keep_real_gaps(
     if dropped:
         logger.warning("Rule check: dropped %s gaps already covered", dropped)
     return kept
+
+
+_EVIDENCE_FILLER = frozenset({"the", "and", "for", "any", "all", "not", "with", "from", "that"})
+
+
+def _evidence_ok(conflict: RuleConflict, record: RequestRecord, rulebook: Rulebook) -> bool:
+    """G12 Q9: an out-of-scope conflict must quote words that are really in the request and that
+    share a key word (3+ letters, not a filler) with the charter item. Other rules pass."""
+    _, _, rest = conflict.rule.partition("CHARTER:out_of_scope:")
+    if not rest.isdigit():
+        return True
+    quote = _norm(conflict.evidence[:EVIDENCE_MAX])
+    request = _norm("\n".join(texts_of(record).values()))
+    if not quote or quote not in request:
+        return False
+    item = rulebook.charter.out_of_scope[int(rest) - 1]
+    key_words = {w.rstrip("s") for w in _bag(item) if len(w) >= 3 and w not in _EVIDENCE_FILLER}
+    return bool(key_words & {w.rstrip("s") for w in _bag(quote)})  # "password" = "passwords"
 
 
 def _library_refused(name: str, rulebook: Rulebook) -> bool:

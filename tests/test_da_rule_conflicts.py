@@ -163,6 +163,32 @@ def test_kept_conflict_texts_are_cut_to_200(rulebook):
     assert len(kept[0].why) == len(kept[0].fix) == 200
 
 
+def test_q_7_charter_conflict_needs_a_real_quote_with_a_key_word(rulebook, caplog):
+    """G12 Q9: out-of-scope item 1 is "Login, passwords, and access control"."""
+    record = _record(then="The user types a password to see the text")
+
+    def cite(evidence):
+        return RuleConflict("AC-1", "CHARTER:out_of_scope:1", "why", "fix", evidence=evidence)
+
+    real = cite("types a password")
+    no_quote = cite("")
+    not_in_request = cite("logs in with a token")
+    no_key_word = cite("see the text")
+
+    kept = keep_real_conflicts([real, no_quote, not_in_request, no_key_word], record, rulebook)
+
+    assert kept == [real]
+    assert "no evidence" in caplog.text
+
+
+def test_old_conflict_without_evidence_still_reads():
+    assert RuleConflict("AC-1", "CV-PY-001", "why", "fix").evidence == ""
+
+
+def test_q_7_seed_charter_names_helper_modules(rulebook):
+    assert any("Helper modules under agents" in line for line in rulebook.charter.in_scope)
+
+
 def _ac(number, given, then, when="They press go"):
     return AcceptanceCriterion(id=f"AC-{number}", kind="success", given=given, when=when, then=then)
 

@@ -4,7 +4,8 @@
     "in_scope": [
       "Python Plotly Dash pages and callbacks for the Harbour Loans demo",
       "Database helper functions under db_table_functions",
-      "Pydantic data shapes under pydantic_classes"
+      "Pydantic data shapes under pydantic_classes",
+      "Helper modules under agents (plain Python functions and classes)"
     ],
     "out_of_scope": [
       "Login, passwords, and access control",
