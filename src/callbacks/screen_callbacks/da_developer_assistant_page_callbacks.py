@@ -229,11 +229,21 @@ PAGE_BUSY = (
 OTHER_PAGES = (ADMIN_PATH, INBOX_PATH, MAP_PATH)
 
 # G9 S5: "Opening..." only when the Developer Assistant page is the one showing.
+# G12 P3: if the page is still "Opening..." after 15 seconds the server did not answer; say so.
+OPENING_WATCHDOG_MS = 15000
+OPENING_STUCK_TEXT = "Still opening. The server has not answered. Press F5 to try again."
 OPENING_JS = f"""
 function(search, pathname) {{
     if ({json.dumps(list(OTHER_PAGES))}.indexOf(pathname) >= 0) {{
         return window.dash_clientside.no_update;
     }}
+    setTimeout(function () {{
+        var box = document.getElementById('{PAGE_CONTENT_ID}');
+        if (box && box.innerText.trim() === 'Opening...') {{
+            box.innerText = {json.dumps(OPENING_STUCK_TEXT)};
+            console.warn('Developer Assistant: page still opening after 15 seconds');
+        }}
+    }}, {OPENING_WATCHDOG_MS});
     return 'Opening...';
 }}
 """
