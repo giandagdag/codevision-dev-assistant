@@ -164,6 +164,7 @@ def _apply_conflict(session, record, question: Question, option: str, text: str)
     if conflict is None:
         raise UnderstandError(NOT_FOUND)
     if option == ASK_SENIOR:
+        text = text[:500]  # ExceptionAsk.reason allows 500; the old path cuts the same way
         return record, f"{conflict.criterion} → Ask a senior: {text}", (conflict, text)
     chosen = conflict if option == USE_WORDING else replace(conflict, fix=text)
     try:

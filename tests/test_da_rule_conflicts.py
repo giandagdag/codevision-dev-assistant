@@ -230,6 +230,21 @@ def test_either_or_plus_must_raise_is_one_conflict(rulebook):
     assert [(c.criterion, c.fix) for c in found] == [("AC-3", "The app raises an error")]
 
 
+def test_different_when_is_not_a_conflict_and_raises_is_either_or(rulebook):
+    """Round 2: same Given but a different When is another case; "or raises" is either/or."""
+    given = "A user opens the page"
+    record = _record(
+        acceptance_criteria=[
+            _ac(1, given, "It returns 5", when="count is called"),
+            _ac(2, given, "It returns the reversed text", when="reverse is called"),
+        ]
+    )
+    lone = _record(then="It returns None or raises ValueError")
+
+    assert plain_conflicts(record, rulebook) == []
+    assert [c.criterion for c in plain_conflicts(lone, rulebook)] == ["AC-1"]
+
+
 def test_lone_either_or_is_flagged_and_clean_text_is_not(rulebook):
     open_ended = _record(then="The app will return a message or return nothing")
 

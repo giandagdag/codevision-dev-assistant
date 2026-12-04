@@ -115,7 +115,7 @@ def plain_conflicts(record: RequestRecord, rulebook: Rulebook) -> list[RuleConfl
     return [conflict.cut() for conflict in found]
 
 
-_EITHER_OR = re.compile(r"\bor (?:return|raise)\b", re.I)
+_EITHER_OR = re.compile(r"\bor (?:return|raise)s?\b", re.I)
 OUTCOME_RULE = "CONSISTENCY:outcome"
 
 
@@ -127,7 +127,9 @@ def _outcome_conflicts(record: RequestRecord) -> list[RuleConflict]:
     found: dict[str, RuleConflict] = {}
     for i, first in enumerate(items):
         for second in items[i + 1 :]:
-            if _norm(first.given) != _norm(second.given) or _norm(first.then) == _norm(second.then):
+            same_start = _norm(first.given) == _norm(second.given)
+            same_start = same_start and _norm(first.when) == _norm(second.when)  # a different When is a different case
+            if not same_start or _norm(first.then) == _norm(second.then):
                 continue
             # Blame the open-ended one when there is one, else the later criterion.
             late, early = (first, second) if _EITHER_OR.search(first.then) else (second, first)
