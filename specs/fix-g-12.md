@@ -1,6 +1,7 @@
 # Fix G12: never stuck on "Opening...", old saved data still reads, regression net, version summary PDF, whole-version undo only
 
-Version 1.0 APPROVED, 4 Dec 2026 13:15 SGT. Gian: "1. Yes OK. 2. Yes OK." (G12 as written; whole-version
+Version 1.1 APPROVED, 4 Dec 2026 16:40 SGT (1.1 adds Part Q: Gian 16:26 "yes" plus his question-popup
+design). Version 1.0 approved 13:15 SGT. Gian: "1. Yes OK. 2. Yes OK." (G12 as written; whole-version
 undo on the newest version only). Every choice below is decided; no D-x is open. Written from Gian's
 work test of 4 Dec (photo of the terminal, folder `devassist_p7-10_v9` = `auto/phases-7-10` at 16116ee;
 the line numbers in the photo match that commit exactly).
@@ -9,7 +10,7 @@ Branch `phase-g-fix-12`, cut from the newest `origin/auto/phases-7-10`. Normal b
 `specs/fix-g-12-plan.md`, plan review, small steps with tests, code review (max 3 rounds), full pytest,
 ruff, smoke check. Commit subjects "G12 step N". PR into `auto/phases-7-10`; the chief merges. This
 spec is already on `auto/phases-7-10`, so nothing to copy. **Part R (regression net) is built first**,
-so Parts P, V and U are checked by it.
+so Parts P, Q, V and U are checked by it.
 
 ## 0. What Gian saw (4 Dec)
 
@@ -105,3 +106,33 @@ No new library, no new table. Never log snippet or AI reply text. Fake AI at hom
 `src\pydantic_classes\da_discovery_models.py` line 15: `SNIPPET_LIMIT = 500` to `SNIPPET_LIMIT = 2000`,
 save, restart. Old requests open again. Side effect: new searches send up to 2,000 characters per hit
 to the AI (slower answers). Undo when G12 is merged; G12's forgiving reader makes it unnecessary.
+
+## Part Q. Questions one at a time, no duplicate criteria, honest scope check (W4-5 to W4-9)
+
+From CVDA-2026-0011 "Text Reversal Utility" (14:21 to 14:28) and CVDA-2026-0013 "Add numeric sign
+validation module" (14:49 to 14:52). Gian, 16:26: "What I want is how Claude asks questions."
+
+| ID | What Gian saw | Cause (read in code at b2522d5) |
+|---|---|---|
+| W4-5 | 1 conflict and 3 gaps give 11 buttons in one row ("Use the suggested wording 1", "Change it myself 1", "Add this criterion 2", "Not needed 4"...). Only one can be answered per turn; the numbers match nothing in the chat | `da_understand_rules.buttons` lists 2 to 3 buttons per item; the chat lines say "- Gap: ..." with no number and never show the suggested criterion |
+| W4-6 | Pressed Add once per gap; asked the same question 4 times; AC-5 and AC-6 identical | Each Add re-runs the AI rule check, which re-finds the same concern in new words. `keep_real_gaps` only drops a gap whose *case* words all appear in a criterion's *given*. `with_gap_criterion` never checks for an identical criterion. AC-3 ("raise a TypeError or return a message") contradicts AC-5 ("must raise"); nothing flags it |
+| W4-7 | Build: "I could not write tests from your plan." twice; log `build_tests reply 1/2 not usable: 1 problem (other)` | Very likely W4-6's knock-on: two identical criteria need two test methods, the AI writes one, `_method_problems` refuses ("needs exactly one test method"). Confirm from `logs\da_rejected_replies.log`. Doubled text at `da_build_flow.py` line 924 |
+| W4-8 | Every request asks "Who or what reads the output of this request?" with no explanation | G10 P2 `needs_purpose_question` fires when the record has any Outputs text or a verb like "create" or "save": nearly every request. It was meant only for requests that write a file or document whose format depends on the reader (markdown vs JSON) |
+| W4-9 | A character count program got "SUMMARY conflicts with rule CHARTER:out_of_scope:3 ... a standalone Python module constitutes a change to shared infrastructure or deployment settings" | Two causes. (a) The AI over-reads charter item 3; nothing checks that the request actually mentions infrastructure or deployment. (b) The charter's In scope lists only Dash pages, DB helpers and Pydantic classes, so the AI also asked "standalone script, Pydantic validator, or DB helper?" for a plain helper module |
+
+| # | Piece |
+|---|---|
+| Q1 | **Question popup (Gian's design).** When Understand has open items (conflicts, gaps, open decisions including the purpose question), a popup (`dmc.Modal`) shows **one question at a time**: "Question 2 of 4", the question in plain words (for a gap: the case, the question and the suggested criterion in full; for a conflict: the rule, why, and the suggested wording). Options: **first the recommended answer, labelled "(Recommended)"**, then the other options, and **last a text box "My own answer"**. Next and Back move between questions; an answer can be changed before the end |
+| Q2 | **Options per kind.** Conflict: Use the suggested wording (Recommended), Ask a senior for an exception (opens a reason box, at least 10 characters), My own answer. Gap: Add the suggested criterion (Recommended), Not needed (reason box), My own answer. Decision: the AI's recommended option first (Recommended), the rest, My own answer. The purpose question (when Q6 still asks it) recommends from the request text (`consumer_from_text`) |
+| Q3 | **One consolidated message.** When the last question is answered, the popup closes and sends one chat message on its own, "Your answers:" with one line per question ("Gap 2: Input is None → Add: Given input is None, when ..., then it raises TypeError"). All answers are applied in one go, then the rule check runs **once** |
+| Q4 | **Send is disabled** while questions are open, with the hint "Answer the 3 open questions first". Closing the popup is allowed; a button "Answer the open questions (3)" reopens it where he left off. Get help stays available. The numbered rows of buttons are removed |
+| Q5 | **No duplicate criteria.** A criterion identical to an existing one (Given, When, Then compared ignoring case, spaces and punctuation) is not added; its line in the consolidated message says "AC-5 already covers this" |
+| Q6 | **An answered gap stays closed.** The re-check after the answers drops any gap whose suggested criterion matches an existing criterion (Q5 compare), whose case matches a gap answered in this request, or that only rewords one (word overlap of 60% or more with an answered gap's case). Answered gaps are kept on the session so later rounds remember them |
+| Q7 | **Contradictions and either/or.** The rule check also lists, as conflicts with one suggested wording: two criteria with the same Given and different Then, and an "either/or" outcome ("raise X or return a message"). Plain code also flags " or return " / " or raise " in a Then without an AI call |
+| Q8 | **Purpose question only when it matters (W4-8).** Asked only when the request writes a file or document (Outputs names a file, a format such as markdown, JSON, CSV, Excel, PDF, or a folder), never for a function that returns a value. The question carries its reason: "This decides the file's format, for example JSON for another program or markdown for a person." Old requests that already answered keep their answer |
+| Q9 | **Charter conflicts need evidence (W4-9 a).** A `CHARTER:out_of_scope:n` conflict must quote the request's own words (new field `evidence`, max 120 characters). Plain code keeps it only when the quote is really in the request text and shares at least one key word (3 letters or more, not a filler word) with that charter item; otherwise it is dropped and counted in the log. The prompt says: "Only cite an out-of-scope item when the request itself names that thing" |
+| Q10 | **Charter wording (W4-9 b).** The seed charter's In scope gains "Helper modules under agents (plain Python functions and classes)". Work note in `docs/`: Admin adds the same line in Project charter at work (it is the rulebook's content, not code), which also stops the "standalone script, Pydantic validator, or DB helper?" question |
+| Q11 | **Test writing says why, once (W4-7).** The Build screen names the real reason in plain words ("The AI wrote one test for AC-5 and AC-6, which say the same thing"), shown once. Old records with identical criteria still build: the prompt tells the AI to write one method per case even when two cases read the same |
+| Q12 | Old-data pack (R1) gains: two identical criteria, an either/or criterion, a request with a purpose answer, a session saved with the old button-style gaps (it must open and show the popup) |
+
+Acceptance (fake AI): **Q-1** 1 conflict and 3 gaps give a popup with 4 questions shown one at a time, recommended option first, own-answer box last, and Send disabled. **Q-2** after the 4th answer one "Your answers:" message is sent, the rule check runs once and Send works again. **Q-3** a gap whose suggestion equals AC-5 adds nothing and says so. **Q-4** after one round the fake check rewords an answered gap; it is not asked again. **Q-5** AC-3 either/or plus AC-5 must-raise gives one conflict. **Q-6** "Count the characters in a text and return the number" is not asked the purpose question; "Export the counts to a CSV file" is. **Q-7** a fake conflict citing out_of_scope:3 with evidence not in the request is dropped; one quoting "deployment settings" from the request is kept. **Q-8** two identical criteria still build; a forced bad test reply shows its reason once.

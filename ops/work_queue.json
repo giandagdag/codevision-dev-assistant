@@ -160,9 +160,9 @@
    "spec": "logs/queued/fix-ci-1.md"
   },
   {
-   "name": "Fix G12 (W4-1 to 4: never stuck on Opening, old data reads, regression net, version summary PDF, whole-version undo)",
+   "name": "Fix G12 (W4-1 to 9: never stuck on Opening, old data reads, regression net, question popup, version summary PDF, whole-version undo)",
    "branch": "phase-g-fix-12",
-   "size": 16,
+   "size": 24,
    "plan": "specs/fix-g-12-plan.md",
    "done": false,
    "spec": "specs/fix-g-12.md"
