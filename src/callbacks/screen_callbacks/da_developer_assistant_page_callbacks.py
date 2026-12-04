@@ -8,6 +8,7 @@ the file and only attached inside it, so tests can call them directly.
 """
 
 import json
+import uuid
 from functools import lru_cache
 from urllib.parse import parse_qs
 
@@ -434,6 +435,23 @@ def show_page(search: str | None, refresh: int | None, pathname: str | None = No
     """
     if pathname in OTHER_PAGES:
         raise PreventUpdate
+    try:
+        return _show_page(search, refresh)
+    except PreventUpdate:
+        raise
+    except Exception:  # G12 P2: never leave "Opening..." on screen; show a code and log why
+        code = f"DA-E-{uuid.uuid4().hex[:4].upper()}"
+        get_logger(__name__).exception("Page draw failed (%s) for %r", code, search)
+        return render_message_page(DRAW_ERROR_TEXT.format(code=code))
+
+
+DRAW_ERROR_TEXT = (
+    "This page could not be drawn ({code}). Your work is saved. Send this code and the "
+    "terminal lines to the Developer Assistant team."
+)
+
+
+def _show_page(search: str | None, refresh: int | None):
     page = _draw_page(search, refresh)
     params = parse_qs((search or "").lstrip("?"))
     if params.get("request"):

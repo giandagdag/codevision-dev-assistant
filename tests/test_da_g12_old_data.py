@@ -1,5 +1,7 @@
 """Fix G12 R1/P1: saved data from older versions still reads (G12-2, G12-3)."""
 
+import re
+
 import pytest
 
 from callbacks.screen_callbacks import da_developer_assistant_page_callbacks as cb
@@ -34,6 +36,23 @@ def test_g12_2_the_page_for_a_long_snippet_request_opens(settings):
 
     assert request_id in all_text(page)
     assert by_id(page, "da-left-out-banner") is None
+
+
+def test_g12_4_a_draw_error_shows_a_code_and_the_log_holds_the_same_code(
+    settings, monkeypatch, caplog
+):
+    def boom(search, refresh):
+        raise RuntimeError("made-up crash")
+
+    monkeypatch.setattr(cb, "_draw_page", boom)
+
+    page = cb.show_page("?request=CVDA-2026-0001", 0, "/")
+
+    text = all_text(page)
+    code = re.search(r"DA-E-[0-9A-F]{4}", text).group()
+    assert "Your work is saved" in text
+    assert by_id(page, "da-back-home") is not None
+    assert code in caplog.text and "made-up crash" in caplog.text  # the traceback is logged
 
 
 def test_g12_3_a_hit_without_kind_is_left_out_and_the_page_says_so(settings, caplog):
