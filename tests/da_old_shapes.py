@@ -11,7 +11,22 @@ from datetime import UTC, datetime
 
 from db_table_functions.da_db import open_db, to_db_time
 from db_table_functions.db_tbl_da_discovery import ensure_discovery_tables
-from pydantic_classes.da_models import STATUS_SEARCHING, STATUS_SIMILAR_FOUND
+from pydantic_classes.da_models import (
+    STATUS_APPROACH_PROPOSED,
+    STATUS_BUILDING,
+    STATUS_DISCOVERY_CONFIRMED,
+    STATUS_ESCALATION,
+    STATUS_HANDED_OFF,
+    STATUS_NO_MATCH,
+    STATUS_NOT_PASSING,
+    STATUS_READY_FOR_REVIEW,
+    STATUS_READY_TO_BUILD,
+    STATUS_REVISION,
+    STATUS_SEARCHING,
+    STATUS_SIMILAR_FOUND,
+    STATUS_STOPPED,
+    STATUS_TESTER_REVIEW,
+)
 from tests.da_discover_play import confirmed_id, set_status
 
 T0 = datetime(2026, 12, 4, 9, 0, tzinfo=UTC)
@@ -71,9 +86,29 @@ def missing_kind_request(settings) -> str:
     return request_id
 
 
+def status_requests(settings) -> dict[str, str]:
+    """One request at each later status, left there directly as a crash or an older version would
+    (no Discover, Approach or Build rows exist for them). Every page must still open (R2)."""
+    later = (
+        STATUS_NO_MATCH, STATUS_DISCOVERY_CONFIRMED, STATUS_ESCALATION, STATUS_APPROACH_PROPOSED,
+        STATUS_READY_TO_BUILD, STATUS_BUILDING, STATUS_READY_FOR_REVIEW, STATUS_NOT_PASSING,
+        STATUS_TESTER_REVIEW, STATUS_REVISION, STATUS_HANDED_OFF, STATUS_STOPPED,
+    )
+    found = {}
+    for status in later:
+        request_id = confirmed_id(settings)
+        with open_db(settings.db_path) as conn:  # plain SQL: today's move rules would refuse it
+            conn.execute(
+                "UPDATE da_requests SET status = ? WHERE request_id = ?", (status, request_id)
+            )
+        found[f"status_{status}"] = request_id
+    return found
+
+
 def build_old_data_pack(settings) -> dict[str, str]:
     """Label -> request ID for every request in the pack."""
     return {
         "long_snippets": long_snippet_request(settings),
         "missing_kind": missing_kind_request(settings),
+        **status_requests(settings),
     }
