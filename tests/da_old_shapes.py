@@ -10,6 +10,7 @@ import json
 from datetime import UTC, datetime
 
 from db_table_functions.da_db import open_db, to_db_time
+from db_table_functions.db_tbl_da_approach import ensure_approach_tables
 from db_table_functions.db_tbl_da_discovery import ensure_discovery_tables
 from pydantic_classes.da_models import (
     STATUS_APPROACH_PROPOSED,
@@ -105,9 +106,41 @@ def status_requests(settings) -> dict[str, str]:
     return found
 
 
+def plain_option_approach_request(settings) -> str:
+    """G7 L7: a plan saved before G7 holds a design choice with plain-string options and no
+    `labels`. Written by plain SQL, as the older version wrote it."""
+    request_id = confirmed_id(settings)
+    set_status(settings, request_id, STATUS_SEARCHING, STATUS_SIMILAR_FOUND)
+    add_round(settings, request_id, [_hit(1, "ok")], [_finding([1])])
+    choice = {"question": "Where does it live?", "impact": "Changes the file list.",
+              "options": ["Put it in the existing module", "Make a new module"]}
+    plan = {"summary": "Made up plan.", "design_choices": [choice]}
+    with open_db(settings.db_path) as conn:
+        conn.execute(
+            "UPDATE da_requests SET status = ? WHERE request_id = ?",
+            (STATUS_APPROACH_PROPOSED, request_id),
+        )
+        ensure_approach_tables(conn)
+        conn.execute(
+            "INSERT INTO da_approach_versions (request_id, approach_version, source,"
+            " record_version, rulebook_version, discovery_round, plan, decisions, warnings,"
+            " zones, model, created_at) VALUES (?, 1, 'proposal', 1, 1, 1, ?, '[]', '[]', '[]',"
+            " 'm', ?)",
+            (request_id, json.dumps(plan), to_db_time(T0)),
+        )
+        state = {"request_id": request_id, "step": "review", "pending_choices": [choice]}
+        conn.execute(
+            "INSERT INTO da_approach_state (request_id, state, revision, updated_at)"
+            " VALUES (?, ?, 1, ?)",
+            (request_id, json.dumps(state), to_db_time(T0)),
+        )
+    return request_id
+
+
 def build_old_data_pack(settings) -> dict[str, str]:
     """Label -> request ID for every request in the pack."""
     return {
+        "plain_options": plain_option_approach_request(settings),
         "long_snippets": long_snippet_request(settings),
         "missing_kind": missing_kind_request(settings),
         **status_requests(settings),
