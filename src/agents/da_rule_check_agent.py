@@ -64,6 +64,7 @@ def run_rule_check(
     record: RequestRecord,
     rulebook: Rulebook,
     client: LLMClient | None = None,
+    answered_gaps: tuple[str, ...] = (),
 ) -> RuleCheckResult:
     """Plain conflicts plus the AI's, real ones only. One AI call, no database lock held."""
     plain = plain_conflicts(record, rulebook)
@@ -92,7 +93,7 @@ def run_rule_check(
     return RuleCheckResult(
         ran=True,
         conflicts=titled(_merge(plain, found), rulebook),
-        gaps=keep_real_gaps([g for g in gaps if g], record, rulebook),
+        gaps=keep_real_gaps([g for g in gaps if g], record, rulebook, answered_gaps),
     )
 
 

@@ -972,7 +972,9 @@ def _check_rules(
 ) -> tuple[RuleCheckResult, str]:
     """One rule check of the record as it is now, and the fingerprint of the text it read."""
     rulebook = get_rulebook_for_request(settings.db_path, session.request_id).rulebook
-    result = run_rule_check(settings, session.record, rulebook, client)
+    result = run_rule_check(
+        settings, session.record, rulebook, client, tuple(session.answered_gaps)
+    )
     return result, record_fingerprint(session.record)
 
 

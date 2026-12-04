@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from db_table_functions.da_db import open_db, to_db_time
 from db_table_functions.db_tbl_da_approach import ensure_approach_tables
 from db_table_functions.db_tbl_da_discovery import ensure_discovery_tables
+from db_table_functions.db_tbl_da_understand import ensure_understand_tables
 from pydantic_classes.da_models import (
     STATUS_APPROACH_PROPOSED,
     STATUS_BUILDING,
@@ -137,9 +138,38 @@ def plain_option_approach_request(settings) -> str:
     return request_id
 
 
+def old_button_session_request(settings) -> str:
+    """G12 Q12: a session saved in the button-style days (before the popup, G9 F1): two identical
+    criteria, an either/or criterion, one gap, a purpose answer, and none of the G12 session
+    fields. Written by plain SQL, as the older version wrote it."""
+    request_id = confirmed_id(settings)
+    same = {"kind": "failure", "given": "input is empty", "when": "it runs", "then": "it returns 0"}
+    either = {"kind": "failure", "given": "input is None", "when": "it runs",
+              "then": "raise a TypeError or return a message"}
+    record = {
+        "request_id": request_id, "rulebook_version": 1, "output_consumer": "person",
+        "acceptance_criteria": [{"id": "AC-1", **same}, {"id": "AC-2", **same},
+                                {"id": "AC-3", **either}],
+    }
+    gap = {"case": "no arguments", "question": "What should happen?",
+           "suggested_criterion": "Given no arguments, when it runs, then it returns 0"}
+    session = {"request_id": request_id, "record": record, "gaps": [gap],
+               "rule_check_state": "ok", "rule_check_for": "old"}
+    with open_db(settings.db_path) as conn:
+        ensure_understand_tables(conn)
+        conn.execute("DELETE FROM da_understand_sessions WHERE request_id = ?", (request_id,))
+        conn.execute(
+            "INSERT INTO da_understand_sessions (request_id, session, revision, updated_at)"
+            " VALUES (?, ?, 1, ?)",
+            (request_id, json.dumps(session), to_db_time(T0)),
+        )
+    return request_id
+
+
 def build_old_data_pack(settings) -> dict[str, str]:
     """Label -> request ID for every request in the pack."""
     return {
+        "old_button_session": old_button_session_request(settings),
         "plain_options": plain_option_approach_request(settings),
         "long_snippets": long_snippet_request(settings),
         "missing_kind": missing_kind_request(settings),

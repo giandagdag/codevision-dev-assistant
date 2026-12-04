@@ -236,6 +236,15 @@ class PendingDecision(_Shape):
     options: list[ShortText]
 
 
+class QuestionAnswer(_Shape):
+    """G12 Q1: the answer to one popup question. `key` names the question, `option` is the chosen
+    option's plain label, `text` is the reason or the developer's own answer."""
+
+    key: str
+    option: str
+    text: str = ""
+
+
 class UnderstandSession(_Shape):
     """The working state of one unfinished conversation, like a work file between screens."""
 
@@ -271,6 +280,11 @@ class UnderstandSession(_Shape):
     advice_open: list[AdviceItem] = Field(default_factory=list)
     advice_state: Literal["not_run", "ok", "failed"] = "not_run"
     advice_for: str = ""
+    # Fix G12 Q1/Q6: the popup answers so far, where he left off, and the gap cases already
+    # answered (later rule checks drop a gap that only rewords one). Old sessions read as empty.
+    question_answers: list[QuestionAnswer] = Field(default_factory=list)
+    popup_index: int = Field(default=0, ge=0)
+    answered_gaps: list[str] = Field(default_factory=list)
     # Stored in its own column; goes up by 1 with every save (stale-save protection, rule R7).
     revision: int = Field(default=1, ge=1)
 

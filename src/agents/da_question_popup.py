@@ -1,0 +1,127 @@
+"""Fix G12 Q1/Q2: the open questions of one request, one list, one answer each. Plain code, no AI.
+
+Like a 5250 prompt panel that walks through its fields one by one: this module builds the list of
+questions (conflicts, gaps, open decisions), the options per kind (recommended first, own answer
+last), and checks and keeps the answers on the session. The popup screen only draws it.
+"""
+
+from dataclasses import dataclass
+
+from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION, consumer_from_text
+from agents.da_understand_rules import EXCEPTION_MIN_CHARS, open_conflicts, open_gaps
+from pydantic_classes.da_request_record_models import QuestionAnswer, UnderstandSession
+
+RECOMMENDED_TAG = " (Recommended)"
+USE_WORDING = "Use the suggested wording"
+ASK_SENIOR = "Ask a senior for an exception"
+ADD_CRITERION = "Add the suggested criterion"
+NOT_NEEDED = "Not needed"
+OWN_ANSWER = "My own answer"
+REASON_TOO_SHORT = f"Please type a reason of at least {EXCEPTION_MIN_CHARS} characters."
+OWN_ANSWER_EMPTY = "Please type your own answer."
+NO_OPTION = "Please choose one of the options."
+
+CONFLICT, GAP, DECISION = "conflict", "gap", "decision"
+
+
+@dataclass(frozen=True)
+class Option:
+    label: str  # the plain label, also what is stored in the answer
+    recommended: bool = False
+    needs_reason: bool = False  # a reason box of 10+ characters
+    own: bool = False  # a free text box
+
+    @property
+    def shown(self) -> str:
+        return self.label + (RECOMMENDED_TAG if self.recommended else "")
+
+
+@dataclass(frozen=True)
+class Question:
+    key: str  # same key again for the same question, so an answer survives a re-check
+    kind: str
+    text: str  # the question in plain words, in full
+    options: tuple[Option, ...]
+    detail: str = ""  # the suggested wording or criterion, shown under the question
+    case: str = ""  # gaps: the case, remembered once answered (Q6)
+
+
+def open_questions(session: UnderstandSession) -> list[Question]:
+    """Conflicts first, then gaps, then open decisions (the purpose question is a decision)."""
+    questions = [_conflict_question(c) for c in open_conflicts(session)]
+    questions += [_gap_question(g) for g in open_gaps(session)]
+    questions += [_decision_question(session, d) for d in session.pending_decisions]
+    return questions
+
+
+def _conflict_question(conflict) -> Question:
+    options = [Option(ASK_SENIOR, needs_reason=True), Option(OWN_ANSWER, own=True)]
+    if conflict.fix.strip():  # a plain conflict may have advice only, nothing to paste
+        options.insert(0, Option(USE_WORDING, recommended=True))
+    text = f"{conflict.criterion} conflicts with rule {conflict.rule}: {conflict.why}"
+    return Question(
+        f"{CONFLICT}:{conflict.criterion}:{conflict.rule}", CONFLICT, text, tuple(options),
+        conflict.fix,
+    )  # fmt: skip
+
+
+def _gap_question(gap) -> Question:
+    options = [Option(NOT_NEEDED, needs_reason=True), Option(OWN_ANSWER, own=True)]
+    if gap.suggested_criterion.strip():
+        options.insert(0, Option(ADD_CRITERION, recommended=True))
+    text = f"{gap.case}: {gap.question}"
+    return Question(
+        f"{GAP}:{gap.case}", GAP, text, tuple(options), gap.suggested_criterion, gap.case
+    )  # fmt: skip
+
+
+def _decision_question(session: UnderstandSession, decision) -> Question:
+    choices = list(decision.options)
+    best = _recommended_choice(session, decision.question, choices)
+    if best in choices:
+        choices.remove(best)
+        choices.insert(0, best)
+    options = [Option(c, recommended=(c == best)) for c in choices] + [Option(OWN_ANSWER, own=True)]
+    return Question(f"{DECISION}:{decision.question}", DECISION, decision.question, tuple(options))
+
+
+def _recommended_choice(session: UnderstandSession, question: str, choices: list[str]) -> str:
+    """The AI lists its recommended option first. The purpose question recommends from the text."""
+    if question != PURPOSE_QUESTION:
+        return choices[0] if choices else ""
+    wanted = consumer_from_text(session.record)
+    return next((label for label, value in PURPOSE_CHOICES.items() if value == wanted), "")
+
+
+def answer_problem(question: Question, option: str, text: str) -> str:
+    """"" when the answer is complete, else a plain sentence saying what is missing."""
+    chosen = next((o for o in question.options if o.label == option), None)
+    if chosen is None:
+        return NO_OPTION
+    if chosen.needs_reason and len(text.strip()) < EXCEPTION_MIN_CHARS:
+        return REASON_TOO_SHORT
+    if chosen.own and not text.strip():
+        return OWN_ANSWER_EMPTY
+    return ""
+
+
+def save_answer(session: UnderstandSession, question: Question, option: str, text: str) -> str:
+    """Keep one answer per question (a new answer replaces the old one). Returns the problem, or
+    "" when saved. An answered gap is also remembered for later rule checks (Q6)."""
+    problem = answer_problem(question, option, text)
+    if problem:
+        return problem
+    kept = [a for a in session.question_answers if a.key != question.key]
+    new = QuestionAnswer(key=question.key, option=option, text=text.strip())
+    session.question_answers = [*kept, new]
+    if question.kind == GAP and question.case and question.case not in session.answered_gaps:
+        session.answered_gaps = [*session.answered_gaps, question.case]
+    return ""
+
+
+def answer_for(session: UnderstandSession, question: Question) -> QuestionAnswer | None:
+    return next((a for a in session.question_answers if a.key == question.key), None)
+
+
+def unanswered(session: UnderstandSession) -> list[Question]:
+    return [q for q in open_questions(session) if answer_for(session, q) is None]
