@@ -65,6 +65,47 @@ def module_of_path(path: str) -> str:
     return ".".join(parts)
 
 
+_SRC_IMPORT = re.compile(r"^([ \t]*from[ \t]+)src\.([\w.]+)([ \t]+import\b)", re.M)
+
+
+def strip_src_prefix(text: str, contract: Contract) -> tuple[str, int]:
+    """G12 Q11a: `from src.x.y import n` becomes `from x.y import n` when x.y is a contract module
+    (CodeVision runs with src on the path). Returns the new text and how many lines were changed."""
+    modules = {module_of_path(entry.path) for entry in contract.files}
+    changed = 0
+
+    def fix(match: re.Match) -> str:
+        nonlocal changed
+        if match.group(2) not in modules:
+            return match.group(0)
+        changed += 1
+        return f"{match.group(1)}{match.group(2)}{match.group(3)}"
+
+    return _SRC_IMPORT.sub(fix, text), changed
+
+
+def exact_import_lines(contract: Contract) -> str:
+    """G12 Q11b: the exact import line per contract file, one per line."""
+    lines = []
+    for entry in contract.files:
+        names = ", ".join(item.name for item in entry.items)
+        if names:
+            lines.append(f"from {module_of_path(entry.path)} import {names}")
+    return "\n".join(lines)
+
+
+WRONG_IMPORT_REASON = (
+    "The tests imported the code the wrong way: {name}. Import from the folder under src, "
+    "for example `from agents.x import name`, never from `src.`."
+)
+
+
+def plain_load_reason(message: str) -> str:
+    """G12 Q11c: a test file that cannot load because of a `src.` import says so in plain words."""
+    found = re.search(r"No module named '(src(?:\.[\w.]+)?)'", message)
+    return WRONG_IMPORT_REASON.format(name=found.group(1)) if found else message
+
+
 def is_valid_name(name: str) -> bool:
     return name.isidentifier() and not keyword.iskeyword(name)
 
@@ -685,7 +726,7 @@ def build_failure_report(
                 test_id="(test file)",
                 criterion_id="",
                 expected="The test file must load.",
-                message=f"{error.error_type}: {error.message}".strip(": "),
+                message=plain_load_reason(f"{error.error_type}: {error.message}".strip(": ")),
                 traceback_tail=error.traceback_tail,
             )
         )

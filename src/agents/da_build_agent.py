@@ -22,10 +22,12 @@ from agents.da_approach_agent import fill_template, load_json
 from agents.da_build_checks import (
     TOO_BIG_MESSAGE,
     clean_code_reply,
+    exact_import_lines,
     find_contract_problems,
     find_test_file_problems,
     parse_edit_blocks,
     prompt_too_big,
+    strip_src_prefix,
 )
 from agents.da_golden_example import golden_block, ui_block
 from agents.da_guidance import guidance_block
@@ -45,7 +47,7 @@ from agents.da_understand_rules import exception_prompt_lines
 from configs.da_config import Settings
 from da_logging import get_logger
 from pydantic_classes.da_approach_models import ApproachVersion, TestCase
-from pydantic_classes.da_build_models import CodeReply, Contract
+from pydantic_classes.da_build_models import CodeReply, Contract, FileEdit
 from pydantic_classes.da_request_record_models import RequestRecord
 from pydantic_classes.da_rulebook_models import Charter, Policy
 
@@ -372,7 +374,8 @@ def build_tests_prompt(context: BuildContext, contract: Contract) -> str:
         "cases": format_cases(context.cases),
         "contract": format_contract_lines(contract),
     }
-    return fill_template(TESTS_PROMPT, values) + criteria_for_cases(context)
+    imports = f"\n## Import lines, exactly\n\n{exact_import_lines(contract)}\n"
+    return fill_template(TESTS_PROMPT, values) + imports + criteria_for_cases(context)
 
 
 def criteria_for_cases(context: BuildContext) -> str:
@@ -436,6 +439,8 @@ def build_code_prompt(
     }
     return (
         fill_template(CODE_PROMPT, values)
+        + "\n## Import lines, exactly (never start with `src.`)\n\n"
+        + f"{exact_import_lines(contract)}\n"
         + exception_prompt_lines(context.record)
         + advice_prompt_lines(context.record)
         + required_results_block(context.record)
@@ -481,20 +486,44 @@ def write_tests(
         code = clean_code_reply(text)
         if not code.strip():
             return None, [NO_CODE_NOTE]
-        return code, find_test_file_problems(code, context.cases, contract, context.policy)
+        code, changed = strip_src_prefix(code, contract)
+        if changed:
+            logger.info("Build cleanup: %d `src.` import(s) fixed in the test file", changed)
+        problems = find_test_file_problems(code, context.cases, contract, context.policy)
+        if any(p.startswith("The test file imports") for p in problems):
+            problems.append(f"Use exactly these import lines:\n{exact_import_lines(contract)}")
+        return code, problems
 
     return _ask(client, prompt, check, context, "build_tests")
 
 
-def write_code(client: LLMClient, context: BuildContext, prompt: str, action: str) -> AIResult:
+def write_code(
+    client: LLMClient,
+    context: BuildContext,
+    prompt: str,
+    action: str,
+    contract: Contract | None = None,
+) -> AIResult:
     """One file. The value is a CodeReply: `text` for a new file, `edits` for an existing one.
-    Whether the code is any good is Layer A's and Layer B's job, not this call's."""
+    Whether the code is any good is Layer A's and Layer B's job, not this call's.
+    With a contract, a leading `src.` in an import is cleaned up first (G12 Q11a)."""
+
+    def clean(text: str) -> str:
+        if contract is None:
+            return text
+        text, changed = strip_src_prefix(text, contract)
+        if changed:
+            logger.info("Build cleanup: %d `src.` import(s) fixed in a code file", changed)
+        return text
 
     def check(text: str):
         if action == "modify":
             edits = parse_edit_blocks(text)
-            return (CodeReply(edits=edits), []) if edits else (None, [NO_BLOCKS_NOTE])
-        code = clean_code_reply(text)
+            if not edits:
+                return None, [NO_BLOCKS_NOTE]
+            fixed = [FileEdit(find=e.find, replace=clean(e.replace)) for e in edits]
+            return CodeReply(edits=fixed), []
+        code = clean(clean_code_reply(text))
         return (CodeReply(text=code), []) if code.strip() else (None, [NO_CODE_NOTE])
 
     return _ask(client, prompt, check, context, "build_code")
