@@ -31,4 +31,6 @@ Saved data from older versions: what still reads it: see the old-data pack (R1) 
 | 14c | **Q3/Q4 callbacks**: one "Your answers:" message, answers applied in one go, rule check once, Send disabled with hint, reopen button, Get help stays, numbered buttons removed | Q-1, Q-2 |
 | 15 | Full pytest, ruff, smoke check; code review (max 3 rounds); PR into `auto/phases-7-10` | evidence pasted |
 
+PARKED step 7: the safety hook refuses edits under `.claude/` (and `ops/`), so the builder cannot add the R5 rule to `.claude/agents/spec-writer.md` or the R4/R5 merge check to `.claude/agents/chief.md`. Tried: Edit on both files, both refused. The CI workflow already runs R2 and R3 (plain `pytest`). Text to add is in `ops/state/worker_note.md`. Severity Medium (process rule, not a bug). W4-1 stays open: no R3 click path failed (step 6).
+
 Unclear points are asked, not assumed. If step 14 is too big it continues on the same branch (SO-3).
