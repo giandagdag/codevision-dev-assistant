@@ -1,0 +1,79 @@
+"""G12 R1: the old-data pack. Made-up requests saved in shapes OLDER versions of the app wrote.
+
+Rows are written with plain SQL, not through today's models, so today's limits cannot clean them
+up. Only the base request (a normal confirmed request) uses today's API. The database is a
+temporary test file; nothing is committed. Every row says which shape it is and which fix it
+came from. Rule R5: a change to a data limit or shape adds a row here in the same PR.
+"""
+
+import json
+from datetime import UTC, datetime
+
+from db_table_functions.da_db import open_db, to_db_time
+from db_table_functions.db_tbl_da_discovery import ensure_discovery_tables
+from pydantic_classes.da_models import STATUS_SEARCHING, STATUS_SIMILAR_FOUND
+from tests.da_discover_play import confirmed_id, set_status
+
+T0 = datetime(2026, 12, 4, 9, 0, tzinfo=UTC)
+WORDS = "alpha beta gamma delta "
+
+
+def _hit(hit_id: int, snippet: str, **changes) -> dict:
+    hit = {
+        "hit_id": hit_id, "source_path": "agents/da_made_up.py", "symbol": "made_up",
+        "line_start": 1, "version": "", "kind": "code", "language": "python",
+        "snippet": snippet, "score": 0.5, "mode": "exact", "deprecated": False,
+        "restricted": False, "capability": "", "used_by": [],
+    }
+    return {**hit, **changes}
+
+
+def _finding(hit_ids: list[int]) -> dict:
+    return {"kind": "existing_capability", "title": "Made up", "explanation": "Made up.",
+            "hit_ids": hit_ids, "confidence": "high"}
+
+
+def add_round(settings, request_id: str, hits: list[dict], findings: list[dict]) -> None:
+    """Append one saved Discover round by plain SQL."""
+    with open_db(settings.db_path) as conn:
+        ensure_discovery_tables(conn)
+        conn.execute(
+            "INSERT INTO da_discovery_results (request_id, round, record_version,"
+            " rulebook_version, search_provider, queries, hits, findings, limitations,"
+            " summary_source, model, hint, created_at) VALUES (?, 1, 1, 1, 'fake', ?, ?, ?, ?,"
+            " 'ai', 'm', '', ?)",
+            (request_id, json.dumps(["exact: made up"]), json.dumps(hits),
+             json.dumps(findings), json.dumps([]), to_db_time(T0)),
+        )
+
+
+def long_snippet_request(settings) -> str:
+    """G8 workaround (Fix G8 spec section 5): SNIPPET_LIMIT was raised to 2000 at work, so saved
+    hits hold snippets of 501 and 2,000 characters. Today's limit is 500 (W4-2)."""
+    request_id = confirmed_id(settings)
+    set_status(settings, request_id, STATUS_SEARCHING, STATUS_SIMILAR_FOUND)
+    add_round(
+        settings, request_id,
+        [_hit(1, (WORDS * 100)[:501]), _hit(2, (WORDS * 400)[:2000])],
+        [_finding([1, 2])],
+    )
+    return request_id
+
+
+def missing_kind_request(settings) -> str:
+    """A hit saved without `kind` (shape problem the reader must survive, G12-3), and a finding
+    that cites only that hit, which must go with it."""
+    request_id = confirmed_id(settings)
+    set_status(settings, request_id, STATUS_SEARCHING, STATUS_SIMILAR_FOUND)
+    broken = _hit(2, "text")
+    del broken["kind"]
+    add_round(settings, request_id, [_hit(1, "ok"), broken], [_finding([1]), _finding([2])])
+    return request_id
+
+
+def build_old_data_pack(settings) -> dict[str, str]:
+    """Label -> request ID for every request in the pack."""
+    return {
+        "long_snippets": long_snippet_request(settings),
+        "missing_kind": missing_kind_request(settings),
+    }

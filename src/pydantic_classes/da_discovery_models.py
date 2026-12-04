@@ -19,6 +19,16 @@ EXPLANATION_LIMIT = 300
 LIMITATION_LIMIT = 300
 LIMITATION_COUNT_LIMIT = 4
 
+def cut_for_hit(text: str) -> str:
+    """Shorten a snippet to the hit limit at a word boundary, ending with "…". Also used when
+    reading rounds saved while the limit was higher (G12 P1)."""
+    if len(text) <= SNIPPET_LIMIT:
+        return text
+    head = text[: SNIPPET_LIMIT - 1]
+    # No space at all (one long string): hard cut.
+    return head.rsplit(None, 1)[0].rstrip() + "…" if len(head.split()) > 1 else head + "…"
+
+
 HitKind = Literal["code", "doc", "standard", "config"]
 SearchMode = Literal["exact", "meaning"]
 FindingKind = Literal[
@@ -107,6 +117,8 @@ class DiscoveryResult(_Shape):
     impact: ImpactResult | None = None
     index_build: int | None = Field(default=None, ge=1)  # G5e: None = not recorded
     created_at: AwareDatetime | None = None
+    # G12 P1: saved hits or findings the reader could not use and left out (never saved back).
+    left_out: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
     def _findings_cite_only_saved_hits(self) -> DiscoveryResult:

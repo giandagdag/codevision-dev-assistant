@@ -1141,6 +1141,13 @@ def _approach_bar(
     )
 
 
+def left_out_line(count: int) -> str:
+    """G12 P1: the amber line when saved hits or findings could not be read."""
+    if count == 1:
+        return "1 saved search result could not be read and was left out"
+    return f"{count} saved search results could not be read and were left out"
+
+
 def _discovery_panel(view: DiscoveryView) -> list:
     result = view.result
     record = view.record
@@ -1174,6 +1181,11 @@ def _discovery_panel(view: DiscoveryView) -> list:
     if result.search_provider == "fake":
         parts_list.append(
             dmc.Alert(FAKE_INDEX_NOTICE, color="violet", variant="light", id="da-fake-index-banner")
+        )
+    if result.left_out:  # G12 P1: old saved rows the reader had to skip
+        parts_list.append(
+            dmc.Alert(left_out_line(result.left_out), color="orange", variant="light",
+                      id="da-left-out-banner")
         )
     outcome = outcome_status(result.findings)
     parts_list.append(parts.outcome_banner(outcome))
