@@ -105,7 +105,50 @@ def plain_conflicts(record: RequestRecord, rulebook: Rulebook) -> list[RuleConfl
                     )
                 )
     found += _zone_conflicts(record)
+    found += _outcome_conflicts(record)
     return [conflict.cut() for conflict in found]
+
+
+_EITHER_OR = re.compile(r"\bor (?:return|raise)\b", re.I)
+OUTCOME_RULE = "CONSISTENCY:outcome"
+
+
+def _outcome_conflicts(record: RequestRecord) -> list[RuleConflict]:
+    """G12 Q7: two criteria with the same Given and a different Then contradict each other, and a
+    Then such as "return a message or raise X" leaves the outcome open. One conflict per place;
+    the suggested wording is the other criterion's Then. No AI call."""
+    items = record.acceptance_criteria
+    found: dict[str, RuleConflict] = {}
+    for i, first in enumerate(items):
+        for second in items[i + 1 :]:
+            if _norm(first.given) != _norm(second.given) or _norm(first.then) == _norm(second.then):
+                continue
+            # Blame the open-ended one when there is one, else the later criterion.
+            late, early = (first, second) if _EITHER_OR.search(first.then) else (second, first)
+            why = f"{late.id} and {early.id} start the same way but expect different results."
+            found.setdefault(late.id, RuleConflict(late.id, OUTCOME_RULE, why, early.then))
+    for item in items:
+        if item.id not in found and _EITHER_OR.search(item.then):
+            why = "The outcome is either/or. Say which one happens."
+            found[item.id] = RuleConflict(item.id, OUTCOME_RULE, why, "")
+    return list(found.values())
+
+
+def _norm(text: str) -> str:
+    """Case, spacing and punctuation do not make two criteria different (G12 Q5)."""
+    return " ".join(re.findall(r"\w+", text.lower()))
+
+
+def same_criterion(first, second) -> bool:
+    """G12 Q5: Given, When and Then equal after _norm. Works on criteria or on three-part text."""
+    return _criterion_key(first) == _criterion_key(second)
+
+
+def _criterion_key(item) -> str:
+    if isinstance(item, str):
+        return _norm(item)
+    # The labels match a suggestion written "Given ..., when ..., then ...".
+    return _norm(f"given {item.given} when {item.when} then {item.then}")
 
 
 def _zone_conflicts(record: RequestRecord) -> list[RuleConflict]:
@@ -152,19 +195,34 @@ def keep_real_conflicts(
     return kept
 
 
-def keep_real_gaps(gaps: list[Gap], record: RequestRecord, rulebook: Rulebook) -> list[Gap]:
+REWORD_OVERLAP = 0.6  # G12 Q6: this share of an answered case's words means "only a rewording"
+
+
+def keep_real_gaps(
+    gaps: list[Gap], record: RequestRecord, rulebook: Rulebook, answered: tuple[str, ...] = ()
+) -> list[Gap]:
     """Fix G9 F1b: keep a gap only when its case is not already named (ignoring case and word
     order) in a criterion's given part, a decision, the out-of-scope lists or a "Not needed" line.
+    G12 Q6: also drop a gap whose suggestion equals an existing criterion, or whose case is one
+    already answered (`answered`, kept on the session) or only rewords one.
     At most GAP_LIMIT; only the count of drops is logged, never the AI's words."""
     known = [c.given for c in record.acceptance_criteria]
     known += [f"{d.question} {d.choice}" for d in record.decisions]
     known += [*record.out_of_scope, *rulebook.charter.out_of_scope]
     bags = [_bag(text) for text in known]
+    existing = [_criterion_key(c) for c in record.acceptance_criteria]
+    answered_bags = [_bag(case) for case in answered]
     kept: list[Gap] = []
     dropped = 0
     for gap in gaps:
         bag = _bag(gap.case)
-        if not bag or any(bag <= other for other in bags) or gap.case in {g.case for g in kept}:
+        if (
+            not bag
+            or any(bag <= other for other in bags)
+            or gap.case in {g.case for g in kept}
+            or _norm(gap.suggested_criterion) in existing
+            or any(o and len(bag & o) / len(o) >= REWORD_OVERLAP for o in answered_bags)
+        ):
             dropped += 1
         elif len(kept) < GAP_LIMIT:
             kept.append(gap.cut())
