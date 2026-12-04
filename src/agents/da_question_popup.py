@@ -8,7 +8,12 @@ last), and checks and keeps the answers on the session. The popup screen only dr
 from dataclasses import dataclass
 
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION, consumer_from_text
-from agents.da_understand_rules import EXCEPTION_MIN_CHARS, open_conflicts, open_gaps
+from agents.da_understand_rules import (
+    EXCEPTION_MIN_CHARS,
+    is_given_when_then,
+    open_conflicts,
+    open_gaps,
+)
 from pydantic_classes.da_request_record_models import QuestionAnswer, UnderstandSession
 
 RECOMMENDED_TAG = " (Recommended)"
@@ -20,6 +25,7 @@ OWN_ANSWER = "My own answer"
 REASON_TOO_SHORT = f"Please type a reason of at least {EXCEPTION_MIN_CHARS} characters."
 OWN_ANSWER_EMPTY = "Please type your own answer."
 NO_OPTION = "Please choose one of the options."
+OWN_GAP_FORMAT = "Please write your answer as: Given ..., when ..., then ..."
 
 CONFLICT, GAP, DECISION = "conflict", "gap", "decision"
 
@@ -52,6 +58,14 @@ def open_questions(session: UnderstandSession) -> list[Question]:
     questions += [_gap_question(g) for g in open_gaps(session)]
     questions += [_decision_question(session, d) for d in session.pending_decisions]
     return questions
+
+
+def popup_questions(session: UnderstandSession) -> list[Question]:
+    """What the popup asks: conflicts and gaps at the correction step. Open decisions keep their
+    own buttons at the decision step (each one needs its own AI call to update the Summary)."""
+    if session.step != "correction":
+        return []
+    return [q for q in open_questions(session) if q.kind != DECISION]
 
 
 def _conflict_question(conflict) -> Question:
@@ -102,6 +116,8 @@ def answer_problem(question: Question, option: str, text: str) -> str:
         return REASON_TOO_SHORT
     if chosen.own and not text.strip():
         return OWN_ANSWER_EMPTY
+    if chosen.own and question.kind == GAP and not is_given_when_then(text):
+        return OWN_GAP_FORMAT  # checked now, not at Finish, so the developer fixes it right here
     return ""
 
 

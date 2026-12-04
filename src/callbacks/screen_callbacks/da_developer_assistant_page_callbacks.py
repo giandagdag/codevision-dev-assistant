@@ -37,7 +37,7 @@ from agents.da_enhance_checks import available_symbols
 from agents.da_enhance_flow import get_enhance_view, start_enhance_request
 from agents.da_handoff_screen import get_handoff_box
 from agents.da_inbox import pill_notes
-from agents.da_question_popup import open_questions
+from agents.da_question_popup import popup_questions
 from agents.da_refine_actions import get_refine_bar
 from agents.da_refine_screen import (
     get_history,
@@ -491,7 +491,7 @@ def _with_popup(page: list, settings: Settings, view) -> list:
     if view.open_questions == 0:
         return page
     session = get_session(settings.db_path, view.request.request_id)
-    questions = open_questions(session)
+    questions = popup_questions(session)
     index = min(session.popup_index, len(questions) - 1)
     answers = {a.key: a for a in session.question_answers}
     return [*page, question_modal(questions, index, answers, opened=view.popup_open)]

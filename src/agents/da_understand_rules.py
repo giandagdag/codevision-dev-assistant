@@ -127,6 +127,11 @@ def buttons(session: UnderstandSession) -> list[str]:
     return out
 
 
+def is_given_when_then(text: str) -> bool:
+    """True when the text reads "Given ..., when ..., then ..." (a gap's criterion)."""
+    return _GIVEN_WHEN_THEN.match(text.strip()) is not None
+
+
 def retry_buttons(session: UnderstandSession) -> list[str]:
     """G12 Q4: the numbered rows are gone (the popup asks); only Try again stays on the screen."""
     return [TRY_AGAIN_OPTION] if check_failed(session) else []

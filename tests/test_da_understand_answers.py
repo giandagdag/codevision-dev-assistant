@@ -6,6 +6,7 @@ import pytest
 
 from agents import da_understand_flow as flow
 from agents.da_llm_client import LLMReply
+from agents.da_question_popup import popup_questions
 from agents.da_understand_answers import popup_back, popup_next
 from callbacks.screen_callbacks import da_developer_assistant_page_callbacks as page_callbacks
 from callbacks.screen_callbacks.da_question_popup_callbacks import box_for_option
@@ -44,6 +45,24 @@ class GapsClient:
         open_ = [g for g in self.gaps if g["suggested_criterion"].split("then ")[-1] not in prompt]
         text = json.dumps({"conflicts": [], "uncovered": open_})
         return LLMReply(text=text, provider="fake", model="fake")
+
+
+class ConflictAndGapsClient(GapsClient):
+    """GapsClient plus one conflict on a criterion that never goes away."""
+
+    def __init__(self, criterion, *gaps):
+        super().__init__(*gaps)
+        self.criterion = criterion
+
+    def complete(self, prompt, system=None):
+        reply = super().complete(prompt, system)
+        if prompt.startswith("You are the design advisor"):
+            return reply
+        body = json.loads(reply.text)
+        body["conflicts"] = [
+            {"criterion": self.criterion, "rule": "CV-PY-001", "why": "Not plain", "fix": "x"}
+        ]
+        return LLMReply(text=json.dumps(body), provider="fake", model="fake")
 
 
 @pytest.fixture
@@ -122,6 +141,51 @@ def test_a_criterion_that_already_exists_is_not_added_twice(settings):
     assert len(view.record.acceptance_criteria) == before + 1
     said = [m.text for m in view.messages if m.text.startswith("Your answers:")][0]
     assert f"AC-{before + 1} already covers this" in said
+
+
+def test_own_gap_answer_in_plain_words_is_refused_at_next_and_nothing_is_saved(settings):
+    view, client = _refused(settings, GAP_ONE)
+
+    with pytest.raises(UnderstandError, match="Given"):
+        _answer(settings, view, client, "My own answer", "return an empty string")
+
+    session = get_session(settings.db_path, view.request.request_id)
+    assert session.revision == view.revision and session.question_answers == []
+    own = "Given none, when it runs, then it prints NONE"
+    done = _answer(settings, view, client, "My own answer", own)
+    assert done.open_questions == 0  # the right shape is accepted and applied
+
+
+def test_one_conflict_and_three_gaps_make_four_questions_asked_one_at_a_time(settings):
+    gaps = [
+        GAP_ONE,
+        GAP_TWO,
+        {"case": "bad flag", "question": "What about a bad flag?",
+         "suggested_criterion": "Given a bad flag, when the tool runs, then it prints USAGE"},
+    ]
+    view = da_play.to_checkpoint(settings)
+    request_id = view.request.request_id
+    criterion = view.record.acceptance_criteria[1].id
+    client = ConflictAndGapsClient(criterion, *gaps)
+    view = flow.choose_option(
+        settings, request_id, flow.PROCEED_OPTION, view.revision, client=client
+    )
+    session = get_session(settings.db_path, request_id)
+    assert [q.kind for q in popup_questions(session)] == ["conflict", "gap", "gap", "gap"]
+    assert view.open_questions == 4
+    calls = client.calls
+
+    ask = "Ask a senior for an exception"
+    view = _answer(settings, view, client, ask, "the old screen needs it")
+    view = _answer(settings, view, client, ADD)
+    view = _answer(settings, view, client, ADD)
+    assert client.calls == calls  # nothing asked of the AI until the last answer
+    view = _answer(settings, view, client, "Not needed", "this flag cannot happen here")
+
+    said = [m.text for m in view.messages if m.text.startswith("Your answers:")]
+    assert len(said) == 1 and said[0].count("\n") == 4 and "Ask a senior" in said[0]
+    assert client.calls == calls + 1
+    assert view.request.status == "ESCALATION_REQUIRED"  # the senior ask opened one Inbox item
 
 
 def test_the_popup_is_drawn_while_questions_are_open_and_the_box_follows_the_option(settings):

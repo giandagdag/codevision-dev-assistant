@@ -20,7 +20,7 @@ from agents.da_question_popup import (
     USE_WORDING,
     Question,
     answer_for,
-    open_questions,
+    popup_questions,
     save_answer,
 )
 from agents.da_understand_flow import (
@@ -48,12 +48,8 @@ ALREADY_COVERED = "{id} already covers this"
 NOT_FOUND = "That question is not open any more. Please reload the page."
 
 
-def _question_at(session: UnderstandSession) -> list[Question]:
-    return open_questions(session) if session.step == "correction" else []
-
-
 def _require_questions(session: UnderstandSession) -> list[Question]:
-    questions = _question_at(session)
+    questions = popup_questions(session)
     if not questions:
         raise UnderstandError(NOT_FOUND)
     return questions
@@ -76,6 +72,14 @@ def popup_next(
     text = text.strip()
     if text:
         text = _accept_developer_text(text)  # same checks as any message (R8, R9)
+    # A dry run first, so a bad answer is refused here, before anything is saved: the window's
+    # revision then stays right and the developer fixes the answer in the same popup.
+    trial = session.model_copy(deep=True)
+    problem = save_answer(trial, questions[index], option, text)
+    if problem:
+        raise UnderstandError(problem)
+    if index == len(questions) - 1:
+        _build(trial, questions)
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         problem = save_answer(turn.session, questions[index], option, text)
         if problem:
@@ -108,14 +112,7 @@ def _apply_answers(
     """All answers in one go: one chat message, the record changed, one rule check, the gate."""
     session = _load_session(settings.db_path, request_id, base_revision)
     questions = _require_questions(session)
-    record, lines, seniors = session.record, [], []
-    for number, question in enumerate(questions, 1):
-        answer = answer_for(session, question)
-        if answer is None:
-            raise UnderstandError(NOT_FOUND)
-        record, line, senior = _apply_one(session, record, question, answer.option, answer.text)
-        lines.append(f"{_label(question, number)}: {line}")
-        seniors += [senior] if senior else []
+    record, lines, seniors = _build(session, questions)
     checked = _check_rules(settings, session.model_copy(update={"record": record}), client)
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         turn.say("developer", "\n".join([ANSWERS_HEAD, *lines]))
@@ -133,6 +130,20 @@ def _apply_answers(
         if turn.request.status != STATUS_ESCALATION:
             _run_gate(turn)
     return get_understand_view(settings, request_id)
+
+
+def _build(session: UnderstandSession, questions: list[Question]):
+    """The record after every answer, the chat lines, and the senior asks. Raises before any save
+    when an answer cannot be applied."""
+    record, lines, seniors = session.record, [], []
+    for number, question in enumerate(questions, 1):
+        answer = answer_for(session, question)
+        if answer is None:
+            raise UnderstandError(NOT_FOUND)
+        record, line, senior = _apply_one(session, record, question, answer.option, answer.text)
+        lines.append(f"{_label(question, number)}: {line}")
+        seniors += [senior] if senior else []
+    return record, lines, seniors
 
 
 def _label(question: Question, number: int) -> str:

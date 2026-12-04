@@ -10,7 +10,7 @@ from dash import Input, Output, State, ctx, no_update
 from dash.exceptions import PreventUpdate
 
 from agents.da_ai_lock import locked_call
-from agents.da_question_popup import open_questions
+from agents.da_question_popup import popup_questions
 from agents.da_understand_answers import popup_back, popup_next
 from db_table_functions.da_db import DatabaseBusyError
 from db_table_functions.db_tbl_da_understand import UnderstandError, get_session
@@ -64,7 +64,7 @@ def box_for_option(settings, state, option):
     """The text box under the options: its label and whether it shows (an own answer or a
     reason needs it)."""
     session = get_session(settings.db_path, (state or {}).get("request_id"))
-    questions = open_questions(session) if session is not None else []
+    questions = popup_questions(session) if session is not None else []
     if not questions:
         raise PreventUpdate
     question = questions[min(session.popup_index, len(questions) - 1)]

@@ -43,7 +43,7 @@ from agents.da_purpose import (
     needs_purpose_question,
     with_consumer,
 )
-from agents.da_question_popup import open_questions
+from agents.da_question_popup import popup_questions
 from agents.da_rule_check_agent import RuleCheckResult, run_rule_check
 from agents.da_rule_conflicts import record_fingerprint, rulebook_text
 from agents.da_safety_check import (
@@ -750,7 +750,7 @@ def get_understand_view(settings: Settings, request_id: str) -> UnderstandView:
 
 def _open_question_count(session: UnderstandSession) -> int:
     """G12 Q4: the popup asks at the correction step only (decisions keep their own buttons)."""
-    return len(open_questions(session)) if session.step == "correction" else 0
+    return len(popup_questions(session))
 
 
 def _dropped_case_question(conn: sqlite3.Connection, request_id: str) -> str:
@@ -1192,7 +1192,7 @@ def _run_gate(turn: _Turn, announce: bool = True) -> bool:
         session.step = "correction"
         # G12 Q1: a new round of questions starts at the first one, with no old answers.
         session.question_answers, session.popup_index = [], 0
-        session.popup_open = bool(open_questions(session))
+        session.popup_open = bool(popup_questions(session))
         turn.move_to(STATUS_CLARIFICATION)
         listed = "\n".join(f"- {problem}" for problem in problems)
         suggest = f"\n{NO_NEGATIVE_SUGGEST}" if _no_negative_offered(session.record, True) else ""

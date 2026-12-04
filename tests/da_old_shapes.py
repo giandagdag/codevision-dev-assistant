@@ -9,6 +9,7 @@ came from. Rule R5: a change to a data limit or shape adds a row here in the sam
 import json
 from datetime import UTC, datetime
 
+from agents.da_rule_conflicts import record_fingerprint
 from db_table_functions.da_db import open_db, to_db_time
 from db_table_functions.db_tbl_da_approach import ensure_approach_tables
 from db_table_functions.db_tbl_da_discovery import ensure_discovery_tables
@@ -16,6 +17,7 @@ from db_table_functions.db_tbl_da_understand import ensure_understand_tables
 from pydantic_classes.da_models import (
     STATUS_APPROACH_PROPOSED,
     STATUS_BUILDING,
+    STATUS_CLARIFICATION,
     STATUS_DISCOVERY_CONFIRMED,
     STATUS_ESCALATION,
     STATUS_HANDED_OFF,
@@ -29,6 +31,7 @@ from pydantic_classes.da_models import (
     STATUS_STOPPED,
     STATUS_TESTER_REVIEW,
 )
+from pydantic_classes.da_request_record_models import RequestRecord
 from tests.da_discover_play import confirmed_id, set_status
 
 T0 = datetime(2026, 12, 4, 9, 0, tzinfo=UTC)
@@ -153,10 +156,17 @@ def old_button_session_request(settings) -> str:
     }
     gap = {"case": "no arguments", "question": "What should happen?",
            "suggested_criterion": "Given no arguments, when it runs, then it returns 0"}
-    session = {"request_id": request_id, "record": record, "gaps": [gap],
-               "rule_check_state": "ok", "rule_check_for": "old"}
+    # At the correction step, with a check that read this very text: the old screen showed the
+    # numbered buttons here; the new one must show the popup.
+    fingerprint = record_fingerprint(RequestRecord.model_validate(record))
+    session = {"request_id": request_id, "record": record, "gaps": [gap], "step": "correction",
+               "rule_check_state": "ok", "rule_check_for": fingerprint}
     with open_db(settings.db_path) as conn:
         ensure_understand_tables(conn)
+        conn.execute(
+            "UPDATE da_requests SET status = ? WHERE request_id = ?",
+            (STATUS_CLARIFICATION, request_id),
+        )
         conn.execute("DELETE FROM da_understand_sessions WHERE request_id = ?", (request_id,))
         conn.execute(
             "INSERT INTO da_understand_sessions (request_id, session, revision, updated_at)"

@@ -6,6 +6,8 @@ from agents import da_question_popup as qp
 from agents.da_purpose import PURPOSE_QUESTION
 from agents.da_rule_check_agent import run_rule_check
 from agents.da_rule_conflicts import record_fingerprint
+from agents.da_understand_flow import get_understand_view
+from callbacks.screen_callbacks.da_developer_assistant_page_callbacks import _with_popup
 from db_table_functions.db_tbl_da_understand import get_session
 from pydantic_classes.da_request_record_models import (
     PendingDecision,
@@ -132,8 +134,11 @@ def test_old_button_style_session_reads_and_shows_its_gap(make_settings, publish
 
     assert session.question_answers == [] and session.answered_gaps == []
     assert session.popup_index == 0
-    session.rule_check_for = record_fingerprint(session.record)  # as if the check just ran
     assert [q.kind for q in qp.open_questions(session)] == ["gap"]
+    view = get_understand_view(settings, request_id)  # the real screen path: the popup shows
+    assert view.open_questions == 1 and view.popup_open
+    page = _with_popup([], settings, view)
+    assert len(page) == 1 and page[0].opened is True
 
 
 @pytest.mark.parametrize("kind", ["conflict", "gap"])
