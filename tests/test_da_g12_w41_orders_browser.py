@@ -118,6 +118,29 @@ def test_f2_inbox_then_old_request(make_live_page, live, label):
     assert "could not be drawn" not in page.locator("body").inner_text()
 
 
+@pytest.mark.parametrize("delay", [0.5, 2])
+def test_f2_slow_server_fast_clicks_home_admin_home_start(make_live_page, live, monkeypatch, delay):
+    """W4-1 order: every page draw takes `delay` seconds and the clicks come fast."""
+    import time
+
+    real_show = cb.show_page
+
+    def slow(search, refresh, pathname=None):
+        time.sleep(delay)
+        return real_show(search, refresh, pathname)
+
+    monkeypatch.setattr(cb, "show_page", slow)
+    server = make_server("127.0.0.1", 0, server_module.create_app().server, threaded=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        page = make_live_page(f"http://127.0.0.1:{server.server_port}/")
+        page.locator("#da-admin-menu").click(timeout=20000)
+        page.locator("#da-dev-menu").click(timeout=20000)  # no wait: a fast second click
+        start(page)
+    finally:
+        server.shutdown()
+
+
 def test_f2_the_capability_map_page_opens(make_live_page, live):
     page = make_live_page(f"{live[0]}{MAP_PATH}")
     page.locator(f"#{MAP_SHELL_ID}").wait_for(timeout=15000)

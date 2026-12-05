@@ -20,6 +20,7 @@ from pydantic_classes.da_models import (
     STATUS_APPROACH_PROPOSED,
     STATUS_BUILDING,
     STATUS_CLARIFICATION,
+    STATUS_DECISION_REQUIRED,
     STATUS_DISCOVERY_CONFIRMED,
     STATUS_ESCALATION,
     STATUS_HANDED_OFF,
@@ -178,6 +179,35 @@ def old_button_session_request(settings) -> str:
     return request_id
 
 
+DECISION_QUESTION = "Should hidden worksheets be extracted too?"
+DECISION_OPTIONS = ["Visible worksheets only", "All worksheets, including hidden ones"]
+
+
+def old_decision_session_request(settings) -> str:
+    """G12 F2 / F-2: a session saved while it waited on a decision, before the popup: step
+    "decision", one pending decision, none of the G12 session fields (question_answers,
+    popup_index, popup_open, answered_gaps). Written by plain SQL, as the older version wrote it."""
+    request_id = confirmed_id(settings)
+    record = {"request_id": request_id, "rulebook_version": 1}
+    session = {"request_id": request_id, "record": record, "step": "decision",
+               "pending_decisions": [{"question": DECISION_QUESTION,
+                                      "options": DECISION_OPTIONS}],
+               "decisions_announced": 1}  # fmt: skip
+    with open_db(settings.db_path) as conn:
+        ensure_understand_tables(conn)
+        conn.execute(
+            "UPDATE da_requests SET status = ? WHERE request_id = ?",
+            (STATUS_DECISION_REQUIRED, request_id),
+        )
+        conn.execute("DELETE FROM da_understand_sessions WHERE request_id = ?", (request_id,))
+        conn.execute(
+            "INSERT INTO da_understand_sessions (request_id, session, revision, updated_at)"
+            " VALUES (?, ?, 1, ?)",
+            (request_id, json.dumps(session), to_db_time(T0)),
+        )
+    return request_id
+
+
 def open_escalation(settings, request_id: str) -> int:
     """G12 F2 (R3): an open Inbox item for a pack request (status moved to ESCALATION by plain
     SQL, as a crash would leave it), so a senior can open the old request from the Inbox."""
@@ -233,6 +263,7 @@ def build_old_data_pack(settings) -> dict[str, str]:
 def _requests_of_the_pack(settings) -> dict[str, str]:
     return {
         "old_button_session": old_button_session_request(settings),
+        "old_decision_session": old_decision_session_request(settings),
         "plain_options": plain_option_approach_request(settings),
         "long_snippets": long_snippet_request(settings),
         "missing_kind": missing_kind_request(settings),

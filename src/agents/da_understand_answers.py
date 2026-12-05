@@ -143,8 +143,12 @@ def _apply_answers(
         turn.session.question_answers, turn.session.popup_index = [], 0
         turn.session.popup_open = False
         turn.audit("developer", "popup_answers_applied", {"questions": len(questions)})
+        answered = {a.key: a for a in session.question_answers}
         for question in decided:
-            turn.audit("developer", "decision_recorded", {"question": question.text})
+            given = answered[question.key]
+            details = {"question": question.text, "choice": _choice_of(given),
+                       "custom": given.option == OWN_ANSWER}  # fmt: skip
+            turn.audit("developer", "decision_recorded", details)
         for conflict, reason in seniors:
             open_exception(turn, conflict, reason)
         if result is not None and result.ok:
@@ -169,7 +173,7 @@ def _interpret_decisions(settings, session, record, decided: list[Question], cli
     joined into one question text and one answer text."""
     answers = {a.key: a for a in session.question_answers}
     asked = "\n".join(q.text for q in decided)
-    given = "\n".join(f"{q.text} {answers[q.key].text or answers[q.key].option}" for q in decided)
+    given = "\n".join(f"{q.text} {_choice_of(answers[q.key])}" for q in decided)
     waiting = [p for p in session.pending_decisions if f"{DECISION}:{p.question}" not in answers]
     shown = session.model_copy(update={"record": record, "pending_decisions": waiting})
     return _interpret(settings, shown, DECISION_STEP, asked, given, client)
@@ -200,11 +204,17 @@ def _label(question: Question, number: int) -> str:
     return f"{kind} {number}"
 
 
+def _choice_of(answer) -> str:
+    """The typed text only counts for "My own answer"; a box left filled under a listed option
+    is ignored (the text box keeps its value when it is hidden)."""
+    return answer.text if answer.option == OWN_ANSWER else answer.option
+
+
 def _apply_decision(record: RequestRecord, question: Question, answer, now: datetime):
     """One decision answer becomes a Decision on the record (the purpose answer also fills its
     field). The Summary itself is updated by the one AI call that follows."""
     question_text = question.key.removeprefix(f"{DECISION}:")
-    choice = answer.text if answer.option == OWN_ANSWER else answer.option
+    choice = _choice_of(answer)
     if len(choice) > CUSTOM_ANSWER_LIMIT:
         raise UnderstandError(CUSTOM_TOO_LONG)
     help_item = HELP_PREFIX + question_text
