@@ -6,6 +6,7 @@ import pytest
 
 from agents import da_understand_flow as flow
 from agents.da_llm_client import LLMReply
+from agents.da_question_popup import ASK_SENIOR, open_questions
 from agents.da_rule_exception_actions import approve_exception, reject_exception
 from agents.da_senior_actions import SeniorActionError
 from agents.da_understand_rules import ASK_EXCEPTION_PREFIX, excepted_pairs
@@ -14,6 +15,11 @@ from db_table_functions.db_tbl_da_audit import list_audit_events
 from db_table_functions.db_tbl_da_escalation import ensure_escalation_tables, read_escalations
 from db_table_functions.db_tbl_da_understand import UnderstandError, get_session
 from tests import da_play
+
+
+def _asks_a_senior(settings, view) -> bool:
+    session = get_session(settings.db_path, view.request.request_id)
+    return any(o.label == ASK_SENIOR for q in open_questions(session) for o in q.options)
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
 
@@ -65,7 +71,7 @@ def _ask(settings, view, text=REASON):
 def test_the_third_button_is_offered(settings):
     view, _ = _at_conflict(settings)
 
-    assert f"{ASK_EXCEPTION_PREFIX}1" in view.choices
+    assert _asks_a_senior(settings, view)  # G12: the popup offers it, not a numbered button
 
 
 def test_a_short_reason_is_refused_and_nothing_is_written(settings):
@@ -121,7 +127,7 @@ def test_reject_returns_the_request_with_the_conflict_still_open(settings):
     assert session.record.exceptions == []
     after = flow.get_understand_view(settings, view.request.request_id)
     assert after.request.status != "ESCALATION_REQUIRED"
-    assert f"{ASK_EXCEPTION_PREFIX}1" in after.choices
+    assert _asks_a_senior(settings, after)
 
 
 def _add_get_help(settings, request_id):

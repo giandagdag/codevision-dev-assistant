@@ -1,0 +1,108 @@
+"""Fix G12 Q1: the question popup. One question at a time, recommended answer first.
+
+Like a 5250 prompt panel that walks through its fields: "Question 2 of 4", Back and Next, and an
+answer can be changed before the end. This file only draws; the callbacks come in step 14c.
+All words are constants, so the label scan can read them.
+"""
+
+import dash_mantine_components as dmc
+
+from agents.da_question_popup import Option, Question
+from pydantic_classes.da_request_record_models import QuestionAnswer
+
+QUESTION_MODAL_ID = "da-question-modal"
+QUESTION_OPTIONS_ID = "da-question-options"
+QUESTION_TEXT_ID = "da-question-text"
+QUESTION_ERROR_ID = "da-question-error"
+QUESTION_BACK_ID = "da-question-back"
+QUESTION_NEXT_ID = "da-question-next"
+QUESTION_REOPEN_ID = "da-question-reopen"
+
+TITLE_TEXT = "Question {number} of {total}"
+BACK_LABEL = "Back"
+NEXT_LABEL = "Next"
+FINISH_LABEL = "Finish"
+REASON_BOX_LABEL = "Your reason (at least 10 characters)"
+OWN_BOX_LABEL = "Your own answer"
+DETAIL_LABEL = "Suggested wording"
+REOPEN_LABEL = "Answer the open questions ({count})"
+SEND_HINT = "Answer the {count} open questions first"
+SEND_HINT_ONE = "Answer the open question first"
+
+
+def reopen_label(count: int) -> str:
+    return REOPEN_LABEL.format(count=count)
+
+
+def send_hint(count: int) -> str:
+    return SEND_HINT_ONE if count == 1 else SEND_HINT.format(count=count)
+
+
+def _chosen(question: Question, answer: QuestionAnswer | None) -> Option | None:
+    if answer is None:
+        return None
+    return next((o for o in question.options if o.label == answer.option), None)
+
+
+def _text_box(chosen: Option | None, answer: QuestionAnswer | None) -> dmc.Textarea:
+    """One box for a reason or an own answer; hidden until an option that needs it is chosen."""
+    label = OWN_BOX_LABEL if chosen is not None and chosen.own else REASON_BOX_LABEL
+    show = chosen is not None and (chosen.own or chosen.needs_reason)
+    return dmc.Textarea(
+        id=QUESTION_TEXT_ID,
+        label=label,
+        value=answer.text if answer is not None else "",
+        autosize=True,
+        minRows=2,
+        mt="sm",
+        style={} if show else {"display": "none"},
+    )
+
+
+def question_modal(
+    questions: list[Question],
+    index: int,
+    answers: dict[str, QuestionAnswer],
+    opened: bool = True,
+    error: str = "",
+) -> dmc.Modal:
+    """The popup for question `index` (0-based) of `questions`. Recommended option is already
+    first in `question.options`; "My own answer" is last."""
+    question = questions[index]
+    answer = answers.get(question.key)
+    chosen = _chosen(question, answer)
+    last = index == len(questions) - 1
+    body = [
+        dmc.Text(question.text, id="da-question-body", size="sm", fw=600, mb="xs"),
+        dmc.Text(f"{DETAIL_LABEL}: {question.detail}", size="sm", mb="xs")
+        if question.detail.strip()
+        else None,
+        dmc.RadioGroup(
+            id=QUESTION_OPTIONS_ID,
+            value=chosen.label if chosen is not None else None,
+            children=dmc.Stack(
+                [dmc.Radio(label=o.shown, value=o.label) for o in question.options], gap="xs"
+            ),
+        ),
+        _text_box(chosen, answer),
+        dmc.Text(error, id=QUESTION_ERROR_ID, c="red", size="sm", mt="xs"),
+        dmc.Group(
+            [
+                dmc.Button(BACK_LABEL, id=QUESTION_BACK_ID, variant="default", disabled=index == 0),
+                dmc.Button(FINISH_LABEL if last else NEXT_LABEL, id=QUESTION_NEXT_ID),
+            ],
+            justify="flex-end",
+            mt="sm",
+        ),
+    ]
+    return dmc.Modal(
+        id=QUESTION_MODAL_ID,
+        opened=opened,
+        title=TITLE_TEXT.format(number=index + 1, total=len(questions)),
+        children=[part for part in body if part is not None],
+    )
+
+
+def reopen_button(count: int) -> dmc.Button:
+    """Shown under the chat while questions are open and the popup is closed (Q4)."""
+    return dmc.Button(reopen_label(count), id=QUESTION_REOPEN_ID, variant="light")

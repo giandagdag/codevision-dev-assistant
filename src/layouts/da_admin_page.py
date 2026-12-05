@@ -120,6 +120,7 @@ from layouts.da_admin_history_tab import (  # noqa: F401 (callbacks import these
     HIST_UNDO,
     HIST_UNDO_OK,
     HIST_VIEW,
+    SUMMARY_DOWNLOAD_TYPE,
     hist_id,
     history_view,
     pick_id,

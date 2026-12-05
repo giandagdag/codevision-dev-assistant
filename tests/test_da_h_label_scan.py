@@ -3,10 +3,11 @@
 The words come from constants, so the scan reads the constants and the lines built from them."""
 
 from agents import da_rule_impact_job as job
-from agents import da_rule_undo as undo
 from agents.da_admin_labels import raw_names_in
 from agents.da_rule_publish import ASK_WITHOUT_REPORT
+from callbacks.screen_callbacks.da_admin_page_callbacks import UNDO_ONLY_NEWEST
 from layouts import da_admin_draft as draft
+from layouts import da_admin_history_tab as history
 from tests.test_da_admin_label_scan import CODE_NAMES
 
 
@@ -28,8 +29,9 @@ def test_h_23_the_new_screen_words_show_no_raw_names():
         job.WAITING_REASON,
         job.FAILED_LINE,
         job.NOT_CHECKED_TEXT.format(item="Rule UI-3 title"),
-        undo.CHANGED_AGAIN.format(k=9),
-        undo.NOT_FOUND,
+        UNDO_ONLY_NEWEST,
+        history.OLD_UNDO_TAG,
+        history.SUMMARY_LABEL,
     ]
 
     assert all(lines)

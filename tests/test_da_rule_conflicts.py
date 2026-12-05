@@ -2,7 +2,13 @@
 
 import pytest
 
-from agents.da_rule_conflicts import RuleConflict, keep_real_conflicts, plain_conflicts
+from agents.da_rule_conflicts import (
+    Gap,
+    RuleConflict,
+    keep_real_conflicts,
+    keep_real_gaps,
+    plain_conflicts,
+)
 from db_table_functions.db_tbl_da_rulebook import SEED_RULEBOOK_FILE, load_rulebook_file
 from pydantic_classes.da_request_record_models import AcceptanceCriterion, Decision, RequestRecord
 
@@ -155,3 +161,92 @@ def test_kept_conflict_texts_are_cut_to_200(rulebook):
     kept = keep_real_conflicts([RuleConflict("AC-1", "CV-PY-001", long, long)], _record(), rulebook)
 
     assert len(kept[0].why) == len(kept[0].fix) == 200
+
+
+def test_q_7_charter_conflict_needs_a_real_quote_with_a_key_word(rulebook, caplog):
+    """G12 Q9: out-of-scope item 1 is "Login, passwords, and access control"."""
+    record = _record(then="The user types a password to see the text")
+
+    def cite(evidence):
+        return RuleConflict("AC-1", "CHARTER:out_of_scope:1", "why", "fix", evidence=evidence)
+
+    real = cite("types a password")
+    no_quote = cite("")
+    not_in_request = cite("logs in with a token")
+    no_key_word = cite("see the text")
+
+    kept = keep_real_conflicts([real, no_quote, not_in_request, no_key_word], record, rulebook)
+
+    assert kept == [real]
+    assert "no evidence" in caplog.text
+
+
+def test_old_conflict_without_evidence_still_reads():
+    assert RuleConflict("AC-1", "CV-PY-001", "why", "fix").evidence == ""
+
+
+def test_q_7_seed_charter_names_helper_modules(rulebook):
+    assert any("Helper modules under agents" in line for line in rulebook.charter.in_scope)
+
+
+def _ac(number, given, then, when="They press go"):
+    return AcceptanceCriterion(id=f"AC-{number}", kind="success", given=given, when=when, then=then)
+
+
+def test_gap_equal_to_existing_criterion_is_dropped(rulebook):
+    """Q-3 (G12 Q5): a suggestion that equals AC-1 adds nothing."""
+    same = "Given a user opens the page, when they press go, then the text is shown."
+    other = "Given x, when y, then z"
+    gaps = [Gap("empty page", "What then?", same), Gap("no input", "What then?", other)]
+
+    assert [g.case for g in keep_real_gaps(gaps, _record(), rulebook)] == ["no input"]
+
+
+def test_answered_gap_and_its_rewording_stay_closed(rulebook):
+    """Q-4 (G12 Q6): same case, or 60% word overlap, is not asked again."""
+    gaps = [
+        Gap("no arguments given", "?", "Given a, when b, then c"),
+        Gap("no arguments passed in", "?", "Given d, when e, then f"),
+        Gap("negative number", "?", "Given g, when h, then i"),
+    ]
+
+    kept = keep_real_gaps(gaps, _record(), rulebook, answered=("no arguments given",))
+
+    assert [g.case for g in kept] == ["negative number"]
+
+
+def test_either_or_plus_must_raise_is_one_conflict(rulebook):
+    """Q-5 (G12 Q7): AC-3 either/or and AC-5 must-raise, same Given, give one conflict."""
+    given = "A user sends nothing"
+    record = _record(
+        acceptance_criteria=[
+            _ac(3, given, "The app returns a message or raise an error"),
+            _ac(5, given, "The app raises an error"),
+        ]
+    )
+
+    found = [c for c in plain_conflicts(record, rulebook) if c.rule == "CONSISTENCY:outcome"]
+
+    assert [(c.criterion, c.fix) for c in found] == [("AC-3", "The app raises an error")]
+
+
+def test_different_when_is_not_a_conflict_and_raises_is_either_or(rulebook):
+    """Round 2: same Given but a different When is another case; "or raises" is either/or."""
+    given = "A user opens the page"
+    record = _record(
+        acceptance_criteria=[
+            _ac(1, given, "It returns 5", when="count is called"),
+            _ac(2, given, "It returns the reversed text", when="reverse is called"),
+        ]
+    )
+    lone = _record(then="It returns None or raises ValueError")
+
+    assert plain_conflicts(record, rulebook) == []
+    assert [c.criterion for c in plain_conflicts(lone, rulebook)] == ["AC-1"]
+
+
+def test_lone_either_or_is_flagged_and_clean_text_is_not(rulebook):
+    open_ended = _record(then="The app will return a message or return nothing")
+
+    assert [c.criterion for c in plain_conflicts(open_ended, rulebook)] == ["AC-1"]
+    assert plain_conflicts(_record(), rulebook) == []

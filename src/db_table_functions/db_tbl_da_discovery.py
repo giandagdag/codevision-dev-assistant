@@ -12,6 +12,9 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+from pydantic import ValidationError
+
+from da_logging import get_logger
 from db_table_functions.da_db import add_column_if_missing, open_db, to_db_time
 from db_table_functions.db_tbl_da_understand import (
     STALE_MESSAGE,
@@ -19,8 +22,15 @@ from db_table_functions.db_tbl_da_understand import (
     UnderstandError,
     ensure_understand_tables,
 )
-from pydantic_classes.da_discovery_models import DiscoveryResult, Finding, SearchHit
+from pydantic_classes.da_discovery_models import (
+    DiscoveryResult,
+    Finding,
+    SearchHit,
+    cut_for_hit,
+)
 from pydantic_classes.da_enhance_models import ImpactResult
+
+logger = get_logger(__name__)
 
 # The triggers are SQLite-only: CodeVision's database will need its own equivalent.
 _CREATE_TABLES_SQL = """
@@ -191,7 +201,31 @@ def bump_discovery_revision(
     return base_revision + 1
 
 
+def _read_items(row: sqlite3.Row, column: str, shape) -> tuple[list, int]:
+    """G12 P1: read one saved list forgivingly. Returns (items read, number left out).
+    A snippet over the limit (saved while the limit was raised at work) is cut, not refused. Any
+    other problem drops that one item. The log names the request and field, never the text."""
+    items, left_out = [], 0
+    for item in json.loads(row[column]):
+        try:
+            if isinstance(item, dict) and isinstance(item.get("snippet"), str):
+                item = {**item, "snippet": cut_for_hit(item["snippet"])}
+            items.append(shape.model_validate(item))
+        except ValidationError as error:
+            fields = sorted({".".join(map(str, e["loc"])) for e in error.errors()})
+            logger.warning(
+                "Request %s: a saved %s could not be read; left out (fields: %s)",
+                row["request_id"], column, ", ".join(fields),
+            )
+            left_out += 1
+    return items, left_out
+
+
 def _to_result(row: sqlite3.Row) -> DiscoveryResult:
+    hits, hits_out = _read_items(row, "hits", SearchHit)
+    findings, findings_out = _read_items(row, "findings", Finding)
+    saved = {hit.hit_id for hit in hits}
+    kept = [finding for finding in findings if set(finding.hit_ids) <= saved]
     return DiscoveryResult(
         request_id=row["request_id"],
         round=row["round"],
@@ -199,8 +233,9 @@ def _to_result(row: sqlite3.Row) -> DiscoveryResult:
         rulebook_version=row["rulebook_version"],
         search_provider=row["search_provider"],
         queries=json.loads(row["queries"]),
-        hits=[SearchHit.model_validate(item) for item in json.loads(row["hits"])],
-        findings=[Finding.model_validate(item) for item in json.loads(row["findings"])],
+        hits=hits,
+        findings=kept,
+        left_out=hits_out + findings_out + len(findings) - len(kept),
         limitations=json.loads(row["limitations"]),
         summary_source=row["summary_source"],
         model=row["model"],

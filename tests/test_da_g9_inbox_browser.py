@@ -150,7 +150,11 @@ def test_f1_the_gap_buttons_work_on_the_screen(make_live_page, settings, serve, 
 
     page.get_by_role("button", name=flow.PROCEED_OPTION, exact=True).click(timeout=WAIT_MS)
     page.get_by_text("Gap: no arguments").first.wait_for(timeout=WAIT_MS)
-    page.get_by_role("button", name="Add this criterion 1", exact=True).click()
+    # G12 Q1: the question popup asks, one question at a time; one gap is one question.
+    page.get_by_text("Question 1 of 1").wait_for(timeout=WAIT_MS)
+    page.get_by_text("Add the suggested criterion (Recommended)").click()
+    page.get_by_role("button", name="Finish", exact=True).click()
+    page.get_by_text("Your answers:").first.wait_for(timeout=WAIT_MS)
     page.get_by_role("button", name=flow.PROCEED_OPTION, exact=True).click(timeout=WAIT_MS)
 
     deadline = time.time() + 15

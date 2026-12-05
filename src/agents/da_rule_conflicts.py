@@ -12,7 +12,13 @@ from agents.da_approach_checks import library_name
 from agents.da_destructive import DESTRUCTIVE_ZONE, missing_questions, zone_key
 from da_logging import get_logger
 from pydantic_classes.da_request_record_models import RequestRecord
-from pydantic_classes.da_rule_conflict_models import GAP_LIMIT, TEXT_MAX, Gap, RuleConflict
+from pydantic_classes.da_rule_conflict_models import (
+    EVIDENCE_MAX,
+    GAP_LIMIT,
+    TEXT_MAX,
+    Gap,
+    RuleConflict,
+)
 from pydantic_classes.da_rulebook_models import Rulebook
 
 logger = get_logger(__name__)
@@ -105,7 +111,53 @@ def plain_conflicts(record: RequestRecord, rulebook: Rulebook) -> list[RuleConfl
                     )
                 )
     found += _zone_conflicts(record)
+    found += _outcome_conflicts(record)
     return [conflict.cut() for conflict in found]
+
+
+_EITHER_OR = re.compile(r"\bor (?:return|raise)s?\b", re.I)
+OUTCOME_RULE = "CONSISTENCY:outcome"
+
+
+def _outcome_conflicts(record: RequestRecord) -> list[RuleConflict]:
+    """G12 Q7: two criteria with the same Given and a different Then contradict each other, and a
+    Then such as "return a message or raise X" leaves the outcome open. One conflict per place;
+    the suggested wording is the other criterion's Then. No AI call."""
+    items = record.acceptance_criteria
+    found: dict[str, RuleConflict] = {}
+    for i, first in enumerate(items):
+        for second in items[i + 1 :]:
+            same_start = _norm(first.given) == _norm(second.given)
+            # A different When is a different case.
+            same_start = same_start and _norm(first.when) == _norm(second.when)
+            if not same_start or _norm(first.then) == _norm(second.then):
+                continue
+            # Blame the open-ended one when there is one, else the later criterion.
+            late, early = (first, second) if _EITHER_OR.search(first.then) else (second, first)
+            why = f"{late.id} and {early.id} start the same way but expect different results."
+            found.setdefault(late.id, RuleConflict(late.id, OUTCOME_RULE, why, early.then))
+    for item in items:
+        if item.id not in found and _EITHER_OR.search(item.then):
+            why = "The outcome is either/or. Say which one happens."
+            found[item.id] = RuleConflict(item.id, OUTCOME_RULE, why, "")
+    return list(found.values())
+
+
+def _norm(text: str) -> str:
+    """Case, spacing and punctuation do not make two criteria different (G12 Q5)."""
+    return " ".join(re.findall(r"\w+", text.lower()))
+
+
+def same_criterion(first, second) -> bool:
+    """G12 Q5: Given, When and Then equal after _norm. Works on criteria or on three-part text."""
+    return _criterion_key(first) == _criterion_key(second)
+
+
+def _criterion_key(item) -> str:
+    if isinstance(item, str):
+        return _norm(item)
+    # The labels match a suggestion written "Given ..., when ..., then ...".
+    return _norm(f"given {item.given} when {item.when} then {item.then}")
 
 
 def _zone_conflicts(record: RequestRecord) -> list[RuleConflict]:
@@ -127,7 +179,7 @@ def titled(conflicts: list[RuleConflict], rulebook: Rulebook) -> list[RuleConfli
     """Add the rule's title (for a rule ID) so the chat line can name the rule in words."""
     titles = {rule.rule_id: rule.title for rule in rulebook.rules}
     return [
-        RuleConflict(c.criterion, c.rule, c.why, c.fix, titles.get(c.rule, c.title))
+        RuleConflict(c.criterion, c.rule, c.why, c.fix, titles.get(c.rule, c.title), c.evidence)
         for c in conflicts
     ]
 
@@ -145,6 +197,8 @@ def keep_real_conflicts(
             dropped.append("unknown place")
         elif not _rule_exists(conflict.rule, rulebook):
             dropped.append("unknown rule")
+        elif not _evidence_ok(conflict, record, rulebook):
+            dropped.append("no evidence")
         else:
             kept.append(conflict.cut())
     if dropped:
@@ -152,25 +206,58 @@ def keep_real_conflicts(
     return kept
 
 
-def keep_real_gaps(gaps: list[Gap], record: RequestRecord, rulebook: Rulebook) -> list[Gap]:
+REWORD_OVERLAP = 0.6  # G12 Q6: this share of an answered case's words means "only a rewording"
+
+
+def keep_real_gaps(
+    gaps: list[Gap], record: RequestRecord, rulebook: Rulebook, answered: tuple[str, ...] = ()
+) -> list[Gap]:
     """Fix G9 F1b: keep a gap only when its case is not already named (ignoring case and word
     order) in a criterion's given part, a decision, the out-of-scope lists or a "Not needed" line.
+    G12 Q6: also drop a gap whose suggestion equals an existing criterion, or whose case is one
+    already answered (`answered`, kept on the session) or only rewords one.
     At most GAP_LIMIT; only the count of drops is logged, never the AI's words."""
     known = [c.given for c in record.acceptance_criteria]
     known += [f"{d.question} {d.choice}" for d in record.decisions]
     known += [*record.out_of_scope, *rulebook.charter.out_of_scope]
     bags = [_bag(text) for text in known]
+    existing = [_criterion_key(c) for c in record.acceptance_criteria]
+    answered_bags = [_bag(case) for case in answered]
     kept: list[Gap] = []
     dropped = 0
     for gap in gaps:
         bag = _bag(gap.case)
-        if not bag or any(bag <= other for other in bags) or gap.case in {g.case for g in kept}:
+        if (
+            not bag
+            or any(bag <= other for other in bags)
+            or gap.case in {g.case for g in kept}
+            or _norm(gap.suggested_criterion) in existing
+            or any(o and len(bag & o) / len(o) >= REWORD_OVERLAP for o in answered_bags)
+        ):
             dropped += 1
         elif len(kept) < GAP_LIMIT:
             kept.append(gap.cut())
     if dropped:
         logger.warning("Rule check: dropped %s gaps already covered", dropped)
     return kept
+
+
+_EVIDENCE_FILLER = frozenset({"the", "and", "for", "any", "all", "not", "with", "from", "that"})
+
+
+def _evidence_ok(conflict: RuleConflict, record: RequestRecord, rulebook: Rulebook) -> bool:
+    """G12 Q9: an out-of-scope conflict must quote words that are really in the request and that
+    share a key word (3+ letters, not a filler) with the charter item. Other rules pass."""
+    _, _, rest = conflict.rule.partition("CHARTER:out_of_scope:")
+    if not rest.isdigit():
+        return True
+    quote = _norm(conflict.evidence[:EVIDENCE_MAX])
+    request = _norm("\n".join(texts_of(record).values()))
+    if not quote or quote not in request:
+        return False
+    item = rulebook.charter.out_of_scope[int(rest) - 1]
+    key_words = {w.rstrip("s") for w in _bag(item) if len(w) >= 3 and w not in _EVIDENCE_FILLER}
+    return bool(key_words & {w.rstrip("s") for w in _bag(quote)})  # "password" = "passwords"
 
 
 def _library_refused(name: str, rulebook: Rulebook) -> bool:

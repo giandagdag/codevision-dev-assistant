@@ -39,9 +39,11 @@ from agents.da_llm_client import LLMClient, LLMClientError
 from agents.da_purpose import (
     PURPOSE_CHOICES,
     PURPOSE_QUESTION,
+    PURPOSE_REASON,
     needs_purpose_question,
     with_consumer,
 )
+from agents.da_question_popup import HELP_CHOICE, popup_questions
 from agents.da_rule_check_agent import RuleCheckResult, run_rule_check
 from agents.da_rule_conflicts import record_fingerprint, rulebook_text
 from agents.da_safety_check import (
@@ -144,7 +146,7 @@ OPENING_LABEL = "The developer's opening statement:"
 OPTIONAL_QUESTION = "Optional: constraints, exclusions, or references?"
 CORRECTION_QUESTION = "What should change?"
 
-HELP_OPTION = "I need help deciding"
+HELP_OPTION = HELP_CHOICE
 PROCEED_OPTION = "Proceed with this understanding"
 CORRECT_OPTION = "Correct something"
 # Two buttons. Typing in the open text box and pressing "Correct something" is the correction
@@ -741,7 +743,14 @@ def get_understand_view(settings: Settings, request_id: str) -> UnderstandView:
         revision=session.revision,
         demo_mode=settings.llm_provider == "fake",
         rule_check_note=note,
+        open_questions=_open_question_count(session),
+        popup_open=session.popup_open and _open_question_count(session) > 0,
     )
+
+
+def _open_question_count(session: UnderstandSession) -> int:
+    """G12 Q4 and F1: the popup asks at the correction and decision steps."""
+    return len(popup_questions(session))
 
 
 def _dropped_case_question(conn: sqlite3.Connection, request_id: str) -> str:
@@ -946,6 +955,9 @@ def _ask_decision(turn: _Turn) -> None:
     session = turn.session
     pending = session.pending_decisions[0]
     session.step = "decision"
+    # G12 F1: the decisions are asked in the popup, from the first question, with no old answers.
+    session.question_answers, session.popup_index = [], 0
+    session.popup_open = True
     turn.move_to(STATUS_DECISION_REQUIRED)
     if session.decisions_announced > 0:
         # B2 S7: the batch was already listed; only name the one he answers now.
@@ -971,7 +983,9 @@ def _check_rules(
 ) -> tuple[RuleCheckResult, str]:
     """One rule check of the record as it is now, and the fingerprint of the text it read."""
     rulebook = get_rulebook_for_request(settings.db_path, session.request_id).rulebook
-    result = run_rule_check(settings, session.record, rulebook, client)
+    result = run_rule_check(
+        settings, session.record, rulebook, client, tuple(session.answered_gaps)
+    )
     return result, record_fingerprint(session.record)
 
 
@@ -1160,6 +1174,7 @@ def _ask_purpose(turn: _Turn) -> bool:
         PendingDecision(question=PURPOSE_QUESTION, options=list(PURPOSE_CHOICES))
     )
     _ask_decision(turn)
+    turn.say("assistant", PURPOSE_REASON)  # why we ask; shown once because the question is
     return True
 
 
@@ -1178,6 +1193,9 @@ def _run_gate(turn: _Turn, announce: bool = True) -> bool:
     problems += advice.gate_lines(session) + rules.gate_lines(session)
     if problems:
         session.step = "correction"
+        # G12 Q1: a new round of questions starts at the first one, with no old answers.
+        session.question_answers, session.popup_index = [], 0
+        session.popup_open = bool(popup_questions(session))
         turn.move_to(STATUS_CLARIFICATION)
         listed = "\n".join(f"- {problem}" for problem in problems)
         suggest = f"\n{NO_NEGATIVE_SUGGEST}" if _no_negative_offered(session.record, True) else ""
@@ -1733,25 +1751,31 @@ def ask_for_exception(
         if len(text) < rules.EXCEPTION_MIN_CHARS:
             raise UnderstandError(rules.EXCEPTION_NEEDS_REASON)
         text = _accept_developer_text(text)[:500]
-        line = f"{conflict.criterion} may break {conflict.rule}: {text}"
-        decision = rule_exception(request_triggers(turn.conn, request_id), line)
         turn.say("developer", f"{option}: {text}")
-        result = open_escalation(turn.conn, request_id, decision, turn.now, line)
-        if result.opened or result.reason_added:
-            row = read_open_escalation(turn.conn, request_id)
-            ask = ExceptionAsk(criterion=conflict.criterion, rule=conflict.rule, reason=text)
-            asks = [*row.exception_asks, ask]
-            update_escalation(
-                turn.conn, row.model_copy(update={"exception_asks": asks}), row.revision, turn.now
-            )
-            details = {"rule": conflict.rule, "for": conflict.criterion}
-            turn.audit("developer", "rule_exception_asked", details)
-        if result.opened:
-            turn.move_to(STATUS_ESCALATION)
-            turn.say("assistant", "A senior developer will look at your exception request.")
-        elif decision.switched_off:
-            turn.say("assistant", EXCEPTION_OFF_MESSAGE)
+        open_exception(turn, conflict, text)
     return get_understand_view(settings, request_id)
+
+
+def open_exception(turn: _Turn, conflict: RuleConflict, text: str) -> None:
+    """Open (or join) the one Inbox item asking a senior to allow this conflict. The caller has
+    checked the reason and said the developer's line in the chat."""
+    line = f"{conflict.criterion} may break {conflict.rule}: {text}"
+    decision = rule_exception(request_triggers(turn.conn, turn.request.request_id), line)
+    result = open_escalation(turn.conn, turn.request.request_id, decision, turn.now, line)
+    if result.opened or result.reason_added:
+        row = read_open_escalation(turn.conn, turn.request.request_id)
+        ask = ExceptionAsk(criterion=conflict.criterion, rule=conflict.rule, reason=text)
+        asks = [*row.exception_asks, ask]
+        update_escalation(
+            turn.conn, row.model_copy(update={"exception_asks": asks}), row.revision, turn.now
+        )
+        details = {"rule": conflict.rule, "for": conflict.criterion}
+        turn.audit("developer", "rule_exception_asked", details)
+    if result.opened:
+        turn.move_to(STATUS_ESCALATION)
+        turn.say("assistant", "A senior developer will look at your exception request.")
+    elif decision.switched_off:
+        turn.say("assistant", EXCEPTION_OFF_MESSAGE)
 
 
 def gap_not_needed(
@@ -1842,7 +1866,7 @@ def edit_assumption(
 def _choices_for(session: UnderstandSession) -> list[str]:
     if session.step == "correction":
         no_negative = [NO_NEGATIVE_OPTION] if _no_negative_offered(session.record) else []
-        return [*advice.buttons(session), *rules.buttons(session), *no_negative]
+        return [*advice.buttons(session), *rules.retry_buttons(session), *no_negative]
     if session.step == "decision":
         return _decision_choices(session.pending_decisions[0])
     if session.step == "checkpoint":

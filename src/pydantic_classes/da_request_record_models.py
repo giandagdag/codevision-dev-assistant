@@ -236,6 +236,15 @@ class PendingDecision(_Shape):
     options: list[ShortText]
 
 
+class QuestionAnswer(_Shape):
+    """G12 Q1: the answer to one popup question. `key` names the question, `option` is the chosen
+    option's plain label, `text` is the reason or the developer's own answer."""
+
+    key: str
+    option: str
+    text: str = ""
+
+
 class UnderstandSession(_Shape):
     """The working state of one unfinished conversation, like a work file between screens."""
 
@@ -271,6 +280,14 @@ class UnderstandSession(_Shape):
     advice_open: list[AdviceItem] = Field(default_factory=list)
     advice_state: Literal["not_run", "ok", "failed"] = "not_run"
     advice_for: str = ""
+    # Fix G12 Q1/Q6: the popup answers so far, where he left off, and the gap cases already
+    # answered (later rule checks drop a gap that only rewords one). Old sessions read as empty.
+    question_answers: list[QuestionAnswer] = Field(default_factory=list)
+    popup_index: int = Field(default=0, ge=0)
+    # The popup shows after a redraw until the last answer (Q4). True by default, so an old
+    # button-style session that waits at the correction step opens with the popup showing (Q12).
+    popup_open: bool = True
+    answered_gaps: list[str] = Field(default_factory=list)
     # Stored in its own column; goes up by 1 with every save (stale-save protection, rule R7).
     revision: int = Field(default=1, ge=1)
 
@@ -302,3 +319,7 @@ class UnderstandView(BaseModel):
     # Fix G9 U9: "Rule check: not run (older request)" for a request confirmed before the check
     # existed. "" when the check ran or the request is not confirmed yet.
     rule_check_note: str = ""
+    # Fix G12 Q4: how many popup questions are open (Send waits while this is above 0), and whether
+    # the popup shows now.
+    open_questions: int = 0
+    popup_open: bool = False

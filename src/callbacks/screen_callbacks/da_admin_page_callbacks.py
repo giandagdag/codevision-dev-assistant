@@ -11,11 +11,12 @@ from functools import lru_cache
 from pathlib import PurePosixPath
 
 import dash_mantine_components as dmc
-from dash import ALL, Input, Output, State, ctx, html, no_update
+from dash import ALL, Input, Output, State, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
 from agents import da_admin_job as job
 from agents.da_admin_access import is_admin
+from agents.da_admin_audit import add_admin_event
 from agents.da_admin_catalog import (
     pattern_offer,
     queue_rows,
@@ -27,7 +28,6 @@ from agents.da_admin_diff import (
     build_timeline,
     diff_rulebooks,
     open_request_lines,
-    plain_diff_lines,
 )
 from agents.da_admin_forms import (
     RESULT_PROBLEMS,
@@ -104,8 +104,8 @@ from agents.da_group_cards import (
 )
 from agents.da_rule_draft import draft_report_state, draft_rulebook
 from agents.da_rule_impact_job import pdf_download_data, reports_by_version
-from agents.da_rule_undo import KIND_UNDONE, changed_items, undo_item
 from agents.da_safety_release import ReleaseError, keep_stopped, release
+from agents.da_version_summary import summary_lines, summary_pdf
 from callbacks.screen_callbacks.da_admin_draft_callbacks import (
     DRAFT_ACTIONS,
     check_impact,
@@ -265,6 +265,7 @@ from layouts.da_admin_page import (
     SONAR_REFRESH_BTN,
     SONAR_SAMPLE_ID,
     SONAR_STATUS,
+    SUMMARY_DOWNLOAD_TYPE,
     TAB_BUILD,
     TAB_CAPABILITY,
     TAB_CHARTER,
@@ -1090,7 +1091,7 @@ def _save(settings, tab, form, note, base_version, active):
 
 
 def history_content(
-    settings: Settings, restore_target=None, notice=None, selected=None, undo_target=None
+    settings: Settings, restore_target=None, notice=None, selected=None, undo_of=None
 ):
     rows = build_timeline(settings.db_path)
     if selected is None and rows:
@@ -1099,13 +1100,11 @@ def history_content(
     changes = _selected_changes(settings, rows, selected)
     active = rows[0].version_number if rows else 0
     open_lines = (
-        open_request_lines(settings.db_path, active) if restore_target or undo_target else None
+        open_request_lines(settings.db_path, active) if restore_target else None
     )
     reports = reports_by_version(settings.db_path)
-    undo_items = changed_items(settings.db_path, selected) if selected else []
     return history_view(
-        rows, restore_target, notice, selected, changes, open_lines, reports, undo_items,
-        undo_target,
+        rows, restore_target, notice, selected, changes, open_lines, reports, undo_of,
     )  # fmt: skip
 
 
@@ -1116,7 +1115,7 @@ def _selected_changes(settings: Settings, rows, selected):
         return []  # nothing before the first version
     new = get_version(settings.db_path, selected)
     old = get_version(settings.db_path, numbers[numbers.index(selected) + 1])
-    return plain_diff_lines(diff_rulebooks(old.rulebook, new.rulebook))
+    return summary_lines(diff_rulebooks(old.rulebook, new.rulebook))
 
 
 def run_history_action(settings: Settings, action: dict, note: str | None):
@@ -1129,25 +1128,35 @@ def run_history_action(settings: Settings, action: dict, note: str | None):
         return history_content(settings, restore_target=number, selected=number)
     if name == HIST_CONFIRM:
         return _restore(settings, number, note)
-    if name.startswith(HIST_UNDO) or name.startswith(HIST_UNDO_OK):
-        items = changed_items(settings.db_path, number)
-        position = name.split(":")[1]
-        if not (position.isdigit() and int(position) < len(items)):
-            return history_content(settings, selected=number)
-        item = items[int(position)]["item"]
-        if name.startswith(HIST_UNDO):
-            return history_content(settings, selected=number, undo_target=item)
-        return _undo(settings, number, item)
+    if name == HIST_UNDO:  # G12 U2: the Restore dialog for the version before, noted as an Undo
+        return history_content(settings, restore_target=number - 1, selected=number, undo_of=number)
+    if name == HIST_UNDO_OK:
+        return _undo(settings, number, note)
     return history_content(settings)  # Cancel, or anything else: back to the plain timeline
 
 
-def _undo(settings: Settings, number: int, item: str):
-    """U2: one item back, saved at once as a new version. U3 refusals are shown as they are."""
-    result = undo_item(settings.db_path, number, item, settings.developer_id)
-    if result.kind != KIND_UNDONE:
-        notice = message_notice(result.message, color="red")
+UNDO_ONLY_NEWEST = "Only the newest version can be undone. Use Restore for an older one."
+
+
+def _undo(settings: Settings, number: int, note: str | None):
+    """G12 U2: Undo of the active version N is Restore v(N-1), with the audit saying undo_of: N.
+    Older versions cannot be undone (that would mix versions), so a stale click is refused."""
+    active = get_active_version(settings.db_path)
+    if active is None or active.version_number != number or number < 2:
+        notice = message_notice(UNDO_ONLY_NEWEST, color="red")
         return history_content(settings, notice=[notice], selected=number)
-    return history_content(settings, notice=[saved_notice(result.version_number, [])])
+    try:
+        version = restore_version(
+            settings.db_path, number - 1, settings.developer_id, note or f"Undo v{number}"
+        )
+    except RulebookError as error:
+        notice = message_notice(str(error), color="red")
+        return history_content(settings, notice=[notice], selected=number)
+    add_admin_event(
+        "version_undone", settings.developer_id,
+        f"undo_of: {number}, saved as v{version.version_number}",
+    )  # fmt: skip
+    return history_content(settings, notice=[saved_notice(version.version_number, [])])
 
 
 def _restore(settings: Settings, number: int, note: str | None):
@@ -1542,6 +1551,23 @@ def _register_history(app) -> None:
         if data is None:
             raise PreventUpdate
         return data
+
+    @app.callback(
+        Output(IMPACT_FILE_ID, "data", allow_duplicate=True),
+        Input({"type": SUMMARY_DOWNLOAD_TYPE, "version": ALL}, "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def download_version_summary(_clicks):
+        settings = get_admin_settings()
+        triggered = ctx.triggered_id
+        if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
+            raise PreventUpdate
+        if not is_admin(settings, settings.developer_id):
+            raise PreventUpdate
+        found = summary_pdf(settings.db_path, triggered["version"])
+        if found is None:
+            raise PreventUpdate
+        return dcc.send_bytes(found[0], found[1])
 
     @app.callback(
         Output(history_body, "children", allow_duplicate=True),

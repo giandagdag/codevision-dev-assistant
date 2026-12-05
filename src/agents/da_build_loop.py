@@ -949,7 +949,9 @@ class _Run:
             self.context, contract, path, action, number, tests, shown, failures,
             self._his_lines_note(path), note,
         )  # fmt: skip
-        result = agent.write_code(self.client("generator"), self.context, prompt, action)
+        result = agent.write_code(
+            self.client("generator"), self.context, prompt, action, contract
+        )
         if result.kind in ("unreachable", "too_big"):
             raise _Paused(
                 "interrupted",

@@ -100,6 +100,9 @@ prints each `FAILED <test id>: <message>` from the public CI annotations, or `no
   If it prints `stopped` or `hooks-broken`, stop. If it prints `busy <agent>`, a worker is
   already running: stop.)
 - Merge only with `.venv/Scripts/python ops/chief_tick.py merge --pr N`.
+- Regression gate (Fix G12 R4, 4 Dec): never merge a PR whose CI has a failing old-data or
+  click-path test (`tests/test_da_g12_*`), and never accept one marked xfail or skipped without a
+  `needs-gian` issue. A PR that changes a data limit or shape must add an old-data pack row (R5).
 
 ## A launch ENDS your step
 `launch` starts the worker in the background and prints `started <agent>` at once. The worker may

@@ -8,6 +8,7 @@ the file and only attached inside it, so tests can call them directly.
 """
 
 import json
+import uuid
 from functools import lru_cache
 from urllib.parse import parse_qs
 
@@ -36,6 +37,7 @@ from agents.da_enhance_checks import available_symbols
 from agents.da_enhance_flow import get_enhance_view, start_enhance_request
 from agents.da_handoff_screen import get_handoff_box
 from agents.da_inbox import pill_notes
+from agents.da_question_popup import popup_questions
 from agents.da_refine_actions import get_refine_bar
 from agents.da_refine_screen import (
     get_history,
@@ -69,6 +71,9 @@ from agents.da_understand_flow import (
 )
 from agents.da_understand_rules import ASK_EXCEPTION_PREFIX, NOT_NEEDED_PREFIX
 from callbacks.screen_callbacks.da_handoff_callbacks import register_da_handoff_callbacks
+from callbacks.screen_callbacks.da_question_popup_callbacks import (
+    register_da_question_popup_callbacks,
+)
 from callbacks.screen_callbacks.da_refine_callbacks import register_da_refine_callbacks, run_refine
 from callbacks.screen_callbacks.da_workspace_callbacks import register_da_workspace_callbacks
 from configs.da_config import ConfigError, Settings, load_settings
@@ -80,6 +85,7 @@ from db_table_functions.db_tbl_da_understand import (
     STALE_MESSAGE,
     StaleRevisionError,
     UnderstandError,
+    get_session,
 )
 from layouts.da_admin_page import ADMIN_PATH
 from layouts.da_build_panel import POLL_ID, POLL_MS
@@ -148,6 +154,7 @@ from layouts.da_enhance_panel import (
 )
 from layouts.da_inbox_page import INBOX_PATH
 from layouts.da_lock_buttons import lock_buttons
+from layouts.da_question_popup_layout import question_modal
 from layouts.da_tester_panel import (
     FINDING_ACT_TYPE,
     FINDING_REASON_TYPE,
@@ -228,11 +235,21 @@ PAGE_BUSY = (
 OTHER_PAGES = (ADMIN_PATH, INBOX_PATH, MAP_PATH)
 
 # G9 S5: "Opening..." only when the Developer Assistant page is the one showing.
+# G12 P3: if the page is still "Opening..." after 15 seconds the server did not answer; say so.
+OPENING_WATCHDOG_MS = 15000
+OPENING_STUCK_TEXT = "Still opening. The server has not answered. Press F5 to try again."
 OPENING_JS = f"""
 function(search, pathname) {{
     if ({json.dumps(list(OTHER_PAGES))}.indexOf(pathname) >= 0) {{
         return window.dash_clientside.no_update;
     }}
+    setTimeout(function () {{
+        var box = document.getElementById('{PAGE_CONTENT_ID}');
+        if (box && box.innerText.trim() === 'Opening...') {{
+            box.innerText = {json.dumps(OPENING_STUCK_TEXT)};
+            console.warn('Developer Assistant: page still opening after 15 seconds');
+        }}
+    }}, {OPENING_WATCHDOG_MS});
     return 'Opening...';
 }}
 """
@@ -434,6 +451,23 @@ def show_page(search: str | None, refresh: int | None, pathname: str | None = No
     """
     if pathname in OTHER_PAGES:
         raise PreventUpdate
+    try:
+        return _show_page(search, refresh)
+    except PreventUpdate:
+        raise
+    except Exception:  # G12 P2: never leave "Opening..." on screen; show a code and log why
+        code = f"DA-E-{uuid.uuid4().hex[:4].upper()}"
+        get_logger(__name__).exception("Page draw failed (%s) for %r", code, search)
+        return render_message_page(DRAW_ERROR_TEXT.format(code=code))
+
+
+DRAW_ERROR_TEXT = (
+    "This page could not be drawn ({code}). Your work is saved. Send this code and the "
+    "terminal lines to the Developer Assistant team."
+)
+
+
+def _show_page(search: str | None, refresh: int | None):
     page = _draw_page(search, refresh)
     params = parse_qs((search or "").lstrip("?"))
     if params.get("request"):
@@ -451,6 +485,18 @@ def show_page(search: str | None, refresh: int | None, pathname: str | None = No
     return page
 
 
+def _with_popup(page: list, settings: Settings, view) -> list:
+    """G12 Q1: the question popup, added to the page while questions are open. The reopen button
+    is in the composer, so a closed popup can always be opened again."""
+    if view.open_questions == 0:
+        return page
+    session = get_session(settings.db_path, view.request.request_id)
+    questions = popup_questions(session)
+    index = min(session.popup_index, len(questions) - 1)
+    answers = {a.key: a for a in session.question_answers}
+    return [*page, question_modal(questions, index, answers, opened=view.popup_open)]
+
+
 def _draw_page(search: str | None, refresh: int | None):
     settings = get_settings()
     params = parse_qs((search or "").lstrip("?"))
@@ -466,11 +512,12 @@ def _draw_page(search: str | None, refresh: int | None):
                 return render_enhance_workspace(enhance)
             view = get_understand_view(settings, request_id)
             if view.request.status in UNDERSTAND_STATUSES:
-                return render_workspace(
+                page = render_workspace(
                     view,
                     switch_offer=enhance_flow.has_open_offer(settings, request_id),
                     enhance=understand_extras(settings, view, enhance),
                 )
+                return _with_popup(page, settings, view)
             try:
                 discovery = get_discovery_view(settings, request_id)
             except DiscoveryError:
@@ -1159,3 +1206,5 @@ def register_da_developer_assistant_page_callbacks(app) -> None:
         State(TAB_KEY_ID, "data", allow_optional=True),
         prevent_initial_call=True,
     )
+    # Fix G12 Q1: the three question-popup callbacks, last so the order tests above still hold.
+    register_da_question_popup_callbacks(app, lambda: get_settings())

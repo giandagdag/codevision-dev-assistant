@@ -26,6 +26,9 @@ Rules:
 - Use only `unittest`, `unittest.mock`, the Python standard library, and the names in the contract.
   Import the code under test the way the contract paths show: `src/agents/x.py` is imported as
   `from agents.x import name`.
+- Never start an import with `src.`: write `from agents.x import name`, not `from src.agents.x ...`.
+  The exact import lines are listed at the end of this prompt.
+- Write one method per case even when two cases read the same.
 - Never import subprocess, socket, urllib, http, requests or anything that uses the network.
 - One class (a `unittest.TestCase`) with one method per case. Name each method
   `test_<case id>_<criterion id>_<short words>` in lower case without dashes, for example the case

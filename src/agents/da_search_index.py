@@ -25,13 +25,11 @@ from agents.da_code_index import (
 from configs.da_config import Settings
 from da_logging import get_logger
 from pydantic_classes.da_discovery_models import (
-    SNIPPET_LIMIT as HIT_SNIPPET_LIMIT,  # what the AI sees (500); not the stored piece limit
-)
-from pydantic_classes.da_discovery_models import (
     HitKind,
     SearchFilters,
     SearchHit,
     SearchMode,
+    cut_for_hit,
 )
 
 logger = get_logger(__name__)
@@ -198,7 +196,7 @@ class FakeSearchIndex:
             version=self._data.build_id,
             kind=piece.kind,
             language=piece.language,
-            snippet=_cut_for_hit(piece.snippet),
+            snippet=cut_for_hit(piece.snippet),
             score=round(min(score, 1.0), 3),
             mode=mode,
             deprecated=piece.deprecated,
@@ -336,15 +334,6 @@ def search_safely(
     if dropped:
         logger.info("Search safety filter dropped %d hit(s).", dropped)
     return hits, dropped
-
-
-def _cut_for_hit(text: str) -> str:
-    """Shorten a stored snippet to the hit limit at a word boundary, ending with "…"."""
-    if len(text) <= HIT_SNIPPET_LIMIT:
-        return text
-    head = text[: HIT_SNIPPET_LIMIT - 1]
-    # No space at all (one long string): hard cut.
-    return head.rsplit(None, 1)[0].rstrip() + "…" if len(head.split()) > 1 else head + "…"
 
 
 def _allowed_by_flags(piece: IndexPiece, filters: SearchFilters) -> bool:

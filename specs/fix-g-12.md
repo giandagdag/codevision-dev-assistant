@@ -136,3 +136,16 @@ validation module" (14:49 to 14:52). Gian, 16:26: "What I want is how Claude ask
 | Q12 | Old-data pack (R1) gains: two identical criteria, an either/or criterion, a request with a purpose answer, a session saved with the old button-style gaps (it must open and show the popup) |
 
 Acceptance (fake AI): **Q-1** 1 conflict and 3 gaps give a popup with 4 questions shown one at a time, recommended option first, own-answer box last, and Send disabled. **Q-2** after the 4th answer one "Your answers:" message is sent, the rule check runs once and Send works again. **Q-3** a gap whose suggestion equals AC-5 adds nothing and says so. **Q-4** after one round the fake check rewords an answered gap; it is not asked again. **Q-5** AC-3 either/or plus AC-5 must-raise gives one conflict. **Q-6** "Count the characters in a text and return the number" is not asked the purpose question; "Export the counts to a CSV file" is. **Q-7** a fake conflict citing out_of_scope:3 with evidence not in the request is dropped; one quoting "deployment settings" from the request is kept. **Q-8** a fake test reply importing `from src.db_table_functions.db_tbl_text_utils import reverse_text` is accepted after the cleanup and runs; a reply importing a name outside the contract is still refused, the retry note holds the exact import line, and the screen shows the reason once. Two identical criteria still build.
+
+## Part F. Finish before merge (Gian, 5 Dec 09:45 SGT: "Yes to both")
+
+PR #132 stays open until both are built on `auto/phase-g-fix-12`, reviewed (one code review round,
+max 3) and CI is green. Then the chief merges it.
+
+| # | Piece |
+|---|---|
+| F1 | **Decisions in the popup (G12-c).** Open decisions, including the purpose question, join the same popup as conflicts and gaps: one question at a time, the AI's recommended option first and labelled "(Recommended)", the other options, "My own answer" last. After the last answer, one "Your answers:" message; all decision answers go into **one** Understand AI call (not one call per decision), then the rule check runs once. The old decision buttons are removed. Old sessions waiting on a decision open with the popup |
+| F2 | **Missing safety-net tests (G12-b).** R1: rulebook versions from before and after Upgrade H in `tests/da_old_shapes.py`. R2: the capability map page opens on the pack. R3: Inbox → old request, and the W4-1 click orders (section 1) on the pack |
+| F3 | Browser tests wait for "Opening..." to go (up to 5 s) instead of checking straight after a click (see deff6be) |
+
+Acceptance: **F-1** a session with 1 decision, 1 conflict and 2 gaps shows "Question 1 of 4" to "4 of 4"; after the 4th answer, one message and exactly one Understand AI call (fake AI counts calls). **F-2** an old session waiting on a decision opens with the popup. **F-3** the new R1, R2 and R3 tests pass 5 runs in a row.
