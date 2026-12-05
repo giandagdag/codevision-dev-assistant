@@ -128,7 +128,8 @@ def _outcome_conflicts(record: RequestRecord) -> list[RuleConflict]:
     for i, first in enumerate(items):
         for second in items[i + 1 :]:
             same_start = _norm(first.given) == _norm(second.given)
-            same_start = same_start and _norm(first.when) == _norm(second.when)  # a different When is a different case
+            # A different When is a different case.
+            same_start = same_start and _norm(first.when) == _norm(second.when)
             if not same_start or _norm(first.then) == _norm(second.then):
                 continue
             # Blame the open-ended one when there is one, else the later criterion.

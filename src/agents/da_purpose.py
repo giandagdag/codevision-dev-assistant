@@ -85,7 +85,7 @@ def produces_output(record: RequestRecord) -> bool:
 
 def writes_file(record: RequestRecord) -> bool:
     """G12 Q8: the request writes a file or document, not just a value a function returns."""
-    # File words count in Outputs; the whole text only when Outputs is empty ("read a file" is input).
+    # File words count in Outputs; whole text only if Outputs is empty ("read a file" is input).
     text = record.outputs.lower() if record.outputs.strip() else _text(record)
     return produces_output(record) and any(_has_word(text, word) for word in FILE_WORDS)
 

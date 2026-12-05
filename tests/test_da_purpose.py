@@ -20,7 +20,9 @@ from pydantic_classes.da_request_record_models import (
 def test_reading_a_file_and_returning_a_number_is_not_asked():
     from agents.da_purpose import needs_purpose_question
 
-    record = _record(objective="Read a CSV file and add up the amounts", outputs="The total as a number")
+    record = _record(
+        objective="Read a CSV file and add up the amounts", outputs="The total as a number"
+    )
 
     assert not needs_purpose_question(record)
 
