@@ -13,7 +13,9 @@ from agents.da_rule_conflicts import record_fingerprint
 from db_table_functions.da_db import open_db, to_db_time
 from db_table_functions.db_tbl_da_approach import ensure_approach_tables
 from db_table_functions.db_tbl_da_discovery import ensure_discovery_tables
+from db_table_functions.db_tbl_da_escalation import ensure_escalation_tables, insert_escalation
 from db_table_functions.db_tbl_da_understand import ensure_understand_tables
+from pydantic_classes.da_escalation_models import EscalationRow
 from pydantic_classes.da_models import (
     STATUS_APPROACH_PROPOSED,
     STATUS_BUILDING,
@@ -176,8 +178,59 @@ def old_button_session_request(settings) -> str:
     return request_id
 
 
+def open_escalation(settings, request_id: str) -> int:
+    """G12 F2 (R3): an open Inbox item for a pack request (status moved to ESCALATION by plain
+    SQL, as a crash would leave it), so a senior can open the old request from the Inbox."""
+    with open_db(settings.db_path) as conn:
+        ensure_escalation_tables(conn)
+        conn.execute(
+            "UPDATE da_requests SET status = ? WHERE request_id = ?",
+            (STATUS_ESCALATION, request_id),
+        )
+        row = EscalationRow(
+            request_id=request_id, from_status=STATUS_SIMILAR_FOUND, triggers=["get_help"],
+            reasons=["Help requested"], fired_count=1,
+        )  # fmt: skip
+        return insert_escalation(conn, row, T0).escalation_id
+
+
+def _without_find_pattern(value):
+    """The rulebook as Upgrade H's older versions saved it: no `find_pattern` on any rule."""
+    if isinstance(value, dict):
+        return {k: _without_find_pattern(v) for k, v in value.items() if k != "find_pattern"}
+    if isinstance(value, list):
+        return [_without_find_pattern(item) for item in value]
+    return value
+
+
+def add_old_rulebook_versions(settings) -> None:
+    """G12 F2 (R1): rulebook versions from before and after Upgrade H, by plain SQL, as saved.
+    The base version (v1) is today's shape. v2 is the shape BEFORE Upgrade H (no `find_pattern`
+    on a rule, H C2: "old versions read as empty"). v3 is AFTER it (one rule holds a find
+    pattern). Requests in the pack stay pinned to v1, so their pages also show the "Rules were
+    updated" line (H D7) and the History tab lists three versions."""
+    with open_db(settings.db_path) as conn:
+        base = conn.execute("SELECT rulebook FROM da_rulebook_versions WHERE version_number = 1")
+        before = _without_find_pattern(json.loads(base.fetchone()["rulebook"]))
+        after = json.loads(json.dumps(before))
+        after["rules"][0]["find_pattern"] = "#FF0000"  # a made-up hex code, as H C2 shows
+        for number, shape, note in ((2, before, "Old shape, before Upgrade H"),
+                                    (3, after, "After Upgrade H, with a find pattern")):
+            conn.execute(
+                "INSERT INTO da_rulebook_versions (version_number, rulebook, change_note,"
+                " saved_by, saved_at, restored_from) VALUES (?, ?, ?, 'admin-0001', ?, NULL)",
+                (number, json.dumps(shape), note, to_db_time(T0)),
+            )
+
+
 def build_old_data_pack(settings) -> dict[str, str]:
-    """Label -> request ID for every request in the pack."""
+    """Label -> request ID for every request in the pack (rulebook versions are added last)."""
+    pack = _requests_of_the_pack(settings)
+    add_old_rulebook_versions(settings)
+    return pack
+
+
+def _requests_of_the_pack(settings) -> dict[str, str]:
     return {
         "old_button_session": old_button_session_request(settings),
         "plain_options": plain_option_approach_request(settings),
