@@ -36,8 +36,12 @@ def test_g12_6_home_old_request_admin_home_start(make_live_page, live, label):
     request_id = pack[label]
     page = make_live_page(base)
     page.locator(f"a[href='?request={request_id}']").first.click(timeout=15000)
+    # The Home list also shows the request ID, so wait for "Opening..." to go (R2: within 5 s),
+    # not for the ID: checking straight after the click raced the page draw (flaky in 1 of 3 runs).
+    page.wait_for_function(
+        "() => !document.body.innerText.includes('Opening...')", timeout=5000
+    )
     page.get_by_text(request_id).first.wait_for(timeout=15000)
-    assert "Opening..." not in page.locator("body").inner_text()
     page.locator("#da-admin-menu").click()
     page.get_by_role("tab", name="Overview", exact=True).wait_for(timeout=15000)
     page.locator("#da-dev-menu").click()
