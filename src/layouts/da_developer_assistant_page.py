@@ -354,14 +354,15 @@ def render_workspace(
         + list(enhance.get("scope") or []),
         composer=_composer(
             view.input_mode,
-            # F1: at a decision the popup asks; its old buttons are not drawn
-            [] if view.open_questions and view.custom_choice_allowed else view.choices,
+            view.choices,
             view.can_skip,
             view.prompt,
             view.custom_choice_allowed,
             view.send_label,
             view.text_prompt,
             view.open_questions,
+            # F1: at a decision the popup asks; only "I need help deciding" stays as a button
+            help_only=bool(view.open_questions and view.custom_choice_allowed),
         ),
         panel=_summary_panel(view),
         state={"request_id": view.request.request_id, "revision": view.revision},
@@ -1338,6 +1339,7 @@ def _composer(
     send_label: str = "Send",
     typing_prompt: str = "",
     open_questions: int = 0,
+    help_only: bool = False,
 ) -> dmc.Box:
     """The bottom of the chat. The text box, Send and Skip always exist (the callbacks name
     them); the mode decides which ones can be used. At a decision the buttons stay and the text
@@ -1396,7 +1398,7 @@ def _composer(
     # G12 Q4: while questions are open the popup's reopen button sits above the buttons.
     reopen = [reopen_button(open_questions)] if open_questions else []
     if mode == "choices" or choices:  # the decision limit has buttons but a paused text box
-        return dmc.Box([*reopen, _choices_bar(choices), controls])
+        return dmc.Box([*reopen, _choices_bar(choices, help_only), controls])
     return dmc.Box([*reopen, controls]) if reopen else controls
 
 
@@ -1448,7 +1450,7 @@ def _form_box(number: int, label: str, description: str | None = None) -> dmc.Bo
     )
 
 
-def _choices_bar(choices: list[str]) -> dmc.Box:
+def _choices_bar(choices: list[str], help_only: bool = False) -> dmc.Box:
     # The id holds the position, not the text: AI-written options can hold curly quotes, long
     # dashes, accents or emoji, which are not safe inside a component id. The callback looks the
     # text up again from the saved request (P19).
@@ -1460,7 +1462,8 @@ def _choices_bar(choices: list[str]) -> dmc.Box:
             if option == HELP_OPTION
             else (parts.PRIMARY if option == PROCEED_OPTION else parts.NORMAL),
         )
-        for index, option in enumerate(choices)
+        for index, option in enumerate(choices)  # the index stays the real position (P19)
+        if not help_only or option == HELP_OPTION
     ]
     return dmc.Box(
         [
