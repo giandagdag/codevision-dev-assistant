@@ -43,7 +43,7 @@ from agents.da_purpose import (
     needs_purpose_question,
     with_consumer,
 )
-from agents.da_question_popup import popup_questions
+from agents.da_question_popup import HELP_CHOICE, popup_questions
 from agents.da_rule_check_agent import RuleCheckResult, run_rule_check
 from agents.da_rule_conflicts import record_fingerprint, rulebook_text
 from agents.da_safety_check import (
@@ -146,7 +146,7 @@ OPENING_LABEL = "The developer's opening statement:"
 OPTIONAL_QUESTION = "Optional: constraints, exclusions, or references?"
 CORRECTION_QUESTION = "What should change?"
 
-HELP_OPTION = "I need help deciding"
+HELP_OPTION = HELP_CHOICE
 PROCEED_OPTION = "Proceed with this understanding"
 CORRECT_OPTION = "Correct something"
 # Two buttons. Typing in the open text box and pressing "Correct something" is the correction
@@ -749,7 +749,7 @@ def get_understand_view(settings: Settings, request_id: str) -> UnderstandView:
 
 
 def _open_question_count(session: UnderstandSession) -> int:
-    """G12 Q4: the popup asks at the correction step only (decisions keep their own buttons)."""
+    """G12 Q4 and F1: the popup asks at the correction and decision steps."""
     return len(popup_questions(session))
 
 
@@ -955,6 +955,9 @@ def _ask_decision(turn: _Turn) -> None:
     session = turn.session
     pending = session.pending_decisions[0]
     session.step = "decision"
+    # G12 F1: the decisions are asked in the popup, from the first question, with no old answers.
+    session.question_answers, session.popup_index = [], 0
+    session.popup_open = True
     turn.move_to(STATUS_DECISION_REQUIRED)
     if session.decisions_announced > 0:
         # B2 S7: the batch was already listed; only name the one he answers now.

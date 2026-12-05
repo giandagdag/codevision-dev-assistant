@@ -354,7 +354,8 @@ def render_workspace(
         + list(enhance.get("scope") or []),
         composer=_composer(
             view.input_mode,
-            view.choices,
+            # F1: at a decision the popup asks; its old buttons are not drawn
+            [] if view.open_questions and view.custom_choice_allowed else view.choices,
             view.can_skip,
             view.prompt,
             view.custom_choice_allowed,

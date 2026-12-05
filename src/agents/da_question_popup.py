@@ -28,6 +28,7 @@ NO_OPTION = "Please choose one of the options."
 OWN_GAP_FORMAT = "Please write your answer as: Given ..., when ..., then ..."
 
 CONFLICT, GAP, DECISION = "conflict", "gap", "decision"
+HELP_CHOICE = "I need help deciding"
 
 
 @dataclass(frozen=True)
@@ -61,11 +62,11 @@ def open_questions(session: UnderstandSession) -> list[Question]:
 
 
 def popup_questions(session: UnderstandSession) -> list[Question]:
-    """What the popup asks: conflicts and gaps at the correction step. Open decisions keep their
-    own buttons at the decision step (each one needs its own AI call to update the Summary)."""
-    if session.step != "correction":
+    """What the popup asks: everything open at the correction step (conflicts, gaps) and at the
+    decision step (decisions, and any conflict or gap still open). F1: one popup, one AI call."""
+    if session.step not in ("correction", "decision"):
         return []
-    return [q for q in open_questions(session) if q.kind != DECISION]
+    return open_questions(session)
 
 
 def _conflict_question(conflict) -> Question:
@@ -90,12 +91,16 @@ def _gap_question(gap) -> Question:
 
 
 def _decision_question(session: UnderstandSession, decision) -> Question:
-    choices = list(decision.options)
+    choices = [
+        c for c in decision.options if c != HELP_CHOICE
+    ]  # help is its own button, not an answer
     best = _recommended_choice(session, decision.question, choices)
     if best in choices:
         choices.remove(best)
         choices.insert(0, best)
-    options = [Option(c, recommended=(c == best)) for c in choices] + [Option(OWN_ANSWER, own=True)]
+    options = [Option(c, recommended=(c == best)) for c in choices]
+    if decision.question != PURPOSE_QUESTION:  # the purpose answer fills a fixed field
+        options.append(Option(OWN_ANSWER, own=True))
     return Question(f"{DECISION}:{decision.question}", DECISION, decision.question, tuple(options))
 
 
@@ -108,7 +113,7 @@ def _recommended_choice(session: UnderstandSession, question: str, choices: list
 
 
 def answer_problem(question: Question, option: str, text: str) -> str:
-    """"" when the answer is complete, else a plain sentence saying what is missing."""
+    """ "" when the answer is complete, else a plain sentence saying what is missing."""
     chosen = next((o for o in question.options if o.label == option), None)
     if chosen is None:
         return NO_OPTION

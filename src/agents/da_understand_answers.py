@@ -10,10 +10,12 @@ from datetime import UTC, datetime
 
 from agents import da_understand_rules as rules
 from agents.da_llm_client import LLMClient
+from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION
 from agents.da_question_popup import (
     ADD_CRITERION,
     ASK_SENIOR,
     CONFLICT,
+    DECISION,
     GAP,
     NOT_NEEDED,
     OWN_ANSWER,
@@ -23,9 +25,19 @@ from agents.da_question_popup import (
     popup_questions,
     save_answer,
 )
+from agents.da_understand_checks import refresh_scope_conflicts
 from agents.da_understand_flow import (
+    CUSTOM_ANSWER_LIMIT,
+    CUSTOM_TOO_LONG,
+    DECISION_NOT_APPLIED,
+    DECISION_STEP,
+    HELP_PREFIX,
     _accept_developer_text,
+    _advance,
+    _apply_result,
+    _audit_failure,
     _check_rules,
+    _interpret,
     _load_session,
     _run_gate,
     _store_rule_check,
@@ -38,6 +50,7 @@ from db_table_functions.db_tbl_da_understand import UnderstandError
 from pydantic_classes.da_models import STATUS_ESCALATION
 from pydantic_classes.da_request_record_models import (
     LIST_LENGTH_LIMIT,
+    Decision,
     RequestRecord,
     UnderstandSession,
     UnderstandView,
@@ -112,43 +125,98 @@ def _apply_answers(
     """All answers in one go: one chat message, the record changed, one rule check, the gate."""
     session = _load_session(settings.db_path, request_id, base_revision)
     questions = _require_questions(session)
-    record, lines, seniors = _build(session, questions)
-    checked = _check_rules(settings, session.model_copy(update={"record": record}), client)
+    record, lines, seniors = _build(session, questions, now)
+    decided = [q for q in questions if q.kind == DECISION]
+    # F1: every decision answer goes to the Understand AI in ONE call, with no lock held.
+    result = _interpret_decisions(settings, session, record, decided, client) if decided else None
+    final = refresh_scope_conflicts(result.record) if result is not None and result.ok else record
+    checked = _check_rules(settings, session.model_copy(update={"record": final}), client)
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         turn.say("developer", "\n".join([ANSWERS_HEAD, *lines]))
         turn.session.record = record
-        turn.session.last_changed_fields = [
-            name for name in RequestRecord.model_fields
-            if getattr(record, name) != getattr(session.record, name)
+        turn.session.pending_decisions = [
+            p for p in turn.session.pending_decisions
+            if f"{DECISION}:{p.question}" not in {q.key for q in decided}
         ]  # fmt: skip
+        turn.session.decisions_announced = max(0, turn.session.decisions_announced - len(decided))
+        carried = _changed(record, session.record)
         turn.session.question_answers, turn.session.popup_index = [], 0
         turn.session.popup_open = False
         turn.audit("developer", "popup_answers_applied", {"questions": len(questions)})
+        for question in decided:
+            turn.audit("developer", "decision_recorded", {"question": question.text})
         for conflict, reason in seniors:
             open_exception(turn, conflict, reason)
+        if result is not None and result.ok:
+            _apply_result(turn, result)
+            carried += [f for f in turn.session.last_changed_fields if f not in carried]
+        elif result is not None:
+            turn.say("assistant", DECISION_NOT_APPLIED)
+            _audit_failure(turn, DECISION_STEP, result)
+        turn.session.last_changed_fields = carried
         _store_rule_check(turn, *checked)
         if turn.request.status != STATUS_ESCALATION:
-            _run_gate(turn)
+            _advance(turn) if decided else _run_gate(turn)
     return get_understand_view(settings, request_id)
 
 
-def _build(session: UnderstandSession, questions: list[Question]):
+def _changed(new: RequestRecord, old: RequestRecord) -> list[str]:
+    return [n for n in RequestRecord.model_fields if getattr(new, n) != getattr(old, n)]
+
+
+def _interpret_decisions(settings, session, record, decided: list[Question], client):
+    """The one Understand AI call for all decision answers (F1). The questions and answers are
+    joined into one question text and one answer text."""
+    answers = {a.key: a for a in session.question_answers}
+    asked = "\n".join(q.text for q in decided)
+    given = "\n".join(f"{q.text} {answers[q.key].text or answers[q.key].option}" for q in decided)
+    waiting = [p for p in session.pending_decisions if f"{DECISION}:{p.question}" not in answers]
+    shown = session.model_copy(update={"record": record, "pending_decisions": waiting})
+    return _interpret(settings, shown, DECISION_STEP, asked, given, client)
+
+
+def _build(session: UnderstandSession, questions: list[Question], now: datetime | None = None):
     """The record after every answer, the chat lines, and the senior asks. Raises before any save
     when an answer cannot be applied."""
     record, lines, seniors = session.record, [], []
+    now = now or datetime.now(UTC)
     for number, question in enumerate(questions, 1):
         answer = answer_for(session, question)
         if answer is None:
             raise UnderstandError(NOT_FOUND)
-        record, line, senior = _apply_one(session, record, question, answer.option, answer.text)
+        if question.kind == DECISION:
+            record, line, senior = _apply_decision(record, question, answer, now)
+        else:
+            record, line, senior = _apply_one(
+                session, record, question, answer.option, answer.text
+            )  # fmt: skip
         lines.append(f"{_label(question, number)}: {line}")
         seniors += [senior] if senior else []
     return record, lines, seniors
 
 
 def _label(question: Question, number: int) -> str:
-    kind = {CONFLICT: "Conflict", GAP: "Gap"}.get(question.kind, "Question")
+    kind = {CONFLICT: "Conflict", GAP: "Gap", DECISION: "Decision"}.get(question.kind, "Question")
     return f"{kind} {number}"
+
+
+def _apply_decision(record: RequestRecord, question: Question, answer, now: datetime):
+    """One decision answer becomes a Decision on the record (the purpose answer also fills its
+    field). The Summary itself is updated by the one AI call that follows."""
+    question_text = question.key.removeprefix(f"{DECISION}:")
+    choice = answer.text if answer.option == OWN_ANSWER else answer.option
+    if len(choice) > CUSTOM_ANSWER_LIMIT:
+        raise UnderstandError(CUSTOM_TOO_LONG)
+    help_item = HELP_PREFIX + question_text
+    decision = Decision(question=question_text, choice=choice, decided_at=now)
+    values = record.model_dump() | {
+        "decisions": [*record.decisions, decision],
+        "open_items": [i for i in record.open_items if i != help_item],
+    }
+    new = RequestRecord.model_validate(values)
+    if question_text == PURPOSE_QUESTION:
+        new = new.model_copy(update={"output_consumer": PURPOSE_CHOICES[choice]})
+    return new, f"{question_text} → {choice}", None
 
 
 def _apply_one(session, record, question: Question, option: str, text: str):
