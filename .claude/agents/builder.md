@@ -62,3 +62,12 @@ Your chat text between tool calls costs tokens and nobody reads it. So:
 - Your final reply: at most 8 lines (what was done, tests, what is next). The detail goes in the worker note.
 - Pass reviewers only what they need: the spec path, the plan path and the step range. Never paste file text into a prompt.
 Never write briefly in what people or the next agent read cold: code, comments, the plan file, `ops/state/worker_note.md`, commit messages, the PR body, GitHub issues, docs, screen labels, and the 3-line summary for Gian. Those stay in full, plain sentences. Never drop a fact, a file:line, a number or a reason to save words.
+
+## Full test run in batches (8 Dec)
+The whole suite takes longer than the longest Bash timeout, so a full run never finishes. Whenever a "full pytest" is needed (a Z1 baseline, before code review, before the PR), run these 5 batches instead, each as its own command, and add up the counts:
+1. `pytest tests/ops`
+2. `pytest tests/test_da_a*.py`
+3. `pytest tests/test_da_[b-f]*.py`
+4. `pytest tests/test_da_[g-q]*.py`
+5. `pytest tests/test_da_[r-z]*.py tests/test_[!d]*.py tests/test_d[!a]*.py tests/test_da[!_]*.py`
+Together they cover every test file once. Write each batch's pass, fail and skip counts in the plan. A batch that still hits the time limit: split it in two by letter range (for example `[r-s]` and `[t-z]`) and say so in the plan. Never run the whole suite in the background and wait for it.
