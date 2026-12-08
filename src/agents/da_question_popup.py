@@ -8,6 +8,7 @@ last), and checks and keeps the answers on the session. The popup screen only dr
 from dataclasses import dataclass
 
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION, consumer_from_text
+from agents.da_rule_conflicts import LOGIC, same_result
 from agents.da_understand_rules import (
     EXCEPTION_MIN_CHARS,
     is_given_when_then,
@@ -55,7 +56,7 @@ class Question:
 
 def open_questions(session: UnderstandSession) -> list[Question]:
     """Conflicts first, then gaps, then open decisions (the purpose question is a decision)."""
-    questions = [_conflict_question(c) for c in open_conflicts(session)]
+    questions = [_conflict_question(c, session) for c in open_conflicts(session)]
     questions += [_gap_question(g) for g in open_gaps(session)]
     questions += [_decision_question(session, d) for d in session.pending_decisions]
     return questions
@@ -69,11 +70,22 @@ def popup_questions(session: UnderstandSession) -> list[Question]:
     return open_questions(session)
 
 
-def _conflict_question(conflict) -> Question:
+def _conflict_question(conflict, session: UnderstandSession) -> Question:
     options = [Option(ASK_SENIOR, needs_reason=True), Option(OWN_ANSWER, own=True)]
-    if conflict.fix.strip():  # a plain conflict may have advice only, nothing to paste
-        options.insert(0, Option(USE_WORDING, recommended=True))
     text = f"{conflict.criterion} conflicts with rule {conflict.rule}: {conflict.why}"
+    if conflict.rule == LOGIC:
+        text = f"{conflict.criterion} may expect the wrong result: {conflict.why}"
+    current = next((c.then for c in session.record.acceptance_criteria
+                    if c.id == conflict.criterion), "")  # fmt: skip
+    back = any(same_result(conflict.fix, old)
+               for old in session.replaced_results.get(conflict.criterion, []))  # fmt: skip
+    if back:  # G13 L2: the check wants a value he replaced; two checks disagree, so he decides
+        text = (
+            f"Two checks disagree about {conflict.criterion}: one suggests {current}, the other "
+            f"{conflict.fix}. Please write the correct result."
+        )
+    elif conflict.fix.strip():  # a plain conflict may have advice only, nothing to paste
+        options.insert(0, Option(USE_WORDING, recommended=True))
     return Question(
         f"{CONFLICT}:{conflict.criterion}:{conflict.rule}", CONFLICT, text, tuple(options),
         conflict.fix,

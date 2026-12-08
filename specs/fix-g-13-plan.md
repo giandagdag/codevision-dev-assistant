@@ -86,6 +86,17 @@ Behaviour -> existing test (found by test ID in the file, or by test name):
 - Gaps written in `tests/test_da_g13_pinned.py` (9 tests, green on untouched source): every conflict kind (CHARTER, LIB, ZONE, CONSISTENCY, rule ID) blocks Confirm through `open_conflicts`; an old or failed check blocks nothing; a blocked import in the summary text; the evidence-quote compare ignores case and punctuation (so step 4 keeps the old compare there).
 - Tables: no G13 step changes a table; Z6 old rows are step 3.
 
+## Step 5 notes
+
+Built: `LOGIC` constant and `same_result` in `da_rule_conflicts.py` (`_rule_exists` accepts LOGIC);
+prompt sentence in `src/data/da_rule_check_prompt.md` (a data file, added to Touch: it is the prompt);
+LOGIC chat line in `da_understand_rules.py`; loop breaker in `da_question_popup.py` and history
+(`replaced_results`, `_with_replaced`) in `da_understand_answers.py` and the session model. Only
+acceptance-criterion "then" values are tracked (not SUMMARY or DD wording). The popup path records
+history; the old chat "Change it myself" path does not. Tests: `tests/test_da_g13_logic.py` (6).
+Batch 4 (g-q): 692 passed (includes R2 8 and R3 3). Batch 5 ran in the background past the time
+limit with no failure shown up to 91%; ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is

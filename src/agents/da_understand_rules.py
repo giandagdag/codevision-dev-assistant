@@ -7,7 +7,7 @@ reads that result: the lines that block Confirm, the buttons, and what a button 
 import re
 
 from agents.da_rule_check_agent import COULD_NOT_RUN
-from agents.da_rule_conflicts import SUMMARY, record_fingerprint, same_criterion
+from agents.da_rule_conflicts import LOGIC, SUMMARY, record_fingerprint, same_criterion
 from pydantic_classes.da_request_record_models import (
     LIST_ITEM_LIMIT,
     LIST_LENGTH_LIMIT,
@@ -208,6 +208,10 @@ def _current(session: UnderstandSession) -> bool:
 
 
 def _conflict_line(number: int, conflict: RuleConflict) -> str:
+    if conflict.rule == LOGIC:  # G13 L3: no coding rule is named
+        line = f"{number}. {conflict.criterion} may expect the wrong result: "
+        line += conflict.why.rstrip(". ") + "."
+        return f"{line} Suggested: {conflict.fix}" if conflict.fix.strip() else line
     title = f" ({conflict.title})" if conflict.title else ""
     line = f"{number}. {conflict.criterion} conflicts with rule {conflict.rule}{title}: "
     line += conflict.why.rstrip(". ") + "."

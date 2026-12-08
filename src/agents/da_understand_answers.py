@@ -134,6 +134,7 @@ def _apply_answers(
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         turn.say("developer", "\n".join([ANSWERS_HEAD, *lines]))
         turn.session.record = record
+        turn.session.replaced_results = _with_replaced(session.record, record, turn.session)
         turn.session.pending_decisions = [
             p for p in turn.session.pending_decisions
             if f"{DECISION}:{p.question}" not in {q.key for q in decided}
@@ -162,6 +163,16 @@ def _apply_answers(
         if turn.request.status != STATUS_ESCALATION:
             _advance(turn) if decided else _run_gate(turn)
     return get_understand_view(settings, request_id)
+
+
+def _with_replaced(old: RequestRecord, new: RequestRecord, session) -> dict[str, list[str]]:
+    """G13 L2: the session's history plus every criterion "then" this answer replaced."""
+    history = {k: list(v) for k, v in session.replaced_results.items()}
+    now_then = {c.id: c.then for c in new.acceptance_criteria}
+    for item in old.acceptance_criteria:
+        if item.id in now_then and now_then[item.id] != item.then:
+            history.setdefault(item.id, []).append(item.then)
+    return history
 
 
 def _changed(new: RequestRecord, old: RequestRecord) -> list[str]:

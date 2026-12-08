@@ -288,6 +288,9 @@ class UnderstandSession(_Shape):
     # button-style session that waits at the correction step opens with the popup showing (Q12).
     popup_open: bool = True
     answered_gaps: list[str] = Field(default_factory=list)
+    # Fix G13 L2: per criterion, the "then" values the developer replaced in this request, so a
+    # later check cannot suggest one back (loop breaker). Old sessions read as empty.
+    replaced_results: dict[str, list[str]] = Field(default_factory=dict)
     # Stored in its own column; goes up by 1 with every save (stale-save protection, rule R7).
     revision: int = Field(default=1, ge=1)
 

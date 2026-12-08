@@ -25,6 +25,7 @@ from pydantic_classes.da_rulebook_models import Rulebook
 logger = get_logger(__name__)
 
 SUMMARY = "SUMMARY"
+LOGIC = "LOGIC"  # G13 L3: the expected result does not follow from the given input
 
 # A library named on purpose: "import X" written like code (line start or after a backtick) or
 # "the X library". Mid-sentence "import daily rates" and "loan package" are ordinary bank words, so
@@ -166,6 +167,11 @@ def _norm_text(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.lower()))
 
 
+def same_result(first: str, second: str) -> bool:
+    """G13 L2: two result texts are the same after _norm (numbers keep their sign)."""
+    return _norm(first) == _norm(second)
+
+
 def same_criterion(first, second) -> bool:
     """G12 Q5: Given, When and Then equal after _norm. Works on criteria or on three-part text."""
     return _criterion_key(first) == _criterion_key(second)
@@ -292,6 +298,8 @@ def _library_refused(name: str, rulebook: Rulebook) -> bool:
 def _rule_exists(rule: str, rulebook: Rulebook) -> bool:
     if len(rule) > TEXT_MAX:  # the cite is stored and audited: a long one is not a rule ID
         return False
+    if rule == LOGIC:  # G13 L3: "the expected result is wrong" cites no coding rule
+        return True
     kind, _, rest = rule.partition(":")
     if not rest:
         return rule in {item.rule_id for item in rulebook.rules}
