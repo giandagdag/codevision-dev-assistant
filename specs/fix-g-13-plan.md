@@ -298,6 +298,19 @@ step 9b change ("I need help" is the last option), fixed here. New: `tests/test_
 Results: tests/ops: not rerun (no file it tests changed); a: 780 (after 7 fixes); b-f: 1031 + 1 xpassed
 (after fix); g-q: 757; r-s: 1082 (2 fixed, rerun passed); t-z + db_tbl: 736. Ruff clean.
 
+## Step 11c notes
+
+Built: the Coding standards card "Approved libraries" is now "Notes (no longer used for checks)"
+(edit and read view; the field and its saving are unchanged, so an old rulebook loads). The read view
+has a new "Installed on the server" card (`installed_card`, `installed_view` in `da_admin_coding_tab.py`):
+name and version in Code boxes (the AF-2 label scan skips code), search box, time read (Singapore time),
+Check again. `installed_list_action` and `_register_installed` in `da_admin_page_callbacks.py` (Admin
+only). The edit form shows only the Notes table, not the installed list. Files beyond Touch: none
+(`da_admin_forms.py`, `da_admin_labels.py` needed no change). Old test edited on purpose (spec K7):
+`test_da_admin_rule_screen.py` split text. New: `tests/test_da_g13_admin_installed.py` (3).
+Results: all `tests/test_da_admin*.py` plus R2 and R3: 503, 2 failed (label scan, package names) then fixed;
+rerun of label scan, rule screen and the new file: 22 passed. Ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is

@@ -1222,6 +1222,7 @@ def register_da_admin_page_callbacks(app) -> None:
     )
 
     register_tag_history_callbacks(app)
+    _register_installed(app)
 
     @app.callback(
         Output(SONAR_STATUS, "children"),
@@ -1236,6 +1237,38 @@ def register_da_admin_page_callbacks(app) -> None:
         chosen = get_active_version(settings.db_path).rulebook.policy.sonar_severity_map
         # pill, banner and table all show the new list at once
         return message, source_pill(load_snapshot()), sonar_sample_view(chosen)
+
+
+def installed_list_action(settings: Settings, query, again: bool):
+    """Admin only. The search box filters the list; Check again reads it fresh first."""
+    from agents.da_installed_packages import check_again, installed_packages
+    from layouts.da_admin_coding_tab import installed_view
+
+    if not is_admin(settings, settings.developer_id):
+        raise PreventUpdate
+    found = check_again(settings) if again else installed_packages(settings)
+    return installed_view(found, query or "")
+
+
+def _register_installed(app) -> None:
+    from layouts.da_admin_coding_tab import (
+        INSTALLED_AGAIN_BTN,
+        INSTALLED_LIST_ID,
+        INSTALLED_SEARCH_ID,
+    )
+
+    @app.callback(
+        Output(INSTALLED_LIST_ID, "children"),
+        Input(INSTALLED_SEARCH_ID, "value"),
+        Input(INSTALLED_AGAIN_BTN, "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def installed_list(query, _clicks):
+        from dash import ctx
+
+        return installed_list_action(
+            get_admin_settings(), query, ctx.triggered_id == INSTALLED_AGAIN_BTN
+        )
 
 
 def sonar_refresh_action(settings: Settings, clicks):
