@@ -16,7 +16,13 @@ from pydantic_classes.da_build_models import (
     RoundRecord,
     TestOutcome,
 )
-from tests.da_build_play import RecordingFactory, progress_of, ready_with_workspace, rounds_of
+from tests.da_build_play import (
+    RecordingFactory,
+    answer_package_question,
+    progress_of,
+    ready_with_workspace,
+    rounds_of,
+)
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
 
@@ -87,6 +93,7 @@ def test_np5_resume_twice_leaves_one_layer_a_and_one_layer_b_line(make_settings,
     flow.start_build(settings, request_id, flow.get_revision(settings, request_id))
     assert loop.run_build(settings, request_id, factory) == "interrupted"
     for _ in range(2):
+        answer_package_question(settings, request_id)  # G13 K3: the stop asks, the resume waits
         flow.try_again(settings, request_id, flow.get_revision(settings, request_id))
         assert loop.run_build(settings, request_id, factory) == "interrupted"
 

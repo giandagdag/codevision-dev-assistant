@@ -13,6 +13,7 @@ from agents import da_understand_rules as rules
 from agents.da_advice_reword import new_wording
 from agents.da_gap_answer import UNREADABLE_LINE, plain_gap_answer
 from agents.da_llm_client import LLMClient
+from agents.da_package_question import BUILD_ASK
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION
 from agents.da_question_popup import (
     ADD_CRITERION,
@@ -23,6 +24,8 @@ from agents.da_question_popup import (
     GAP,
     NOT_NEEDED,
     OWN_ANSWER,
+    PACKAGE,
+    USE_ALTERNATIVE_PREFIX,
     USE_WORDING,
     Question,
     answer_for,
@@ -109,7 +112,8 @@ def popup_next(
     problem = save_answer(trial, questions[index], option, text)
     if problem:
         raise UnderstandError(problem)
-    if index == len(questions) - 1:
+    packages = questions[0].kind == PACKAGE  # K3: asked after a build stopped, nothing else open
+    if index == len(questions) - 1 and not packages:
         _build(trial, questions)
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         problem = save_answer(turn.session, questions[index], option, text)
@@ -119,7 +123,39 @@ def popup_next(
         turn.session.last_changed_fields = []
     if index < len(questions) - 1:
         return get_understand_view(settings, request_id)
+    if packages:
+        return _apply_packages(settings, request_id, base_revision + 1, now)
     return _apply_answers(settings, request_id, base_revision + 1, client, now)
+
+
+def _apply_packages(
+    settings: Settings, request_id: str, base_revision: int, now: datetime
+) -> UnderstandView:
+    """G13 K3 Finish: an alternative becomes a note for the Builder, "Ask to install" opens the
+    Admin item, "I need help" joins the help item. A question left on help stays open."""
+    session = _load_session(settings.db_path, request_id, base_revision)
+    questions = _require_questions(session)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        left = []
+        for issue, question in zip(session.package_issues, questions, strict=True):
+            given = answer_for(session, question)
+            if asked_help(session, question):
+                open_help(turn, question.text, given.text)
+                left.append(issue)
+            elif given.option.startswith(USE_ALTERNATIVE_PREFIX):
+                turn.session.package_choices.append(
+                    f"Use {issue.alternative} instead of {issue.name}: {issue.name} is not "
+                    "installed on the server."
+                )
+                turn.say("developer", f"Use {issue.alternative} instead of {issue.name}.")
+                turn.audit("developer", "package_alternative_chosen", {"package": issue.name})
+            else:
+                conflict = RuleConflict(BUILD_ASK, f"LIB:{issue.name}", "not installed", "")
+                open_install(turn, conflict, given.text)
+        turn.session.package_issues = left
+        turn.session.question_answers, turn.session.popup_index = [], 0
+        turn.session.popup_open = bool(left)
+    return get_understand_view(settings, request_id)
 
 
 def popup_back(

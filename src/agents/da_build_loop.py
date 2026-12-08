@@ -70,9 +70,11 @@ from agents.da_load_errors import (
     clean_result,
     is_system_pause,
     load_failed_text,
+    missing_module,
     pause_text,
 )
 from agents.da_model_label import model_label
+from agents.da_package_question import ask_about_package, session_or_none
 from agents.da_refine_merge import his_lines, marker_text, plan_merge
 from agents.da_sandbox import run_tests
 from agents.da_sandbox_python import test_python
@@ -171,10 +173,11 @@ RERUN_STEPS = ("b_done", "b_written", "b_write_stopped")
 class _Paused(Exception):
     """The build cannot go on for a reason that is not the code's fault (no round is used)."""
 
-    def __init__(self, kind: str, message: str):
+    def __init__(self, kind: str, message: str, package: str = ""):
         super().__init__(message)
         self.kind = kind  # "interrupted" or "unable"
         self.message = message
+        self.package = package  # G13 K3: the package this stop is about, so the question is asked
 
 
 class _Cancelled(Exception):
@@ -292,7 +295,10 @@ class _Run:
         except _Cancelled:
             return "cancelled"
         except _Paused as paused:
-            return self._pause(paused.kind, paused.message)
+            kind = self._pause(paused.kind, paused.message)
+            if paused.package:
+                ask_about_package(self.settings, self.request_id, paused.package)
+            return kind
         except Exception as error:  # noqa: BLE001 - a thread must never die silently
             logger.exception("The build stopped on an unexpected error.")
             if not hasattr(self, "inp"):
@@ -395,6 +401,11 @@ class _Run:
             plans = {p.plan_version: p for p in read_test_plans(conn, self.request_id)}
             approach = versions[state.approach_version]
             record = read_confirmed_record(conn, self.request_id, request.version)
+            session = session_or_none(conn, self.request_id)
+            if record is not None and session is not None and session.package_choices:
+                # G13 K3: "Use X instead of Y" travels like a rule note (the record is append-only)
+                notes = [*record.rule_notes, *session.package_choices]
+                record = record.model_copy(update={"rule_notes": notes})
             number = state.build_number
             starts = {}
             for item in approach.plan.files:
@@ -751,7 +762,8 @@ class _Run:
             if again:  # G13 K5: the same package refused twice: stop, no round is used
                 self._record_round(number, layer_a, None, contract, tests, referee_only=True)
                 owner = test_python(self.settings).owner
-                raise _Paused("interrupted", MISSING_LIBRARY_TEXT.format(module=again, who=owner))
+                text = MISSING_LIBRARY_TEXT.format(module=again, who=owner)
+                raise _Paused("interrupted", text, again)
             return self._record_round(number, layer_a, None, contract, tests)
         layer_b = self._layer_b(tests)
         # Fix D1 (D1-4): code tests only once the requirement tests pass.
@@ -1181,7 +1193,11 @@ class _Run:
                     )
         self.inp.rounds.append(record)
         if unproven:
-            raise _Paused("interrupted", pause_text(layer_b, test_python(self.settings).owner))
+            error = layer_b.load_error if layer_b is not None else None
+            package = missing_module(error) if error and error.fault == "missing_library" else ""
+            raise _Paused(
+                "interrupted", pause_text(layer_b, test_python(self.settings).owner), package
+            )
         return passed
 
     # --- a check run: Check my edits (Phase 8 spec section 3) ---

@@ -399,6 +399,25 @@ trigger to the escalation counts). Ruff clean. Smoke check passed. AF-2 label sc
 (`test_da_admin_label_scan.py`, G10, G11) passed in the batches. Screenshots: not taken (headless run, no
 display); listed as skipped.
 
+## Gian's answers on #134 (built after review round 1)
+
+1. K3 question after the K5 second refusal and after the K6 stop, in the existing popup. Built:
+   `PackageIssue` and `UnderstandSession.package_issues`/`package_choices`; new
+   `da_package_question.py` (`ask_about_package`, `alternative_for`, `session_or_none`);
+   `da_build_loop.py` (`_Paused.package`, the ask after the stop; the Build reads the choices as rule
+   notes in `_load`); `da_build_flow.py` (Build and Try again refuse while a question is open);
+   `da_question_popup.py` (`package_question`, `popup_questions` shows it); `da_understand_answers.py`
+   (`_apply_packages` on Finish: alternative = chat line + note, Ask to install = the Admin item,
+   I need help keeps it open); `da_package_actions.py` (an Admin "Installed" for a build-stage ask does
+   not send the session back to the checkpoint); `da_developer_assistant_page_callbacks.py` (the popup
+   is also drawn on the build screen). The alternative is only a name the design-advice items already
+   hold (`advice_open`) and `allowed()` accepts; none -> the option is hidden. No new AI call.
+   Tests: `test_da_g13_package_question.py` (10), `test_da_g13_package_popup_draw.py` (1);
+   `test_da_load_errors.py` edited on purpose (spec K6: the stop now asks, so a resume waits for the answer).
+2. Inbox Admin tab and screenshots parked (`specs/parked-items.md` G13-a, G13-b; G16 retakes popup shots).
+3. `DA_ADMIN_IDS` decides the Admin at work too: `is_admin`, `admins_available`, `is_inbox_admin` no longer
+   check `admin_source`. Tests edited on purpose: `test_da_admin_access.py`, `test_da_g13_route.py`.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is

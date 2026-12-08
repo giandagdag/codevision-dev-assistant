@@ -33,9 +33,7 @@ def is_configured() -> bool:
 
 
 def admins_available() -> bool:
-    return _settings is not None and _settings.admin_source != "codevision" and bool(
-        _settings.admin_ids
-    )
+    return _settings is not None and bool(_settings.admin_ids)
 
 
 def is_admin_user(user_id: str) -> bool:

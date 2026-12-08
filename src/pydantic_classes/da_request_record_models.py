@@ -257,6 +257,14 @@ class AutoReword(_Shape):
     conflict: RuleConflict
 
 
+class PackageIssue(_Shape):
+    """G13 K3: a package the plan or the build needs that the server does not have. `alternative`
+    is an installed package the design-advice check already named ("" when it named none)."""
+
+    name: str
+    alternative: str = ""
+
+
 class UnderstandSession(_Shape):
     """The working state of one unfinished conversation, like a work file between screens."""
 
@@ -305,6 +313,10 @@ class UnderstandSession(_Shape):
     replaced_results: dict[str, list[str]] = Field(default_factory=dict)
     # Fix G13 L7: rewordings applied without a question that can still be undone (old = none).
     auto_rewords: list[AutoReword] = Field(default_factory=list)
+    # Fix G13 K3: packages the build could not use, asked about in the popup (old = none).
+    package_issues: list[PackageIssue] = Field(default_factory=list)
+    # The notes "Use X instead of Y" he chose; the Build reads them with the rule notes.
+    package_choices: list[str] = Field(default_factory=list)
     # Stored in its own column; goes up by 1 with every save (stale-save protection, rule R7).
     revision: int = Field(default=1, ge=1)
 

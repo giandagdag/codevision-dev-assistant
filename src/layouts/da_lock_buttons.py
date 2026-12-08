@@ -56,6 +56,7 @@ def _explained(part, reason_for):
         if getattr(inner, "className", "") == OFF_CLASS:
             return part  # already explained
     if isinstance(part, dmc.Button):
-        return off_hint(part, reason_for(part)) if part.disabled else part
+        # a Button built with no `disabled` argument has no such attribute at all
+        return off_hint(part, reason_for(part)) if getattr(part, "disabled", False) else part
     explain_disabled(part, reason_for)
     return part

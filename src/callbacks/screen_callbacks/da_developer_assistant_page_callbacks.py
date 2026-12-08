@@ -574,11 +574,12 @@ def _draw_page(search: str | None, refresh: int | None):
                     if workspace is not None
                     else None
                 )
-                return render_approach_workspace(
+                page = render_approach_workspace(
                     view, discovery, approach, workspace, build, refine, history, panel,
                     enhance=approach_extras(settings, request_id, enhance),
                     handoff=handoff,
                 )
+                return _with_popup(page, settings, view)  # G13 K3: the package question
             # A requirement lane runs Discover again; the Refine bar replaces its buttons.
             lane_bar = get_refine_bar(settings, request_id)
             extras = discover_extras(settings, discovery, enhance)

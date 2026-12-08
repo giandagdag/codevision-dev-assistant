@@ -69,11 +69,11 @@ def test_nobody_at_all_sends_nothing_and_locks_nothing(make_settings, request_id
     assert NOBODY_WORDS in _chat(settings.db_path, request_id)
 
 
-def test_work_setting_without_a_source_means_nobody(make_settings, request_id):
+def test_work_setting_reads_the_same_admin_list(make_settings, request_id):
     settings = make_settings(admin_source="codevision", admin_ids=("boss-01",))
-    routing.configure_admins(settings)
+    routing.configure_admins(settings)  # Gian, #134: DA_ADMIN_IDS at work too, for now
 
-    assert not _help(settings.db_path, request_id).opened
+    assert _help(settings.db_path, request_id).opened
 
 
 def test_a_request_locked_for_nobody_unlocks_when_opened(make_settings):  # G13-14

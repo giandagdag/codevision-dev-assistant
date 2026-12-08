@@ -26,6 +26,8 @@ USE_WORDING = "Use the suggested wording"
 ASK_SENIOR = "Ask a senior for an exception"
 ADD_CRITERION = "Add the suggested criterion"
 ASK_INSTALL_PREFIX = "Ask to install "
+USE_ALTERNATIVE_PREFIX = "Use an installed alternative: "
+PACKAGE = "package"
 NOT_NEEDED = "Not needed"
 OWN_ANSWER = "My own answer"
 REASON_TOO_SHORT = f"Please type a reason of at least {EXCEPTION_MIN_CHARS} characters."
@@ -67,8 +69,25 @@ def open_questions(session: UnderstandSession) -> list[Question]:
     questions += [_conflict_question(c, session) for c in open_conflicts(session)]
     questions += [_gap_question(g) for g in open_gaps(session)]
     questions += [_decision_question(session, d) for d in session.pending_decisions]
+    return _finish(session, questions)
+
+
+def _finish(session: UnderstandSession, questions: list[Question]) -> list[Question]:
     questions = [_with_fallback(session, q) for q in questions]
     return [replace(q, options=(*q.options, Option(NEED_HELP, help=True))) for q in questions]
+
+
+def package_question(issue) -> Question:
+    """G13 K3: a package that is not installed, asked after the build stopped on it. The installed
+    alternative is offered only when the design-advice check named one (never made up here)."""
+    options = [Option(f"{ASK_INSTALL_PREFIX}{issue.name} on the server", needs_reason=True)]
+    if issue.alternative:
+        options.insert(0, Option(f"{USE_ALTERNATIVE_PREFIX}{issue.alternative}", recommended=True))
+    text = (
+        f"The package {issue.name} is needed but not installed on the server. The build waits "
+        "until you answer."
+    )
+    return Question(f"{PACKAGE}:{issue.name}", PACKAGE, text, tuple(options))
 
 
 def _with_fallback(session: UnderstandSession, question: Question) -> Question:
@@ -93,6 +112,8 @@ def asked_help(session: UnderstandSession, question: Question) -> bool:
 def popup_questions(session: UnderstandSession) -> list[Question]:
     """What the popup asks: everything open at the correction step (conflicts, gaps) and at the
     decision step (decisions, and any conflict or gap still open). F1: one popup, one AI call."""
+    if session.package_issues:  # K3: after the build stopped; nothing else is open then
+        return _finish(session, [package_question(i) for i in session.package_issues])
     if session.step not in ("correction", "decision"):
         return []
     return open_questions(session)

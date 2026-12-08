@@ -39,7 +39,7 @@ def is_senior(settings: Settings, user_id: str) -> bool:
 def is_inbox_admin(settings: Settings, user_id: str) -> bool:
     """G13 K4: an Admin who is no senior may open the Inbox and answer package install asks only."""
     who = (user_id or "").strip()
-    return settings.admin_source != "codevision" and bool(who) and who in settings.admin_ids
+    return bool(who) and who in settings.admin_ids
 
 
 def can_open_inbox(settings: Settings, user_id: str) -> bool:

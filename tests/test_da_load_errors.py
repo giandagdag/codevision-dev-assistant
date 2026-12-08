@@ -13,8 +13,10 @@ from pydantic_classes.da_build_models import LayerAProblem, LayerAResult, LayerB
 from tests.da_build_play import (
     CREATE,
     RecordingFactory,
+    answer_package_question,
     build_state,
     chat,
+    open_package_issues,
     ready_with_workspace,
     rounds_of,
 )
@@ -143,7 +145,12 @@ def test_np1_a_missing_library_pauses_without_a_round_and_resume_never_calls_the
     assert any(t.startswith(prefix) for t in said)
     assert not any(t.startswith("The build paused:") for t in said)
     calls = len(factory.code_calls())
+    # G13 K3 (Gian, #134): the stop asks the package question, and the build waits for it
+    assert [i.name for i in open_package_issues(settings, request_id)] == ["openpyxl"]
+    with pytest.raises(flow.BuildError, match="package question"):
+        flow.try_again(settings, request_id, flow.get_revision(settings, request_id))
     for _ in range(2):  # Resume twice: the AI is never asked, no round is used
+        answer_package_question(settings, request_id)  # the stop asks again each time
         flow.try_again(settings, request_id, flow.get_revision(settings, request_id))
         assert loop.run_build(settings, request_id, factory) == "interrupted"
     assert len(factory.code_calls()) == calls
@@ -167,6 +174,7 @@ def test_g13_k5_the_same_package_refused_twice_stops_and_the_second_round_is_fre
     said = chat(settings, request_id, "assistant")
     assert any(t.startswith("Stopped: yaml2 is needed but not installed") for t in said)
     assert loop._rounds_used(rounds_of(settings, request_id)) == 1  # the first refusal only
+    assert [i.name for i in open_package_issues(settings, request_id)] == ["yaml2"]  # K3
 
 
 def test_g3_8_with_codevisions_python_set_the_words_name_it(
