@@ -22,7 +22,9 @@ from agents.da_question_popup import (
     USE_WORDING,
     Question,
     answer_for,
+    find_question,
     popup_questions,
+    recommended_label,
     save_answer,
 )
 from agents.da_understand_checks import refresh_scope_conflicts
@@ -76,12 +78,17 @@ def popup_next(
     base_revision: int,
     client: LLMClient | None = None,
     now: datetime | None = None,
+    key: str = "",
 ) -> UnderstandView:
-    """Save the answer to the question on screen. On the last one, apply all the answers."""
+    """Save the answer to the question on screen (found by its `key`, G13 Q1). Without an option
+    the recommended one counts (Q2). On the last one, apply all the answers."""
     now = now or datetime.now(UTC)
     session = _load_session(settings.db_path, request_id, base_revision)
     questions = _require_questions(session)
-    index = min(session.popup_index, len(questions) - 1)
+    index = find_question(questions, key, session.popup_index)
+    if index < 0:
+        raise UnderstandError(NOT_FOUND)
+    option = option or recommended_label(questions[index])
     text = text.strip()
     if text:
         text = _accept_developer_text(text)  # same checks as any message (R8, R9)

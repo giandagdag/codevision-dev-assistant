@@ -6,6 +6,7 @@ All words are constants, so the label scan can read them.
 """
 
 import dash_mantine_components as dmc
+from dash import dcc
 
 from agents.da_question_popup import Option, Question
 from pydantic_classes.da_request_record_models import QuestionAnswer
@@ -17,6 +18,7 @@ QUESTION_ERROR_ID = "da-question-error"
 QUESTION_BACK_ID = "da-question-back"
 QUESTION_NEXT_ID = "da-question-next"
 QUESTION_REOPEN_ID = "da-question-reopen"
+QUESTION_KEY_ID = "da-question-key"
 
 TITLE_TEXT = "Question {number} of {total}"
 BACK_LABEL = "Back"
@@ -71,15 +73,19 @@ def question_modal(
     question = questions[index]
     answer = answers.get(question.key)
     chosen = _chosen(question, answer)
+    # G13 Q2: with no answer yet the recommended option is already selected, and Next or Finish
+    # takes it as it stands.
+    shown = chosen or next((o for o in question.options if o.recommended), None)
     last = index == len(questions) - 1
     body = [
+        dcc.Store(id=QUESTION_KEY_ID, data=question.key),  # G13 Q1: answers go to this question
         dmc.Text(question.text, id="da-question-body", size="sm", fw=600, mb="xs"),
         dmc.Text(f"{DETAIL_LABEL}: {question.detail}", size="sm", mb="xs")
         if question.detail.strip()
         else None,
         dmc.RadioGroup(
             id=QUESTION_OPTIONS_ID,
-            value=chosen.label if chosen is not None else None,
+            value=shown.label if shown is not None else None,
             children=dmc.Stack(
                 [dmc.Radio(label=o.shown, value=o.label) for o in question.options], gap="xs"
             ),

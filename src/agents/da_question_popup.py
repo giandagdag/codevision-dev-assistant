@@ -70,6 +70,19 @@ def popup_questions(session: UnderstandSession) -> list[Question]:
     return open_questions(session)
 
 
+def recommended_label(question: Question) -> str:
+    """G13 Q2: the label of the recommended option, or "" when the question has none."""
+    return next((o.label for o in question.options if o.recommended), "")
+
+
+def find_question(questions: list[Question], key: str, fallback: int) -> int:
+    """G13 Q1: the position of the question the screen drew, found by its key and not by its place
+    in the list. No key (an old screen) uses `fallback`; a key that is gone gives -1."""
+    if not key:
+        return min(fallback, len(questions) - 1)
+    return next((i for i, q in enumerate(questions) if q.key == key), -1)
+
+
 def _conflict_question(conflict, session: UnderstandSession) -> Question:
     options = [Option(ASK_SENIOR, needs_reason=True), Option(OWN_ANSWER, own=True)]
     text = f"{conflict.criterion} conflicts with rule {conflict.rule}: {conflict.why}"

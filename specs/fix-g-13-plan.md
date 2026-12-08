@@ -116,6 +116,35 @@ Extra file in Touch: `da_understand_rules.py` (note lines, prompt head). Results
 tests/ops + a: 1454; b-f: 1032 + 1 xpassed; g-q: 698 passed after 3 fixes (701 total, rerun of the 3
 files passed); r-t: 1259; u-z + db_tbl: 554 passed after the 5 fixes (rerun of the 2 files passed).
 
+## Step 7 notes
+
+Built: `is_pure_reword` (numbers, quoted text, error types, file names, formats, libraries kept)
+in `da_rule_conflicts.py`; `apply_rewords`, `undo_reword`, `undo_buttons` in `da_understand_rules.py`;
+`AutoReword` model and `UnderstandSession.auto_rewords` (old sessions read as empty); `_store_rule_check`
+applies the reword, says "I reworded AC-n to follow <rule>: <text>", audits `auto_reword`;
+`_undo_reword` in the flow (audit `auto_reword_undone`); the Undo button is a normal choice at the
+correction and checkpoint steps. A reword during Proceed stops at the checkpoint (it does not confirm)
+so he can read it and Undo. Only blocking rule-ID conflicts are applied; CHARTER, LIB, ZONE,
+CONSISTENCY, LOGIC and notes stay as before. Old tests edited on purpose (spec L7: their fake fix was a
+pure reword and would now apply by itself; they now carry a new quoted text): `test_da_understand_rules.py`,
+`test_da_g9_inbox_browser.py`, `test_da_rule_exceptions.py`, `test_da_understand_answers.py`. New tests:
+`tests/test_da_g13_reword.py` (4). Results: tests/ops + a: 1459; b-f: 1032 + 1 xpassed; g-q: 705;
+r-z + db_tbl: one failure (answers file, fixed, rerun 7 passed); the tail of the batch (workspace and
+db_tbl files) did not change and was cut by the time limit.
+
+## Step 8 notes
+
+Built: `Question` is found by its key, not its place (`find_question`, `Store` `da-question-key` in
+the popup, passed through `handle_popup`/`popup_next` as `key`; an old screen without a key falls back
+to the place; a key that is gone is refused with "That question is not open any more"). The recommended
+option is preselected when no answer exists; Next or Finish with no option takes it (`recommended_label`).
+Deviation, on purpose: the spec says "stored when drawn". A save on draw would bump the session revision
+and make the open page stale, so the answer is stored by Next or Finish from the preselected value (and
+from the server fallback when the value did not arrive). The outcome the spec tests (open, press Finish,
+the answer is sent) is proven. Files beyond the Touch list: `da_understand_answers.py` (popup_next key).
+New tests: `tests/test_da_g13_popup_keys.py` (5), `tests/test_da_g13_popup_browser.py` (1, Playwright,
+ran: 4 passed with the G9 browser file, 0 skipped).
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is
