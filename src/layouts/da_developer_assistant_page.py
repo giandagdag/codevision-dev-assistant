@@ -41,6 +41,7 @@ from agents.da_understand_flow import (
     OPTIONAL_QUESTION,
     PROCEED_OPTION,
 )
+from agents.da_workspace_flow import CHANGE_FOLDER_KEY
 from layouts.da_approach_panel import approach_panel
 from layouts.da_build_panel import build_tab, poll_interval, tests_tab
 from layouts.da_capability_map_view import map_link
@@ -1057,8 +1058,12 @@ def refine_buttons(refine: RefineBox) -> list:
 def _workspace_buttons(workspace: WorkspaceView) -> dmc.Box:
     """The folder buttons of this workspace step. Browser-run buttons start JavaScript; the
     server-run ones (Change the approach, Get help) use the normal choice-button path."""
+    # G13 P7-6: Change folder is a light button; the folder-picking buttons stay filled.
     shown = [
-        parts.choice_button(label, ws_button_id(key, "bar"), parts.PRIMARY)
+        parts.choice_button(
+            label, ws_button_id(key, "bar"),
+            parts.NORMAL if key == CHANGE_FOLDER_KEY else parts.PRIMARY,
+        )
         for key, label in workspace.browser_buttons
     ]
     if workspace.step == "start":
@@ -1083,8 +1088,9 @@ def _workspace_buttons(workspace: WorkspaceView) -> dmc.Box:
         shown.append(reconnect)
     if workspace.step == "ws_ready":
         # Browser-run: the page re-scans your folder first (B1), then the server starts the build.
-        shown.append(
-            parts.choice_button(BUILD_LABEL, ws_button_id(BUILD_KEY, "bar"), parts.PRIMARY)
+        # P7-6: Build comes first, so it is the first button read; Change folder follows.
+        shown.insert(
+            0, parts.choice_button(BUILD_LABEL, ws_button_id(BUILD_KEY, "bar"), parts.PRIMARY)
         )
     note = workspace.note or WORKSPACE_NOTES.get(workspace.step, "")
     return dmc.Box(

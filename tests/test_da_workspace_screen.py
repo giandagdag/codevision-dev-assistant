@@ -181,9 +181,9 @@ def test_5_31_download_mode_at_ready_offers_zip_and_upload_in_the_bar_only(setti
 
     assert flow.get_workspace_view(settings, request_id).step == "ws_ready"
     assert button_labels(tree, panel.WS_BTN_TYPE) == [
+        "Build",  # G13 P7-6: Build first; in download mode the pre-build re-scan is the upload
         "Download ZIP",
         "Upload folder to re-scan",
-        "Build",  # in download mode the pre-build re-scan is the upload (JavaScript)
     ]
     assert components(by_id(tree, "da-ws-chip"), "Button") == []
     assert "Download mode" in chip_text(tree)

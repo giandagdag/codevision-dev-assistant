@@ -5,6 +5,7 @@ questions (conflicts, gaps, open decisions), the options per kind (recommended f
 last), and checks and keeps the answers on the session. The popup screen only draws it.
 """
 
+import uuid
 from dataclasses import dataclass, replace
 
 from agents import da_understand_advice as advice
@@ -15,7 +16,10 @@ from agents.da_understand_rules import (
     open_conflicts,
     open_gaps,
 )
+from da_logging import get_logger
 from pydantic_classes.da_request_record_models import QuestionAnswer, UnderstandSession
+
+logger = get_logger(__name__)
 
 RECOMMENDED_TAG = " (Recommended)"
 USE_WORDING = "Use the suggested wording"
@@ -62,7 +66,21 @@ def open_questions(session: UnderstandSession) -> list[Question]:
     questions += [_conflict_question(c, session) for c in open_conflicts(session)]
     questions += [_gap_question(g) for g in open_gaps(session)]
     questions += [_decision_question(session, d) for d in session.pending_decisions]
+    questions = [_with_fallback(session, q) for q in questions]
     return [replace(q, options=(*q.options, Option(NEED_HELP, help=True))) for q in questions]
+
+
+def _with_fallback(session: UnderstandSession, question: Question) -> Question:
+    """G13 P7-4: a question is never drawn without answers to pick. If its kind gave none, offer
+    My own answer (I need help is added after) and log one line: IDs and kind only, no AI text."""
+    if question.options:
+        return question
+    code = f"DA-E-{uuid.uuid4().hex[:4].upper()}"
+    logger.warning(
+        "question with no options: request=%s kind=%s code=%s",
+        session.request_id, question.kind, code,
+    )  # fmt: skip
+    return replace(question, options=(Option(OWN_ANSWER, own=True),))
 
 
 def asked_help(session: UnderstandSession, question: Question) -> bool:

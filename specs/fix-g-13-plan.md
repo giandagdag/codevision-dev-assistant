@@ -235,6 +235,17 @@ is never dropped by this rule; quoted-text, None, empty and negative coverage by
 (only the number case from the Gian's request is proven). Noted for the PR. New tests:
 `tests/test_da_g13_covered_gaps.py` (4). 43 passed in the related files; ruff clean.
 
+## Step 9g notes
+
+Built: `_with_fallback` in `da_question_popup.py` (a question with no options gets My own answer;
+I need help is added after; one warning line with request ID, kind and a DA-E code, no question
+text). Back and Next/Finish were already always drawn (Back is disabled on question 1); a test pins
+it. Build is first and filled, Change folder is light (`_workspace_buttons` in
+`da_developer_assistant_page.py`, not `da_build_panel.py`: the buttons live there; import of
+`CHANGE_FOLDER_KEY` added). Old test edited on purpose (spec P7-6, button order):
+`test_da_workspace_screen.py` download-mode test. New tests: `tests/test_da_g13_popup_shape.py` (4).
+Results: shape, workspace screen, R2, R3: 43 passed; ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is
