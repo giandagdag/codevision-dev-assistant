@@ -7,6 +7,7 @@ conflicts that cite a real rule and a real place in the record.
 import hashlib
 import re
 import sys
+from decimal import Decimal, InvalidOperation
 
 from agents.da_approach_checks import library_name
 from agents.da_destructive import DESTRUCTIVE_ZONE, missing_questions, zone_key
@@ -143,8 +144,25 @@ def _outcome_conflicts(record: RequestRecord) -> list[RuleConflict]:
     return list(found.values())
 
 
+# G13 L1: a sign, dot or exponent that is part of a number stays (-5 is not 5).
+_TOKEN = re.compile(r"(?<![\w.])[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?(?!\w)|\w+")
+
+
+def _token(word: str) -> str:
+    try:
+        return str(Decimal(word).normalize())  # 10.0 = 10, 1e100 = 1E100
+    except (InvalidOperation, ValueError):
+        return word
+
+
 def _norm(text: str) -> str:
-    """Case, spacing and punctuation do not make two criteria different (G12 Q5)."""
+    """Case, spacing and punctuation do not make two criteria different (G12 Q5), but numbers
+    are compared as numbers and keep their sign (G13 L1)."""
+    return " ".join(_token(word) for word in _TOKEN.findall(text.lower()))
+
+
+def _norm_text(text: str) -> str:
+    """The old compare for the evidence quote: words only, no number reading."""
     return " ".join(re.findall(r"\w+", text.lower()))
 
 
@@ -251,8 +269,8 @@ def _evidence_ok(conflict: RuleConflict, record: RequestRecord, rulebook: Rulebo
     _, _, rest = conflict.rule.partition("CHARTER:out_of_scope:")
     if not rest.isdigit():
         return True
-    quote = _norm(conflict.evidence[:EVIDENCE_MAX])
-    request = _norm("\n".join(texts_of(record).values()))
+    quote = _norm_text(conflict.evidence[:EVIDENCE_MAX])
+    request = _norm_text("\n".join(texts_of(record).values()))
     if not quote or quote not in request:
         return False
     item = rulebook.charter.out_of_scope[int(rest) - 1]
