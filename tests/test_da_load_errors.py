@@ -9,7 +9,7 @@ from agents import da_build_loop as loop
 from agents import da_sandbox, da_sandbox_python
 from agents.da_check_words import is_system_message
 from agents.da_load_errors import classify_load_error, is_system_pause, pause_text
-from pydantic_classes.da_build_models import LayerBResult, LoadError
+from pydantic_classes.da_build_models import LayerAProblem, LayerAResult, LayerBResult, LoadError
 from tests.da_build_play import (
     CREATE,
     RecordingFactory,
@@ -90,10 +90,8 @@ def test_only_server_and_frozen_test_faults_pause_the_build():
     assert not is_system_pause(None) and not is_system_pause(LayerBResult())
     text = pause_text(result("missing_library"))
     assert is_system_message(text)
-    assert text.startswith("The Developer Assistant's Python is missing")
-    assert pause_text(result("missing_library"), "CodeVision's Python").startswith(
-        "CodeVision's Python is missing `a library`."  # G3-8
-    )
+    assert text.startswith("Stopped: a library is needed but not installed on the server")  # K6
+    assert "(CodeVision's Python)" in pause_text(result("missing_library"), "CodeVision's Python")
     # a paused build saved before Fix G3 still counts as the Developer Assistant's problem
     assert is_system_message("The server's Python is missing `openpyxl`. This needs the team.")
 
@@ -141,7 +139,7 @@ def test_np1_a_missing_library_pauses_without_a_round_and_resume_never_calls_the
     assert build(settings, request_id, factory) == "interrupted"
 
     said = chat(settings, request_id, "assistant")
-    prefix = "The Developer Assistant's Python is missing `openpyxl`."
+    prefix = "Stopped: openpyxl is needed but not installed on the server"  # spec K6
     assert any(t.startswith(prefix) for t in said)
     assert not any(t.startswith("The build paused:") for t in said)
     calls = len(factory.code_calls())
@@ -153,6 +151,22 @@ def test_np1_a_missing_library_pauses_without_a_round_and_resume_never_calls_the
     state = build_state(settings, request_id)
     assert flow.is_system_failure(state)  # NP-8: Get help offers Send to my senior
     assert ("Send to my senior") in [label for _, label in flow._build_buttons(state, False)[0]]
+
+
+def test_g13_k5_the_same_package_refused_twice_stops_and_the_second_round_is_free(
+    settings, request_id, monkeypatch
+):  # G13-18
+    text = "Line 1: 'yaml2' is not installed on the server (x); use it."
+    problem = LayerAProblem(code="A4", path=PLANNED[0], text=text)
+    monkeypatch.setattr(
+        loop, "check_layer_a", lambda files, context: LayerAResult(problems=[problem])
+    )
+
+    assert build(settings, request_id, RecordingFactory()) == "interrupted"
+
+    said = chat(settings, request_id, "assistant")
+    assert any(t.startswith("Stopped: yaml2 is needed but not installed") for t in said)
+    assert loop._rounds_used(rounds_of(settings, request_id)) == 1  # the first refusal only
 
 
 def test_g3_8_with_codevisions_python_set_the_words_name_it(
@@ -172,7 +186,8 @@ def test_g3_8_with_codevisions_python_set_the_words_name_it(
     assert build(settings, request_id, RecordingFactory()) == "interrupted"
 
     said = chat(settings, request_id, "assistant")
-    assert any(t.startswith("CodeVision's Python is missing `openpyxl`.") for t in said)
+    wanted = "Stopped: openpyxl is needed but not installed on the server (CodeVision's Python)"
+    assert any(t.startswith(wanted) for t in said)  # spec K6, G3-8 still names the Python
     assert flow.is_system_failure(build_state(settings, request_id))
 
 

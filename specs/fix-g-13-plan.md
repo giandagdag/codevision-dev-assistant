@@ -335,6 +335,23 @@ is still open, so "Use an installed alternative" is not offered. (2) After "Not 
 "Ask to install" option is offered again. Tests: `tests/test_da_g13_package.py` (7). 257 + 139 passed in
 the escalation, inbox, senior, popup, answers, metrics, rulebook, handoff, G13, R2 and R3 files; ruff clean.
 
+## Step 13 notes
+
+Built: K5 repair note already existed (A4 message "'x' is not installed on the server ...", Layer B is
+skipped when Layer A fails; G3-5 test). New: `refused_packages` (`da_build_checks.py`) and `_refused_twice`
+(`da_build_loop.py`): the same package refused in this round and the round before records the round as
+free (`referee_only`, so it uses no budget) and pauses the build with the Stopped line. K6:
+`classify_load_error` and `missing_module` (`da_load_errors.py`) read "<pkg> is not installed" (pydantic's
+exact email-validator text, tested); the pause sentence (`MISSING_LIBRARY_TEXT`, `da_check_words.py`) is
+now "Stopped: <package> is needed but not installed on the server (<Python>). Ask an Admin to install it,
+or use an installed package." It is shown by the existing system pause (no round, no AI call), so the
+Tests tab line needs no change to `da_tester_panel.py`. "Stopped: " joins the system-message prefixes;
+the old "is missing" prefixes stay for saved builds. Old tests edited on purpose (spec K6 changes this
+exact sentence): three assertions in `test_da_load_errors.py`. New: `tests/test_da_g13_missing_package.py` (4)
+and one loop test in `test_da_load_errors.py`. NOT built: the K3 question after the stop (the popup
+only exists at Understand; the Admin ask is reachable from there), noted for Gian with step 12 item 1.
+Results: build, tester, G3, R2, R3 files 414 passed; load-error files 27 + 15 passed; ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is

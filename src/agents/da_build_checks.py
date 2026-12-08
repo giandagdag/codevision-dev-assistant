@@ -518,6 +518,15 @@ def _placement_problems(path: str, context: LayerAContext) -> list[tuple[str, st
     return []
 
 
+_NOT_INSTALLED_PROBLEM = re.compile(r"'([^']+)' is not installed on the server")
+
+
+def refused_packages(problems: list[LayerAProblem]) -> set[str]:
+    """G13 K5: the packages the import check (A4) refused as not installed."""
+    found = (_NOT_INSTALLED_PROBLEM.search(p.text) for p in problems if p.code == "A4")
+    return {m.group(1) for m in found if m}
+
+
 def _code_import_problems(tree: ast.AST, context: LayerAContext) -> list[str]:
     policy = context.policy
     blocked = {name.lower() for name in policy.build_blocked_imports}

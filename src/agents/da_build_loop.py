@@ -32,6 +32,7 @@ from agents.da_build_checks import (
     choose_files_to_fix,
     find_test_methods,
     list_codevision_modules,
+    refused_packages,
     report_for_generator,
     result_for,
 )
@@ -42,7 +43,7 @@ from agents.da_build_flow import (
     _require_request,
     _write,
 )
-from agents.da_check_words import is_system_message, testing_files_line
+from agents.da_check_words import MISSING_LIBRARY_TEXT, is_system_message, testing_files_line
 from agents.da_code_judge import WRONG_TEST, failing_code_tests, judge_code_tests
 from agents.da_code_tests import keep_code_tests, write_code_tests
 from agents.da_enhance_build_checks import (
@@ -746,11 +747,25 @@ class _Run:
             wrong = self._required_problems()
             layer_a = LayerAResult(problems=wrong) if wrong else layer_a
         if not layer_a.ok:
+            again = self._refused_twice(layer_a)
+            if again:  # G13 K5: the same package refused twice: stop, no round is used
+                self._record_round(number, layer_a, None, contract, tests, referee_only=True)
+                owner = test_python(self.settings).owner
+                raise _Paused("interrupted", MISSING_LIBRARY_TEXT.format(module=again, who=owner))
             return self._record_round(number, layer_a, None, contract, tests)
         layer_b = self._layer_b(tests)
         # Fix D1 (D1-4): code tests only once the requirement tests pass.
         code_tests, dropped = self._code_tests(contract) if layer_b.ok else (None, [])
         return self._record_round(number, layer_a, layer_b, contract, tests, code_tests, dropped)
+
+    def _refused_twice(self, layer_a: LayerAResult) -> str:
+        """The package Layer A refused now and in the round before ("" when there is none)."""
+        if not self.inp.rounds:
+            return ""
+        both = refused_packages(layer_a.problems) & refused_packages(
+            self.inp.rounds[-1].layer_a.problems
+        )
+        return sorted(both)[0] if both else ""
 
     def _required_problems(self) -> list[LayerAProblem]:
         """Each required `function(literals) -> value` pair is run once in the sandbox. A
