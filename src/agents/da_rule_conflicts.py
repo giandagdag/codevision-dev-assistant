@@ -6,11 +6,11 @@ conflicts that cite a real rule and a real place in the record.
 
 import hashlib
 import re
-import sys
 from decimal import Decimal, InvalidOperation
 
 from agents.da_approach_checks import library_name
 from agents.da_destructive import DESTRUCTIVE_ZONE, missing_questions, zone_key
+from agents.da_installed_packages import allowed
 from da_logging import get_logger
 from pydantic_classes.da_request_record_models import RequestRecord
 from pydantic_classes.da_rule_conflict_models import (
@@ -35,7 +35,6 @@ _LOOSE_IMPORT = re.compile(r"\bimport\s+([A-Za-z_][\w.-]*)", re.I)
 _LIBRARY_BEFORE = re.compile(r"\b([A-Za-z_][\w-]*)\s+library\b", re.I)
 _PACKAGE_BEFORE = re.compile(r"\b([A-Za-z_][\w-]*)\s+package\b", re.I)
 _MODULE_BEFORE = re.compile(r"\b([A-Za-z_][\w-]*)\s+module\b", re.I)
-_STDLIB = frozenset(name.lower() for name in sys.stdlib_module_names)
 _FILLER = frozenset({"the", "a", "an", "this", "that", "new", "python", "standard", "of"})
 
 
@@ -50,7 +49,7 @@ def rulebook_text(rulebook: Rulebook) -> str:
         "Constraints": charter.constraints,
         "Architecture principles": charter.architecture_principles,
         "Judgement rules": [f"{r.rule_id} {r.title}: {r.why}" for r in judgement],
-        "Approved libraries": policy.approved_libraries,
+        "Libraries": ["any installed package or the standard library is allowed"],
         "Blocked imports": policy.build_blocked_imports,
         "Flag-for-review zones": [f"{z.name}: {z.description}" for z in policy.flag_review_zones],
     }
@@ -82,7 +81,6 @@ def plain_conflicts(record: RequestRecord, rulebook: Rulebook) -> list[RuleConfl
     found: list[RuleConflict] = []
     policy = rulebook.policy
     blocked = {library_name(name) for name in policy.build_blocked_imports}
-    approved = {library_name(name) for name in policy.approved_libraries}
     out_of_scope = [_bag(item) for item in rulebook.charter.out_of_scope]
     for place, text in texts_of(record).items():
         named = _named_libraries(text)
@@ -93,11 +91,10 @@ def plain_conflicts(record: RequestRecord, rulebook: Rulebook) -> list[RuleConfl
             why = f"'{name}' is a blocked import. Describe the need without it."
             found.append(RuleConflict(place, f"LIB:{name}", why, ""))
         for name in sorted(named - blocked):
-            top = name.split(".")[0]
-            if top not in approved and top not in _STDLIB:
+            if not allowed(name, policy):
                 why = (
-                    f"'{name}' is not on the approved library list. "
-                    "Use only approved libraries or the standard library."
+                    f"'{name}' is not installed on the server. "
+                    "Use only installed packages or the standard library."
                 )
                 found.append(RuleConflict(place, f"LIB:{name}", why, ""))
         bag = _bag(text)
@@ -407,14 +404,11 @@ def _evidence_ok(conflict: RuleConflict, record: RequestRecord, rulebook: Rulebo
 
 
 def _library_refused(name: str, rulebook: Rulebook) -> bool:
-    """True when the rulebook refuses this library: blocked, or neither approved nor standard."""
+    """True when this library is refused: blocked, or neither standard nor installed (K2)."""
     policy = rulebook.policy
-    name = library_name(name)
-    if name in {library_name(item) for item in policy.build_blocked_imports}:
+    if library_name(name) in {library_name(item) for item in policy.build_blocked_imports}:
         return True
-    top = name.split(".")[0]
-    approved = {library_name(item) for item in policy.approved_libraries}
-    return bool(name) and top not in approved and top not in _STDLIB
+    return bool(library_name(name)) and not allowed(name, policy)
 
 
 def _rule_exists(rule: str, rulebook: Rulebook) -> bool:

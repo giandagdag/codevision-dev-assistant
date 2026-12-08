@@ -49,7 +49,7 @@ def test_prompt_holds_request_rules_libraries_and_no_senior(seed_rulebook):
     assert "- markdown (format) in AC-2" in prompt
     assert "program" in prompt
     assert "ADV-1" in prompt
-    assert "openpyxl" in prompt
+    assert "any installed package or the standard library" in prompt  # G13 K2
     for capability in seed_rulebook.policy.capabilities:
         assert capability.named_senior not in prompt
 

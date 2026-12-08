@@ -13,7 +13,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from agents.da_approach_checks import library_name, matches_any, normalise_path
+from agents.da_approach_checks import matches_any, normalise_path
+from agents.da_installed_packages import allowed
 from agents.da_understand_agent import strip_think_block
 from agents.da_workspace_checks import (
     apply_line_ending,
@@ -473,9 +474,7 @@ class LayerAContext:
     contract: Contract
     # Top-level module names of the CodeVision source (list_codevision_modules).
     codevision_modules: set[str]
-    # Fix G3: approved libraries (import names) the test Python cannot find, and where it lives
-    # in words ("CodeVision .venv"). Asked once per build by the build loop; this file stays plain.
-    not_installed: frozenset[str] = frozenset()
+    # Where the test Python lives in words ("CodeVision .venv"), for the not-installed message.
     python_where: str = ""
 
 
@@ -522,7 +521,6 @@ def _placement_problems(path: str, context: LayerAContext) -> list[tuple[str, st
 def _code_import_problems(tree: ast.AST, context: LayerAContext) -> list[str]:
     policy = context.policy
     blocked = {name.lower() for name in policy.build_blocked_imports}
-    approved = {library_name(name) for name in policy.approved_libraries}
     planned_tops = {module_of_path(p).split(".")[0] for p in context.planned_paths}
     problems = []
     for module, _names, line in imported_modules(tree):
@@ -533,17 +531,13 @@ def _code_import_problems(tree: ast.AST, context: LayerAContext) -> list[str]:
             problems.append(f"Line {line}: '{module}' is blocked and may never be imported.")
         elif top in sys.stdlib_module_names:
             continue
-        elif library_name(top) in approved:
-            if library_name(top) in context.not_installed:  # Fix G3: approved, but not in the venv
-                problems.append(
-                    f"Line {line}: '{top}' is approved but not installed in CodeVision's Python "
-                    f"({context.python_where or 'CodeVision .venv'}). Pick an installed library "
-                    "or ask the CodeVision team."
-                )
+        elif allowed(top, policy):
+            continue
         elif top not in context.codevision_modules | planned_tops:
             problems.append(
-                f"Line {line}: '{module}' is not the standard library, an approved library or "
-                "a CodeVision module."
+                f"Line {line}: '{top}' is not installed on the server "
+                f"({context.python_where or 'CodeVision .venv'}); use the standard library or "
+                "an installed package."
             )
     return problems
 

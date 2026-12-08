@@ -277,6 +277,25 @@ Built: `src/agents/da_installed_packages.py`: `installed_packages(settings, forc
 per Python path, never keeps a failed read, and a failed Check again keeps the older good list.
 Tests: `tests/test_da_g13_installed_packages.py` (7, one with the real Python). Ruff clean.
 
+## Step 11b notes
+
+Built: `allowed(name, policy)` and `configure(settings)` in `da_installed_packages.py` (stdlib or
+installed, minus `build_blocked_imports`; `create_app` calls `configure`). When no settings are set
+(most tests) or the server list cannot be read, the old `approved_libraries` list serves, so a failed
+read never blocks every library (deviation, on purpose). Replaced the approved checks in
+`da_rule_conflicts.py` (`plain_conflicts`, `_library_refused`, `rulebook_text`), `da_approach_checks.py`,
+`da_build_checks.py` (`_code_import_problems`), `da_approach_agent.py` (`format_policy`), `da_build_agent.py`,
+`da_advisor_agent.py`. Removed `not_installed` from `ApproachContext` and `LayerAContext`, and the
+`approved_not_installed` calls in `da_approach_flow.py` and `da_build_loop.py` (the function stays in
+`da_sandbox_python.py`, its test stays). Prompt files `da_approach_prompt.md`, `da_advisor_prompt.md` say
+"installed" instead of "approved". Files beyond Touch: `da_home_web_server.py` (configure call),
+`tests/conftest.py` (reset), `da_approach_fake_script.json` (the fake plan names `csv`: openpyxl is not
+installed here, so the real check would reject the fake plan; K3 in step 12 makes that a question).
+Old tests edited on purpose (spec K2, K5): `test_da_g3_installed.py` (rewritten), `test_da_approach_agent.py`,
+`test_da_advisor_agent.py`, `test_da_approach_screen.py`. `test_da_f1_decision_popup.py` was a missed
+step 9b change ("I need help" is the last option), fixed here. New: `tests/test_da_g13_allowed.py` (4).
+Results: tests/ops: not rerun; a: 780 after fixes; b-f: 1031 + 1 xpassed after fix. Ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is

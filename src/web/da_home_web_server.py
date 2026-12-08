@@ -21,6 +21,7 @@ from dash_iconify import DashIconify  # noqa: E402
 from agents.da_admin_scheduler import start_scheduler  # noqa: E402
 from agents.da_build_runner import recover_interrupted_builds  # noqa: E402
 from agents.da_escalation_routing import configure_admins  # noqa: E402
+from agents.da_installed_packages import configure as configure_packages  # noqa: E402
 from agents.da_safety_net_flow import recover_interrupted_safety_nets  # noqa: E402
 from callbacks.screen_callbacks.da_admin_page_callbacks import (  # noqa: E402
     DEV_WRAP_ID,
@@ -120,6 +121,7 @@ def create_app() -> Dash:
         )
     )
     configure_admins(get_settings())  # G13 Q5: escalations with no senior go to the Admins
+    configure_packages(get_settings())  # G13 K2: the installed list decides what is allowed
     register_da_developer_assistant_page_callbacks(app)
     register_da_admin_page_callbacks(app)
     register_da_test_report_page_callbacks(app)

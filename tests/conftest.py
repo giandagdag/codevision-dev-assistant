@@ -40,6 +40,15 @@ def forget_admin_lookup(monkeypatch):
     monkeypatch.setattr(da_escalation_routing, "_settings", None)
 
 
+@pytest.fixture(autouse=True)
+def forget_package_lookup(monkeypatch):
+    """G13 K2: create_app sets the settings for the installed list; a test starts with it unset
+    (the old approved list serves) and sets it where it needs the real list."""
+    from agents import da_installed_packages
+
+    monkeypatch.setattr(da_installed_packages, "_settings", None)
+
+
 @pytest.fixture
 def sleeps(monkeypatch):
     """No real waiting in the onprem client's retries: the waits it asked for are kept here."""

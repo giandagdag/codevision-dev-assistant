@@ -426,7 +426,7 @@ def build_code_prompt(
         "path": path,
         "action": action,
         "round": str(round_number),
-        "libraries": ", ".join(context.policy.approved_libraries),
+        "libraries": "any installed package or the standard library",
         "blocked": ", ".join(context.policy.build_blocked_imports),
         "record": context.record.model_dump_json(indent=2),
         "approach": format_approach(context.approach),
