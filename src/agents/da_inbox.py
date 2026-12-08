@@ -10,7 +10,7 @@ from datetime import datetime
 
 from agents import da_tester_review as tester
 from agents.da_escalation_routing import is_admin_user
-from agents.da_senior_access import is_senior
+from agents.da_senior_access import can_open_inbox
 from configs.da_config import Settings
 from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_build import ensure_build_tables, read_build_state
@@ -104,7 +104,7 @@ def _read_rows(settings: Settings) -> list[EscalationRow]:
 
 def senior_open_count(settings: Settings, user_id: str) -> int:
     """0 for a non-senior, so the menu and the banner stay hidden for developers."""
-    if not is_senior(settings, user_id):
+    if not can_open_inbox(settings, user_id):
         return 0
     return open_count(_read_rows(settings), user_id)
 

@@ -434,4 +434,16 @@ Round 2 result: 0 Must fix, 4 Should fix, approved. Taken in:
 
 ## Code review
 
-(to be filled)
+Round 1: 5 Must fix, 5 Should fix. Fixed: (1) `_only_rewords` also needs the fix's facts (quotes, error
+types, files, formats, libraries) to be inside the criterion's; test added. (2) "Installed, check
+again" clears `rule_check_for` so Proceed re-checks; test asserts it. (3) a saved conflict with no
+severity takes its rule's severity from the request's pinned rulebook in `read_session` (rule gone or
+not a rule ID stays blocking); Z6 test changed to expect a note. (4) `is_senior` is as before; new
+`can_open_inbox` and `is_inbox_admin` let an Admin open the Inbox and press Installed / Not allowed only,
+and those two buttons are the Admin's only. Should fix taken: loop-breaker offers only My own answer
+(+ I need help; a G13 logic test edited, spec L2), spacing reverted, Part 7 work test added, dead
+`item_by_key` removed, merged rule IDs sorted. Rerun: g-q 785 (1 fixed), a + escalation + page callbacks
+865, rule/understand/senior/db files 542, ruff clean.
+NOT fixed, needs Gian: Must fix 5 (the K3 question at Approach, after the K5 second refusal and after
+the K6 stop; "Use an installed alternative") and the Inbox "Admin" tab and the screenshots. They need a
+decision (open question 2 and the popup only exists at Understand), so they go to Gian as parked items.

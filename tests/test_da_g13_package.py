@@ -107,6 +107,10 @@ def test_installed_check_again_closes_the_item(make_settings, monkeypatch):  # G
     request_id = confirmed_id(settings)
     _ask(settings, request_id)
     row = _open(settings, request_id)
+    with open_db(settings.db_path) as conn:
+        revision = read_session(conn, request_id).revision
+    with _turn(settings.db_path, request_id, revision, NOW) as turn:
+        turn.session.rule_check_for = "old-check"  # the check that named the package as missing
     monkeypatch.setattr(actions, "check_again", lambda _settings: None)
     monkeypatch.setattr(actions, "allowed", lambda _name, _policy: True)
 
@@ -116,6 +120,7 @@ def test_installed_check_again_closes_the_item(make_settings, monkeypatch):  # G
     with open_db(settings.db_path) as conn:
         assert read_request(conn, request_id).status != "ESCALATION_REQUIRED"
         assert read_session(conn, request_id).step == "checkpoint"
+        assert read_session(conn, request_id).rule_check_for == ""  # Proceed re-checks
         events = [r[0] for r in conn.execute("SELECT event_type FROM da_audit_events")]
     assert "package_install_asked" in events and "package_install_done" in events
 

@@ -170,11 +170,6 @@ def question_key(item: AdviceItem) -> str:
     return f"advice:{item.about}:{item.asked}"
 
 
-def item_by_key(session: UnderstandSession, key: str) -> AdviceItem | None:
-    """G13 Q1: the open advice a popup question stands for, found by its key."""
-    return next((i for i in open_advice(session) if question_key(i) == key), None)
-
-
 def item_for(session: UnderstandSession, option: str, prefix: str) -> AdviceItem | None:
     """The open advice a Switch or Keep button stands for (the first one when words repeat)."""
     word = option.removeprefix(prefix).lower()

@@ -238,6 +238,9 @@ Work as Admin. Use a test value, then put the real value back (step 5).
 6. A Not passing build with Must fix findings: hover **Dispute** if it is off and photograph the reason.
 7. **Old wins, re-run:** the delete-the-codebase request stops; Excel advice for "knowledge base" gives no
    advice; the two-step dispute; Download report (PDF).
+8. **Part 7, voting eligibility again:** answer the maximum-age gap with a plain sentence. Check that the
+   same gap does not come back, that no suggestion says "X or Y", and walk every question with Back and
+   Next, close and reopen the popup, press F5 in the middle. On Build, **Build** comes first.
 
 ## Clean up
 

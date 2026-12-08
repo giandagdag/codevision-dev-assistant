@@ -235,10 +235,10 @@ def merge_same_fix(conflicts: list[RuleConflict]) -> list[RuleConflict]:
         first = merged[twin]
         titles = ", ".join(t for t in (first.title, conflict.title) if t)
         severity = "" if first.blocks or conflict.blocks else first.severity
+        rules = ", ".join(sorted({*first.rule.split(", "), conflict.rule}))  # stable key
         merged[twin] = RuleConflict(
-            first.criterion, f"{first.rule}, {conflict.rule}", first.why, first.fix, titles,
-            first.evidence, severity,
-        )  # fmt: skip
+            first.criterion, rules, first.why, first.fix, titles, first.evidence, severity
+        )
     return merged
 
 
@@ -295,7 +295,7 @@ def is_pure_reword(old: str, new: str) -> bool:
     return _norm(old) != _norm(new) and _facts(old) == _facts(new) and not is_either_or(new)
 
 
-SAME_WORDING_OVERLAP = 0.8 # G13 L6: this share of the fix's words already in the criterion
+SAME_WORDING_OVERLAP = 0.8  # G13 L6: this share of the fix's words already in the criterion
 
 
 def _only_rewords(conflict: RuleConflict, record: RequestRecord) -> bool:
@@ -311,6 +311,8 @@ def _only_rewords(conflict: RuleConflict, record: RequestRecord) -> bool:
         return False
     if any(w not in have for w in words if any(ch.isdigit() for ch in w)):
         return False  # a new or changed value is never "only a rewording"
+    if not _facts(conflict.fix) <= _facts(current):
+        return False  # a new quote, error type, file, format or library is a real change
     return sum(w in have for w in words) / len(words) >= SAME_WORDING_OVERLAP
 
 

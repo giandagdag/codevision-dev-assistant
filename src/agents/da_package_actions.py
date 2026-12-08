@@ -110,4 +110,5 @@ def _back_to_check(conn, request_id: str, now: datetime) -> None:
     session = read_session(conn, request_id)
     if session is not None:
         session.step = "checkpoint"
+        session.rule_check_for = ""  # the old check named the package as missing: read it again
         save_session(conn, session, session.revision, now)

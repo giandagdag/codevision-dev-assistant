@@ -144,6 +144,7 @@ def _conflict_question(conflict, session: UnderstandSession) -> Question:
     back = any(same_result(conflict.fix, old)
                for old in session.replaced_results.get(conflict.criterion, []))  # fmt: skip
     if back:  # G13 L2: the check wants a value he replaced; two checks disagree, so he decides
+        options = [Option(OWN_ANSWER, own=True)]  # I need help is added later
         text = (
             f"Two checks disagree about {conflict.criterion}: one suggests {current}, the other "
             f"{conflict.fix}. Please write the correct result."

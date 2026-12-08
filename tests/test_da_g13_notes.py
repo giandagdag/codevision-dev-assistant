@@ -123,6 +123,15 @@ def test_a_fix_that_only_repeats_the_criterion_is_dropped(seed_rulebook):  # G13
     assert _run(seed_rulebook, same, record=record) == []
 
 
+def test_a_fix_with_a_new_quote_or_error_type_is_kept(seed_rulebook):  # review round 1
+    record = _record("It raises ValueError with the message 'Name is required'")
+    quote = {"rule": "CV-PY-001", "fix": "It raises ValueError with the message 'Name is missing'"}
+    error = {"rule": "CV-PY-001", "fix": "It raises TypeError with the message 'Name is required'"}
+
+    assert len(_run(seed_rulebook, quote, record=record)) == 1
+    assert len(_run(seed_rulebook, error, record=record)) == 1
+
+
 def test_a_fix_with_a_new_number_is_kept_even_when_the_sign_is_the_only_change(seed_rulebook):
     record = _record("It returns 3 for the loan")
     found = _run(seed_rulebook, {"rule": "CV-PY-001", "fix": "It returns -3 for the loan"},

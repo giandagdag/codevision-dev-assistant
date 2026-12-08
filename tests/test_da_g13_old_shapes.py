@@ -19,13 +19,16 @@ from tests.da_old_shapes import (
 pytestmark = pytest.mark.usefixtures("published_rulebook")
 
 
-def test_an_open_conflict_saved_without_kind_or_severity_loads_and_blocks(make_settings):
+def test_an_open_conflict_saved_without_severity_takes_the_rules_severity(make_settings):
     settings = make_settings()
     request_id = old_conflict_session_request(settings)
 
     session = get_session(settings.db_path, request_id)
 
-    assert [c.rule for c in open_conflicts(session)] == ["CV-PY-001"]
+    # CV-PY-001 is Should fix in the seed, so (spec: saved data) it is a note, not a block
+    assert [c.rule for c in session.rule_conflicts] == ["CV-PY-001"]
+    assert session.rule_conflicts[0].severity == "should_fix"
+    assert open_conflicts(session) == []
 
 
 def test_duplicate_advice_items_load_and_are_kept_as_saved(make_settings):

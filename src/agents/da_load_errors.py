@@ -15,7 +15,7 @@ _MISSING = re.compile(r"No module named '([^']+)'")
 _FROM = re.compile(r"cannot import name '[^']+' from '([^']+)'")
 # G13 K6: pydantic says "email-validator is not installed, run ..." (no "No module named")
 _NOT_INSTALLED = re.compile(r"(?:^|[\s'\"`])([A-Za-z0-9_][\w.\-]*) is not installed\b")
-SYSTEM_FAULTS =("missing_library", "frozen_test")  # the Developer Assistant / server's problem
+SYSTEM_FAULTS = ("missing_library", "frozen_test")  # the Developer Assistant / server's problem
 
 
 def classify_load_error(

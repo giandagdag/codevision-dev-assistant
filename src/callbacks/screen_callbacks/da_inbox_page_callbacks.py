@@ -31,7 +31,7 @@ from agents.da_package_actions import installed_check_again, package_not_allowed
 from agents.da_refine_actions import get_refine_bar
 from agents.da_refine_screen import get_history, get_refine_build_panel, get_tagged_build
 from agents.da_rule_exception_actions import approve_exception, reject_exception
-from agents.da_senior_access import NOT_SENIOR_MESSAGE, is_senior
+from agents.da_senior_access import NOT_SENIOR_MESSAGE, can_open_inbox, is_inbox_admin, is_senior
 from agents.da_senior_reopen import reopen_decisions
 from agents.da_understand_flow import get_understand_view
 from configs.da_config import Settings, load_settings
@@ -151,7 +151,7 @@ def inbox_view(
     if pathname != INBOX_PATH:
         return InboxView()
     shell = {**da_styles.PAGE}
-    if not is_senior(settings, user):
+    if not can_open_inbox(settings, user):
         return InboxView(shell_style=shell, listing=[refusal_page()])
     try:
         return _senior_view(settings, search, user, mine, show_closed, link_extra, shell)
@@ -224,7 +224,9 @@ def run_senior_action(
 ) -> str:  # fmt: skip
     """Do one action and return the green line. Raises SeniorActionError (or the stale error)
     with words the senior can read."""
-    if not is_senior(settings, user):
+    package_mode = mode in (MODE_INSTALLED, MODE_NOT_ALLOWED)
+    # G13 K4: package asks are the Admin's; every other action stays with the seniors
+    if not (is_inbox_admin(settings, user) if package_mode else is_senior(settings, user)):
         raise senior.SeniorActionError(NOT_SENIOR_MESSAGE)
     if not target:
         raise senior.SeniorActionError("Open an escalation from the list first.")

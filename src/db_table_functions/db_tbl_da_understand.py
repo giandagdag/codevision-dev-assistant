@@ -12,11 +12,13 @@ session, request status and audit events in one transaction (rule R6).
 
 import json
 import sqlite3
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
 from db_table_functions.da_db import open_db, to_db_time
 from db_table_functions.db_tbl_da_requests import ensure_request_tables
+from db_table_functions.db_tbl_da_rulebook import version_on
 from pydantic_classes.da_request_record_models import (
     ChatMessage,
     RequestRecord,
@@ -153,7 +155,10 @@ def read_session(conn: sqlite3.Connection, request_id: str) -> UnderstandSession
         return None
     data = json.loads(row["session"])
     _refuse_old_record(request_id, data.get("record"))
-    return UnderstandSession.model_validate(data | {"revision": row["revision"]})
+    session = UnderstandSession.model_validate(data | {"revision": row["revision"]})
+    if any(not c.severity for c in session.rule_conflicts):
+        _fill_old_severity(conn, session)
+    return session
 
 
 def get_session(db_path: Path, request_id: str) -> UnderstandSession | None:
@@ -161,6 +166,25 @@ def get_session(db_path: Path, request_id: str) -> UnderstandSession | None:
     with open_db(db_path) as conn:
         ensure_understand_tables(conn)
         return read_session(conn, request_id)
+
+
+def _fill_old_severity(conn: sqlite3.Connection, session: UnderstandSession) -> None:
+    """G13 old data: a conflict saved before severity existed takes its rule's severity from the
+    request's rulebook. A rule that is gone (or not a rule ID) stays empty, which blocks."""
+    try:
+        pinned = conn.execute(
+            "SELECT rulebook_version FROM da_requests WHERE request_id = ?", (session.request_id,)
+        ).fetchone()
+        version = version_on(conn, pinned[0]) if pinned and pinned[0] else None
+    except sqlite3.OperationalError:  # no rulebook tables yet: nothing to read from
+        return
+    if version is None:
+        return
+    severities = {rule.rule_id: rule.severity for rule in version.rulebook.rules}
+    session.rule_conflicts = [
+        replace(c, severity=severities.get(c.rule, "")) if not c.severity else c
+        for c in session.rule_conflicts
+    ]
 
 
 def add_message(
