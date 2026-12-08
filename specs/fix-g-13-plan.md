@@ -388,6 +388,17 @@ next work photo. Files beyond Touch: none new (`da_workspace_flow.py`, `da_build
 `test_da_g13_dispute_enabled.py` (1). Results: those, build callbacks, workspace screen, R2, R3: 48
 passed; ruff clean.
 
+## Step 16 notes
+
+Built: work test in `docs/build-work-test.md` ("After the Fix G13 merge"). Final full run in batches:
+tests/ops 679; a 780; b-f 1032 + 1 xpassed; g-q 784 (2 failed, fixed below, rerun passed); r-z + db_tbl 1818.
+Total 5093 passed, 1 xpassed, 0 failed, 0 skipped (R2 8 and R3 3 inside g-q). Two old tests changed because
+earlier steps changed the behaviour on purpose: `test_da_load_errors_view.py` (step 13 changed the pause
+sentence to "needed but not installed") and `test_da_phase_10_admin.py` (step 12 added the "Package install"
+trigger to the escalation counts). Ruff clean. Smoke check passed. AF-2 label scan files
+(`test_da_admin_label_scan.py`, G10, G11) passed in the batches. Screenshots: not taken (headless run, no
+display); listed as skipped.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is
