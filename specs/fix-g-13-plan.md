@@ -370,6 +370,24 @@ it is tested directly. Files beyond Touch: `da_lock_buttons.py`, `da_build_panel
 drawn there; `da_tester_panel.py` unchanged). No old test edited. Tests: `test_da_g13_disabled_hints.py` (7).
 Results: screen, page, page-callback, R2, R3 and browser files: 367 passed; ruff clean.
 
+## Step 15 notes
+
+Built (U3): hop 2 (`handle_workspace_event`) and hop 4 (`finish_workspace_write`) in
+`da_workspace_callbacks.py` now catch any other error: one log line with traceback, request ID and a
+`DA-E-xxxx` code, and the message under the page ("Something went wrong with your folder (DA-E-xxxx)")
+instead of a callback error and a blank screen. `PreventUpdate` still passes through. Reproduced at
+callback level: same stored folder picked twice, a folder with no files, a crash in each hop; the first
+two did not fail at home, so only the catch was added. A path with spaces is not a separate case at
+callback level (the browser sends a folder name and relative paths; no server code joins them to a disk
+path). Hop 1 (browser JavaScript) is not changed. U2: no failure at home: `test_da_g13_dispute_enabled.py`
+draws a Not passing build with Must fix findings through `show_page` twice (first draw and F5) and every
+Dispute button is on. Every R3 entry path draws through the same `show_page`; the Playwright run of
+this one case was not added (R3 file, 3 tests, passes). Per the spec, U1's hints show the cause on the
+next work photo. Files beyond Touch: none new (`da_workspace_flow.py`, `da_build_flow.py`,
+`da_tester_panel.py` needed no change). Tests: `test_da_g13_folder_catch.py` (4),
+`test_da_g13_dispute_enabled.py` (1). Results: those, build callbacks, workspace screen, R2, R3: 48
+passed; ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is
