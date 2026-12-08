@@ -246,6 +246,16 @@ it. Build is first and filled, Change folder is light (`_workspace_buttons` in
 `test_da_workspace_screen.py` download-mode test. New tests: `tests/test_da_g13_popup_shape.py` (4).
 Results: shape, workspace screen, R2, R3: 43 passed; ruff clean.
 
+## Step 9h notes
+
+Built: `tests/test_da_g13_popup_matrix.py` (3, callback level: options per kind, Back/Next keep the
+answer and a reopen shows it, Send waits then one "Your answers") and
+`tests/test_da_g13_popup_matrix_browser.py` (2, Playwright: all options and buttons drawn, boxes follow
+the option, short reason refused in the popup, F5 keeps one "Your answers"). Run: 5 passed, 0 skipped.
+Scope kept small: the browser matrix runs on the gap question (the one fake client the G9 file has);
+the other kinds (conflict, decision, advice) are covered at callback level and by the G12 R3 file. No
+source change, so nothing old was edited. Not added to a separate "R4 gate" file (none exists here).
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is
