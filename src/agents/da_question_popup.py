@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 
 from agents import da_understand_advice as advice
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION, consumer_from_text
-from agents.da_rule_conflicts import LOGIC, same_result
+from agents.da_rule_conflicts import LOGIC, TWO_RESULTS_LINE, is_either_or, same_result
 from agents.da_understand_rules import (
     EXCEPTION_MIN_CHARS,
     open_conflicts,
@@ -116,7 +116,9 @@ def _conflict_question(conflict, session: UnderstandSession) -> Question:
             f"{conflict.fix}. Please write the correct result."
         )
     elif conflict.fix.strip():  # a plain conflict may have advice only, nothing to paste
-        options.insert(0, Option(USE_WORDING, recommended=True))
+        open_ended = is_either_or(conflict.fix)  # P7-2: no Recommended on an either/or wording
+        options.insert(0, Option(USE_WORDING, recommended=not open_ended))
+        text += f" {TWO_RESULTS_LINE}" if open_ended else ""
     return Question(
         f"{CONFLICT}:{conflict.criterion}:{conflict.rule}", CONFLICT, text, tuple(options),
         conflict.fix,
@@ -125,9 +127,11 @@ def _conflict_question(conflict, session: UnderstandSession) -> Question:
 
 def _gap_question(gap) -> Question:
     options = [Option(NOT_NEEDED, needs_reason=True), Option(OWN_ANSWER, own=True)]
-    if gap.suggested_criterion.strip():
-        options.insert(0, Option(ADD_CRITERION, recommended=True))
     text = f"{gap.case}: {gap.question}"
+    if gap.suggested_criterion.strip():
+        open_ended = is_either_or(gap.suggested_criterion)  # P7-2
+        options.insert(0, Option(ADD_CRITERION, recommended=not open_ended))
+        text += f" {TWO_RESULTS_LINE}" if open_ended else ""
     return Question(
         f"{GAP}:{gap.case}", GAP, text, tuple(options), gap.suggested_criterion, gap.case
     )  # fmt: skip

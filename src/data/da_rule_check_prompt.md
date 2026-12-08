@@ -29,6 +29,7 @@ Reply with one JSON object only, no other words:
 - Only cite a rule that is listed above. If nothing breaks a rule, reply {"conflicts": []}.
 - Only cite an out-of-scope item when the request itself names that thing; "evidence" must quote it.
 - The fix is the new wording of that criterion's "then" (or the summary or decision), not advice.
+- Suggest one exact result. Never 'X or Y'. This goes for every suggested criterion in "uncovered" too.
 - "uncovered" lists inputs and situations that a developer of this change should decide and that no
   criterion covers: no input or no arguments, empty values, wrong type, too long, missing file, the
   error path of each step. At most 5, most important first. If every case is covered, reply "uncovered": [].

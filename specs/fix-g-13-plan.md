@@ -212,6 +212,16 @@ for a made criterion reads "→ My own answer: Given ..." not "→ AC-n". Extra 
 its size is pinned). New tests: `tests/test_da_g13_own_gap.py` (4). Results: 53 passed in the
 understand, G13 and R2/R3/G9 browser files; ruff clean.
 
+## Step 9e notes
+
+Built: `is_either_or` and `TWO_RESULTS_LINE` in `da_rule_conflicts.py` (the old "or return/raise"
+check plus two quoted outputs joined by "or"); it feeds the Q7 outcome conflict, `is_pure_reword`
+(an either/or wording is never auto-applied), and the popup: conflict wording and gap suggestion with
+two results get no Recommended option and the line added to the question text. Prompt line "Suggest
+one exact result. Never 'X or Y'." added in `da_rule_check_prompt.md` (it covers the gap suggestions
+too: they come from the same rule check, so no separate gap prompt file). Files beyond Touch: none.
+New tests: `tests/test_da_g13_either_or.py` (5). 43 + 35 passed in the related files; ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is

@@ -119,6 +119,13 @@ def plain_conflicts(record: RequestRecord, rulebook: Rulebook) -> list[RuleConfl
 
 _EITHER_OR = re.compile(r"\bor (?:return|raise)s?\b", re.I)
 OUTCOME_RULE = "CONSISTENCY:outcome"
+_TWO_QUOTED = re.compile(r"""(['"])[^'"]+\1\s+or\s+(['"])""", re.I)
+TWO_RESULTS_LINE = "This suggestion gives two possible results. Pick one, or write your own."
+
+
+def is_either_or(text: str) -> bool:
+    """G13 P7-2: a result left open, "return X or raise Y" or two quoted outputs ('A' or 'B')."""
+    return bool(_EITHER_OR.search(text) or _TWO_QUOTED.search(text))
 
 
 def _outcome_conflicts(record: RequestRecord) -> list[RuleConflict]:
@@ -135,11 +142,11 @@ def _outcome_conflicts(record: RequestRecord) -> list[RuleConflict]:
             if not same_start or _norm(first.then) == _norm(second.then):
                 continue
             # Blame the open-ended one when there is one, else the later criterion.
-            late, early = (first, second) if _EITHER_OR.search(first.then) else (second, first)
+            late, early = (first, second) if is_either_or(first.then) else (second, first)
             why = f"{late.id} and {early.id} start the same way but expect different results."
             found.setdefault(late.id, RuleConflict(late.id, OUTCOME_RULE, why, early.then))
     for item in items:
-        if item.id not in found and _EITHER_OR.search(item.then):
+        if item.id not in found and is_either_or(item.then):
             why = "The outcome is either/or. Say which one happens."
             found[item.id] = RuleConflict(item.id, OUTCOME_RULE, why, "")
     return list(found.values())
@@ -288,7 +295,7 @@ def _facts(text: str) -> frozenset[str]:
 
 def is_pure_reword(old: str, new: str) -> bool:
     """G13 L7: plain code says the new wording is a different text that keeps every fact."""
-    return _norm(old) != _norm(new) and _facts(old) == _facts(new)
+    return _norm(old) != _norm(new) and _facts(old) == _facts(new) and not is_either_or(new)
 
 
 SAME_WORDING_OVERLAP = 0.8 # G13 L6: this share of the fix's words already in the criterion
