@@ -222,6 +222,19 @@ one exact result. Never 'X or Y'." added in `da_rule_check_prompt.md` (it covers
 too: they come from the same rule check, so no separate gap prompt file). Files beyond Touch: none.
 New tests: `tests/test_da_g13_either_or.py` (5). 43 + 35 passed in the related files; ruff clean.
 
+## Step 9f notes
+
+Built: `value_covered` in `da_rule_conflicts.py`, called by `keep_real_gaps` (so the only file touched
+besides tests; `da_understand_gaps.py` and `da_understand_answers.py` in the Touch column do not
+exist or needed no change: the gap filter lives in `da_rule_conflicts.py`). A gap that names a big
+word and a number kind (number, age, value, amount) is dropped when a criterion's Given holds a
+number at least as big as the gap's example (100 when none), or an out-of-scope line has a big word
+and a shared key word (plural ignored). (c) answered in this request is the G12 Q6 check, unchanged;
+the drop count is logged by the existing line (counts only). Limits: a gap with no number-kind word
+is never dropped by this rule; quoted-text, None, empty and negative coverage by name is not built
+(only the number case from the Gian's request is proven). Noted for the PR. New tests:
+`tests/test_da_g13_covered_gaps.py` (4). 43 passed in the related files; ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is

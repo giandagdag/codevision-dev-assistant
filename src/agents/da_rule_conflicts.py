@@ -320,6 +320,40 @@ def _only_rewords(conflict: RuleConflict, record: RequestRecord) -> bool:
 REWORD_OVERLAP = 0.6 # G12 Q6: this share of an answered case's words means "only a rewording"
 
 
+_BIG_WORDS = frozenset(
+    {"large", "huge", "big", "high", "higher", "larger", "maximum", "max", "limit", "limits",
+     "exceed", "above", "over"}
+)  # fmt: skip
+_NUMBER_KIND = frozenset({"number", "numeric", "age", "value", "amount", "integer"})
+_BIG_DEFAULT = 100  # a gap about a "very large number" with no example: this or more is large
+_NUMBER_IN_TEXT = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?")
+
+
+def _stems(text: str) -> set[str]:
+    found = re.findall(r"[a-z]+", text.lower())
+    return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in found}
+
+
+def value_covered(gap: Gap, record: RequestRecord, rulebook: Rulebook) -> bool:
+    """G13 P7-3: a gap about a big number is covered when a criterion's Given holds a number as
+    big as the gap's example (100 when it names none), or an out-of-scope line names the same kind
+    of thing (a shared key word such as "age") and a big word. Plain code, no AI."""
+    words = _stems(f"{gap.case} {gap.question} {gap.suggested_criterion}")
+    if not (words & _BIG_WORDS and words & _NUMBER_KIND):
+        return False
+    examples = [float(n) for n in _NUMBER_IN_TEXT.findall(f"{gap.case} {gap.question}")]
+    need = min(examples, default=_BIG_DEFAULT)
+    if any(float(n) >= need for c in record.acceptance_criteria
+           for n in _NUMBER_IN_TEXT.findall(c.given)):  # fmt: skip
+        return True
+    shared = (words & _NUMBER_KIND) - {"number", "numeric", "value", "amount", "integer"}
+    for line in [*record.out_of_scope, *rulebook.charter.out_of_scope]:
+        line_words = _stems(line)
+        if line_words & _BIG_WORDS and (line_words & words & (shared | {"number", "value"})):
+            return True
+    return False
+
+
 def keep_real_gaps(
     gaps: list[Gap], record: RequestRecord, rulebook: Rulebook, answered: tuple[str, ...] = ()
 ) -> list[Gap]:
@@ -343,6 +377,7 @@ def keep_real_gaps(
             or any(bag <= other for other in bags)
             or gap.case in {g.case for g in kept}
             or _norm(gap.suggested_criterion) in existing
+            or value_covered(gap, record, rulebook)
             or any(o and len(bag & o) / len(o) >= REWORD_OVERLAP for o in answered_bags)
         ):
             dropped += 1
