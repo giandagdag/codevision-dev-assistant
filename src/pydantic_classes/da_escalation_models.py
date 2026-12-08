@@ -16,6 +16,8 @@ TriggerName = Literal[
 Outcome = Literal["open", "returned", "abandoned"]
 
 UNASSIGNED = "Unassigned"
+ADMIN_LABEL = "Admin"  # G13 Q5: no senior and no backup, so every Admin user gets it
+NOBODY = "Nobody"  # G13 Q5: not even an Admin; the item is never saved with this label
 
 
 class _Shape(BaseModel):

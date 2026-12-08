@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from agents import da_tester_review as tester
+from agents.da_escalation_routing import is_admin_user
 from agents.da_senior_access import is_senior
 from configs.da_config import Settings
 from db_table_functions.da_db import open_db
@@ -22,7 +23,7 @@ from db_table_functions.db_tbl_da_requests import read_request
 from db_table_functions.db_tbl_da_rulebook import ensure_rulebook_tables
 from db_table_functions.db_tbl_da_tester import read_actions, read_reviews
 from db_table_functions.db_tbl_da_understand import ensure_understand_tables
-from pydantic_classes.da_escalation_models import UNASSIGNED, EscalationRow
+from pydantic_classes.da_escalation_models import ADMIN_LABEL, UNASSIGNED, EscalationRow
 
 CLOSED_LIMIT = 50  # "Show closed" adds the last 50 closed rows
 MENU_NAME = "Inbox"
@@ -63,6 +64,8 @@ class InboxRow:
 def matches_me(row: EscalationRow, user_id: str) -> bool:
     """Mine = I am the named or the backup senior; Unassigned rows are everybody's (D-L)."""
     who = (user_id or "").strip()
+    if row.senior_label == ADMIN_LABEL:  # G13 Q5: no senior named, so the Admin users
+        return is_admin_user(who)
     return row.senior_label == UNASSIGNED or who in (row.senior_label, row.backup_label)
 
 

@@ -175,6 +175,26 @@ the Touch list: none of `da_escalation_flow.py` or `da_inbox.py` changed (X1 alr
 Results: batch 4 (g-q) 717 passed (R2, R3 included); understand, rule and advice files 382 passed;
 ruff clean. Not run again this step: batches 1, 2, 3, 5 (no file they test changed).
 
+## Step 9c notes
+
+Built: route is capability senior, then backup, then `ADMIN_LABEL` ("Admin") when the app knows of
+an Admin, else `NOBODY`. The escalation helper has no settings in hand, so `create_app` calls
+`configure_admins(settings)` once (`da_escalation_routing.py`); unset (most tests, the pack) keeps
+"Unassigned" as before, and `tests/conftest.py` resets it for every test (autouse). `escalate`
+saves nothing for NOBODY: audit `escalation_nobody`, the chat line from spec Q5, and the result is
+reported as `switched_off`, so every caller (which already skips its lock on a switched-off
+trigger) leaves the request unlocked. Admin rows show only to Admin users (`matches_me`).
+`unlock_if_nobody` (in `da_senior_actions.py`, run by `get_chat_lock` when the page opens) returns
+an Unassigned-row request to its earlier status when no Admin exists. With `admin_source=codevision`
+(work) no Admin is known yet, so it resolves to nobody (open question 1 still stands).
+Files beyond the Touch list, each for one reason: `da_senior_actions.py` (the unlock),
+`da_inbox.py` (`matches_me` for Admin rows), `da_home_web_server.py` (`configure_admins`),
+`da_escalation_models.py` (two constants), `tests/conftest.py` (the reset). Skipped: a separate
+"Admin" tab in the Inbox page and `da_inbox_page*.py` (Admin rows show in the normal list to Admin
+users only); noted for the PR. New tests: `tests/test_da_g13_route.py` (5). Results: escalation,
+inbox, senior, home-server, R3, G9 inbox browser and Z6 files: 116 passed; route, senior and inbox
+rerun after the ruff fix: 58 passed; ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is
