@@ -62,7 +62,7 @@ class Question:
 def open_questions(session: UnderstandSession) -> list[Question]:
     """Design advice first (the rule check waits for it), then conflicts, gaps and open decisions
     (the purpose question is a decision)."""
-    questions = [_advice_question(i) for i in advice.open_advice(session)]
+    questions = [_advice_question(g) for g in advice.groups(session)]
     questions += [_conflict_question(c, session) for c in open_conflicts(session)]
     questions += [_gap_question(g) for g in open_gaps(session)]
     questions += [_decision_question(session, d) for d in session.pending_decisions]
@@ -97,13 +97,15 @@ def popup_questions(session: UnderstandSession) -> list[Question]:
     return open_questions(session)
 
 
-def _advice_question(item) -> Question:
-    """G13 Q3: design advice as a question: Switch (recommended) or Keep with a reason."""
+def _advice_question(group) -> Question:
+    """G13 Q3: design advice as a question: Switch (recommended) or Keep with a reason. A1: one
+    question for the items of a group; its key is the first item's, as before."""
+    item = group[0]
     options = (
         Option(f"{advice.SWITCH_PREFIX}{item.suggest}", recommended=True),
         Option(f"{advice.KEEP_PREFIX}{item.asked}", needs_reason=True),
     )
-    return Question(advice.question_key(item), ADVICE, advice.advice_line(item), options)
+    return Question(advice.question_key(item), ADVICE, advice.advice_line(item, group), options)
 
 
 def recommended_label(question: Question) -> str:

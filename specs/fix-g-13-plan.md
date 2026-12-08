@@ -256,6 +256,18 @@ Scope kept small: the browser matrix runs on the gap question (the one fake clie
 the other kinds (conflict, decision, advice) are covered at callback level and by the G12 R3 file. No
 source change, so nothing old was edited. Not added to a separate "R4 gate" file (none exists here).
 
+## Step 10 notes
+
+Built: `groups`, `places_text`, `group_by_key` and a new `advice_line(item, group)` in
+`da_understand_advice.py`; the popup draws one question per group (key = the first item's, as
+before) and `_apply_advice` in `da_understand_answers.py` applies Switch or Keep to every place of the
+group (one AV note per place). Nothing stored is rewritten. A2: no reader means no "Since" part
+(`NO_READER` stays as a constant only because the G10 label scan reads it). Files beyond Touch:
+`da_understand_answers.py` (the apply loop); `da_advice_reword.py` and `da_advisor_agent.py` needed
+no change. `da_refine_rules.py` still calls `advice_line(item)`: one item, same line, A2 applies there.
+New tests: `tests/test_da_g13_advice_once.py` (3). 59 passed with the advice, answers, R2 and R3 files;
+ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is

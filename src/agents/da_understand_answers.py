@@ -309,24 +309,24 @@ def _apply_advice(settings, session, record, questions: list[Question], client):
     answers = {a.key: a for a in session.question_answers}
     settled, events, failed = [], [], 0
     for question in (q for q in questions if q.kind == ADVICE):
-        item = advice.item_by_key(session, question.key)
         answer = answers[question.key]
-        if item is None:
-            continue
-        if answer.option.startswith(advice.SWITCH_PREFIX):
-            wording = new_wording(settings, record, item, client)
-            try:
-                record, _ = rules.with_wording(record, RuleConflict(item.about, "", "", wording))
-            except ValueError:  # no wording came back, or the place is gone
-                failed += 1
-                continue
-            note = advice.note_line(record, item, "switched")
-            events.append(("advice_switched", item))
-        else:
-            note = advice.note_line(record, item, "kept", answer.text)
-            events.append(("advice_kept", item))
-        record = record.model_copy(update={"advice_notes": [*record.advice_notes, note]})
-        settled.append(item)
+        for item in advice.group_by_key(session, question.key):  # A1: every place of the group
+            if answer.option.startswith(advice.SWITCH_PREFIX):
+                wording = new_wording(settings, record, item, client)
+                try:
+                    record, _ = rules.with_wording(
+                        record, RuleConflict(item.about, "", "", wording)
+                    )
+                except ValueError:  # no wording came back, or the place is gone
+                    failed += 1
+                    continue
+                note = advice.note_line(record, item, "switched")
+                events.append(("advice_switched", item))
+            else:
+                note = advice.note_line(record, item, "kept", answer.text)
+                events.append(("advice_kept", item))
+            record = record.model_copy(update={"advice_notes": [*record.advice_notes, note]})
+            settled.append(item)
     return record, settled, events, failed
 
 
