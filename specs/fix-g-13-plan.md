@@ -75,6 +75,17 @@ Old tests this spec changes on purpose (named when met; Z4): Switch/Keep advice 
 and approved-library conflict tests (K2/K5). Each is listed here with the spec line when edited.
 Unclear points are asked, not assumed. A step too big continues on the same branch (SO-3).
 
+## Z2 mapping (step 2)
+
+Behaviour -> existing test (found by test ID in the file, or by test name):
+- G9-1, G9-2: `test_da_understand_rules.py`. G9-3: `test_da_rule_exceptions.py`, `test_da_rule_exceptions_flow.py`, `test_da_g9_inbox_browser.py`. G9-4, G9-5: `test_da_rule_conflicts.py`. G9-6: `test_da_rule_check_versions.py`.
+- G9-9 and G9-9b: `test_da_understand_gaps.py`, `test_da_required_results.py`; G9-9c to G9-9e: checked by file, no test carries those exact IDs; not re-written, the gap tests cover the behaviour (with `test_da_test_expectations.py`, G9-7/G9-8).
+- G10-1, G10-2, G10-3, G10-9, G10-10: `test_da_advisor_rules.py`. G10-4, G10-5: `test_da_advice_buttons.py`. G10-6: `test_da_advice_notes.py`. G10-7: `test_da_advisor_checks.py`, `test_da_understand_advice.py`. G10-8: `test_da_purpose.py`, `test_da_purpose_question.py`. G10-11, G10-12: `test_da_understand_advice.py`. G10-18: `test_da_safety_codebase.py`. G10-19: `test_da_destructive_code.py`.
+- G12 Q-1 to Q-8: `test_da_question_popup.py`, `test_da_question_popup_layout.py`, `test_da_understand_answers.py`, `test_da_understand_gaps.py`, `test_da_rule_conflicts.py` (Q5, Q6, Q7, Q9), `test_da_purpose.py` (Q8), `test_da_g12_click_paths_browser.py`.
+- G5-15: `test_da_tester_review.py`. G5-16: `test_da_tester_loop_exits.py`. G5-19: `test_da_tester_flow.py`, `test_da_tester_screen.py`. G5-20: `test_da_test_report_page.py`, `test_da_test_report_pdf.py`.
+- Gaps written in `tests/test_da_g13_pinned.py` (9 tests, green on untouched source): every conflict kind (CHARTER, LIB, ZONE, CONSISTENCY, rule ID) blocks Confirm through `open_conflicts`; an old or failed check blocks nothing; a blocked import in the summary text; the evidence-quote compare ignores case and punctuation (so step 4 keeps the old compare there).
+- Tables: no G13 step changes a table; Z6 old rows are step 3.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is
