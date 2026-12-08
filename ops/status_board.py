@@ -396,8 +396,7 @@ def fix_work(branch: str, git: Git) -> FixWork | None:
     steps = [int(n) for _, s in rows
              for m in [re.search(r"\bsteps? (\d+)(?: (?:and|to) (\d+))?", s, re.IGNORECASE)] if m
              for n in m.groups() if n]
-    reviews = [int(m.group(1)) for _, s in rows
-               if (m := re.search(r"\breview (?:round )?(\d+)\b", s, re.IGNORECASE))]
+    reviews = [int(m.group(1)) for _, s in rows if (m := work_queue.CODE_REVIEW.search(s))]
     return FixWork(_fix_name(branch), str(max(steps, default=0)) if steps else "",
                    max(reviews, default=0), _clock(float(rows[0][0]))[:5])
 

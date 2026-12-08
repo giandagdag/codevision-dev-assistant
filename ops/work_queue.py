@@ -101,9 +101,14 @@ def _merged(git: Git, entry: Entry, base: str, merge_subjects: str) -> bool:
 
 
 def _plan_steps(git: Git, root: Path, entry: Entry) -> int:
-    """Numbered lines under '## Steps' in the entry's plan file (branch copy first)."""
+    """Steps under '## Steps' in the entry's plan file (branch copy first)."""
+    return len(_plan_ids(git, root, entry))
+
+
+def _plan_ids(git: Git, root: Path, entry: Entry) -> list[str]:
+    """The step IDs of the entry's plan file (branch copy first)."""
     if not entry.plan:
-        return 0
+        return []
     text = None
     for ref in (f"origin/{entry.branch}", entry.branch):
         text = _try(git, ["show", f"{ref}:{entry.plan}"])
@@ -113,14 +118,26 @@ def _plan_steps(git: Git, root: Path, entry: Entry) -> int:
         try:
             text = (root / entry.plan).read_text(encoding="utf-8")
         except OSError:
-            return 0
-    count, inside = 0, False
+            return []
+    return _plan_step_ids(text)
+
+
+def _plan_step_ids(text: str) -> list[str]:
+    """Step IDs under '## Steps': numbered lines ("1. ...") or table rows ("| 9a | ...", 8 Dec:
+    the G13 plan is a table and the board said "planning" all morning)."""
+    ids, inside = [], False
     for line in text.splitlines():
         if line.startswith("## "):
             inside = line.lower().startswith("## steps")
-        elif inside and re.match(r"\d+\.\s", line):
-            count += 1
-    return count
+        elif inside and (m := re.match(r"(\d+)\.\s", line)
+                         or re.match(r"\|\s*(\d+[a-z]?)\s*\|", line)):
+            ids.append(m.group(1).lower())
+    return ids
+
+
+# 8 Dec: "plan review round 2" is not a code review round (the board said "code review round 2 of 3"
+# while G13 was still at step 6).
+CODE_REVIEW = re.compile(r"\b(?<!plan )review (?:round )?(\d+)\b", re.IGNORECASE)
 
 
 def _running(git: Git, root: Path, entry: Entry, base: str) -> tuple[Fraction, str]:
@@ -137,6 +154,8 @@ def _running(git: Git, root: Path, entry: Entry, base: str) -> tuple[Fraction, s
             break
     if not out:
         return Fraction(0), "not started"
+    # 8 Dec: plan commits ("G13 plan: steps 0 to 16") name the plan's steps, not built ones
+    out = "\n".join(s for s in out.splitlines() if not re.search(r"\bplan\s*:", s, re.IGNORECASE))
     steps = [int(n) for s in out.splitlines()
              for m in [re.search(r"\bsteps? (\d+)(?: (?:and|to) (\d+))?", s, re.IGNORECASE)] if m
              for n in m.groups() if n]
@@ -145,10 +164,16 @@ def _running(git: Git, root: Path, entry: Entry, base: str) -> tuple[Fraction, s
            for m in [re.match(r"([A-Z]+\d+[a-z]?(?:/[A-Z]+\d+[a-z]?)*):", s)] if m
            for i in m.group(1).split("/")}
     steps.append(len(ids))
-    reviews = [int(m.group(1)) for s in out.splitlines()
-               if (m := re.search(r"\breview (?:round )?(\d+)\b", s, re.IGNORECASE))]
+    reviews = [int(m.group(1)) for s in out.splitlines() if (m := CODE_REVIEW.search(s))]
     total = _plan_steps(git, root, entry)
     done = min(max(steps, default=0), total) if total else 0
+    ids = _plan_ids(git, root, entry)
+    if ids and not all(i.isdigit() for i in ids):  # lettered steps (9a): count rows, not numbers
+        named_step = re.compile(r"\bsteps? (\d+[a-z]?)(?: (?:and|to) (\d+[a-z]?))?", re.IGNORECASE)
+        named = {i.lower() for s in out.splitlines()
+                 for m in [named_step.search(s)] if m for i in m.groups() if i}
+        top = max((int(re.match(r"\d+", i).group()) for i in named), default=-1)
+        done = sum(1 for i in ids if i in named or int(re.match(r"\d+", i).group()) < top)
     share = Fraction(SHARE_START)
     if total:
         share += Fraction(SHARE_BUILD * done, total)

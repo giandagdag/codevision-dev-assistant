@@ -145,3 +145,47 @@ def test_the_short_row_names_the_running_entry_without_its_steps(tmp_path):
     v = wq.view(git, tmp_path, BASE)
     assert "now: Batch C (step 2 of 4)" in v.row(sb.bar)
     assert v.row(sb.bar, short=True).endswith("· now: Batch C |")
+
+
+# --- 8 Dec (Phase A fix 12): a table plan with lettered steps, and "plan review" commits ---
+TABLE_PLAN = (
+    "# Plan\n\n## Steps\n\n"
+    "| # | Step | Touch | Proof |\n|---|---|---|---|\n"
+    "| 0 | phase | a | b |\n| 1 | baseline | a | b |\n| 2 | pins | a | b |\n"
+    "| 9a | popup | a | b |\n"
+    "| 9b | help | a | b |\n| 10 | advice | a | b |\n\n"
+    "## Notes\n| 1 | not a step | x | y |\n"
+)
+G13_LOG = (
+    "G13 step 2: pinned tests\nG13 step 0 and 1: baseline\n"
+    "G13 plan: round 2 real file names, plan review 0 Must fix\n"
+    "G13 plan: steps 0 to 16 (plan review round 2 still open)\nG13: add spec\n"
+)
+
+
+def test_a_table_plan_with_lettered_steps_is_counted(tmp_path):
+    assert wq._plan_step_ids(TABLE_PLAN) == ["0", "1", "2", "9a", "9b", "10"]
+
+
+def test_plan_review_commits_are_not_code_review_rounds(tmp_path):
+    git = FakeGit(logs={f"origin/{BASE}..origin/phase-c-fixes": G13_LOG}, plan=TABLE_PLAN)
+    v = wq.view(git, tmp_path, BASE)
+    assert v.now_detail.startswith("step 3 of 6")
+    assert "review" not in v.now_detail
+
+
+def test_a_lettered_step_counts_only_itself(tmp_path):
+    log = G13_LOG + "G13 step 9a: popup\n"
+    git = FakeGit(logs={f"origin/{BASE}..origin/phase-c-fixes": log}, plan=TABLE_PLAN)
+    assert wq.view(git, tmp_path, BASE).now_detail.startswith("step 4 of 6")
+
+
+def test_a_real_code_review_round_still_counts(tmp_path):
+    log = G13_LOG + "G13 code review round 1: 2 Must fix fixed\n"
+    git = FakeGit(logs={f"origin/{BASE}..origin/phase-c-fixes": log}, plan=TABLE_PLAN)
+    assert wq.view(git, tmp_path, BASE).now_detail.endswith("review round 1")
+
+
+def test_the_board_now_row_ignores_plan_review_commits():
+    assert wq.CODE_REVIEW.search("G13 plan: plan review round 2 still open") is None
+    assert wq.CODE_REVIEW.search("G12 review round 2: same Given").group(1) == "2"
