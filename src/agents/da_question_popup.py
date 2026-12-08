@@ -12,7 +12,6 @@ from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION, consumer_from_t
 from agents.da_rule_conflicts import LOGIC, same_result
 from agents.da_understand_rules import (
     EXCEPTION_MIN_CHARS,
-    is_given_when_then,
     open_conflicts,
     open_gaps,
 )
@@ -27,7 +26,6 @@ OWN_ANSWER = "My own answer"
 REASON_TOO_SHORT = f"Please type a reason of at least {EXCEPTION_MIN_CHARS} characters."
 OWN_ANSWER_EMPTY = "Please type your own answer."
 NO_OPTION = "Please choose one of the options."
-OWN_GAP_FORMAT = "Please write your answer as: Given ..., when ..., then ..."
 
 CONFLICT, GAP, DECISION, ADVICE = "conflict", "gap", "decision", "advice"
 HELP_CHOICE = "I need help deciding"
@@ -166,8 +164,6 @@ def answer_problem(question: Question, option: str, text: str) -> str:
         return REASON_TOO_SHORT
     if chosen.own and not text.strip():
         return OWN_ANSWER_EMPTY
-    if chosen.own and question.kind == GAP and not is_given_when_then(text):
-        return OWN_GAP_FORMAT  # checked now, not at Finish, so the developer fixes it right here
     return ""
 
 

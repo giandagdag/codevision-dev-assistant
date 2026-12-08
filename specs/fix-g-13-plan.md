@@ -195,6 +195,23 @@ users only); noted for the PR. New tests: `tests/test_da_g13_route.py` (5). Resu
 inbox, senior, home-server, R3, G9 inbox browser and Z6 files: 116 passed; route, senior and inbox
 rerun after the ruff fix: 58 passed; ruff clean.
 
+## Step 9d notes
+
+Built: `OWN_GAP_FORMAT` refusal removed (`da_question_popup.py`). New `src/agents/da_gap_answer.py`
+(`plain_gap_answer`): Given/when/then text is used as it is; plain words go to one AI call (reply
+`criterion` or `not_needed`); unreadable or failed keeps the answer as a Not needed reason, with one
+chat line (`UNREADABLE_LINE`). `_resolve_plain_gaps` in `da_understand_answers.py` runs it on Finish,
+before `_build`; the line reads "Gap n: <case>: <your words> → ...". `_apply_gap` also treats a plain
+own answer as Not needed (so the dry run at Next never refuses). Deviations, on purpose: (1) the
+spec's "existing one Understand AI call" is a separate small call per plain gap answer, because the
+decision call only runs when decisions exist; (2) the 10-character minimum is not added for own
+answers (an existing own answer of any non-empty length stays valid; reasons keep 10); (3) the line
+for a made criterion reads "→ My own answer: Given ..." not "→ AC-n". Extra file: `da_gap_answer.py`
+(new module for the call). Old test edited on purpose (spec P7-1: plain words no longer refused):
+`test_da_understand_answers.py`. Old-data helper `own_gap_answer_session_request` (not in the pack,
+its size is pinned). New tests: `tests/test_da_g13_own_gap.py` (4). Results: 53 passed in the
+understand, G13 and R2/R3/G9 browser files; ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is

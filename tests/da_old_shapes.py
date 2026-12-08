@@ -322,6 +322,25 @@ def locked_for_nobody_request(settings) -> str:
     return request_id
 
 
+OWN_GWT = "Given none, when it runs, then it prints NONE"
+
+
+def own_gap_answer_session_request(settings) -> str:
+    """G13 Z6 (P7-1): a session saved with one gap answered "My own answer" in Given/when/then
+    text, as G12 wrote it. Written by plain SQL; not part of the pack (its size is pinned)."""
+    request_id = confirmed_id(settings)
+    record = {"request_id": request_id, "rulebook_version": 1, "output_consumer": "person"}
+    gap = {"case": "no arguments", "question": "What with no arguments?",
+           "suggested_criterion": "Given none, when it runs, then it prints NOTHING"}  # fmt: skip
+    answer = {"key": "gap:no arguments", "option": "My own answer", "text": OWN_GWT}
+    fingerprint = record_fingerprint(RequestRecord.model_validate(record))
+    session = {"request_id": request_id, "record": record, "step": "correction", "gaps": [gap],
+               "rule_check_state": "ok", "rule_check_for": fingerprint,
+               "question_answers": [answer]}  # fmt: skip
+    _save_old_session(settings, request_id, session, STATUS_CLARIFICATION)
+    return request_id
+
+
 def build_old_data_pack(settings) -> dict[str, str]:
     """Label -> request ID for every request in the pack (rulebook versions are added last)."""
     pack = _requests_of_the_pack(settings)

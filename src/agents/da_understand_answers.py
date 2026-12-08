@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from agents import da_understand_advice as advice
 from agents import da_understand_rules as rules
 from agents.da_advice_reword import new_wording
+from agents.da_gap_answer import UNREADABLE_LINE, plain_gap_answer
 from agents.da_llm_client import LLMClient
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION
 from agents.da_question_popup import (
@@ -139,7 +140,8 @@ def _apply_answers(
     """All answers in one go: one chat message, the record changed, one rule check, the gate."""
     session = _load_session(settings.db_path, request_id, base_revision)
     questions = _require_questions(session)
-    record, lines, seniors = _build(session, questions, now)
+    plain, words, unreadable = _resolve_plain_gaps(settings, session, questions, client)
+    record, lines, seniors = _build(plain, questions, now, words)
     helped = [q for q in questions if asked_help(session, q)]
     answered = [q for q in questions if q not in helped]
     record, settled, events, failed = _apply_advice(settings, session, record, answered, client)
@@ -166,6 +168,8 @@ def _apply_answers(
             _advice_audit(turn, event, item)
         if failed:
             turn.say("assistant", advice.SWITCH_FAILED)
+        if unreadable:
+            turn.say("assistant", UNREADABLE_LINE)
         answered = {a.key: a for a in session.question_answers}
         for question in decided:
             given = answered[question.key]
@@ -214,9 +218,37 @@ def _interpret_decisions(settings, session, record, decided: list[Question], cli
     return _interpret(settings, shown, DECISION_STEP, asked, given, client)
 
 
-def _build(session: UnderstandSession, questions: list[Question], now: datetime | None = None):
+def _resolve_plain_gaps(settings, session, questions: list[Question], client):
+    """P7-1: own gap answers in plain words become a criterion or a Not needed reason (one AI call
+    each). Returns a copy of the session with those answers rewritten, the developer's own words
+    by question key, and how many replies could not be read."""
+    answers = {a.key: a for a in session.question_answers}
+    changed, words, unreadable = {}, {}, 0
+    for question in (q for q in questions if q.kind == GAP):
+        given = answers.get(question.key)
+        if given is None or given.option != OWN_ANSWER or rules.is_given_when_then(given.text):
+            continue
+        kind, criterion = plain_gap_answer(
+            settings, question.case, question.text, given.text, client
+        )  # fmt: skip
+        unreadable += kind == "unreadable"
+        words[question.key] = given.text
+        if kind == "criterion":
+            changed[question.key] = given.model_copy(update={"text": criterion})
+        else:  # Not needed: the answer stays as the reason (the same fallback when unreadable)
+            changed[question.key] = given.model_copy(update={"option": NOT_NEEDED})
+    kept = [changed.get(a.key, a) for a in session.question_answers]
+    return session.model_copy(update={"question_answers": kept}), words, unreadable
+
+
+def _build(
+    session: UnderstandSession,
+    questions: list[Question],
+    now: datetime | None = None,
+    words: dict[str, str] | None = None,
+):
     """The record after every answer, the chat lines, and the senior asks. Raises before any save
-    when an answer cannot be applied."""
+    when an answer cannot be applied. `words` holds the developer's own plain words by key."""
     record, lines, seniors = session.record, [], []
     now = now or datetime.now(UTC)
     for number, question in enumerate(questions, 1):
@@ -232,6 +264,8 @@ def _build(session: UnderstandSession, questions: list[Question], now: datetime 
             record, line, senior = _apply_one(
                 session, record, question, answer.option, answer.text
             )  # fmt: skip
+        if words and question.key in words:  # "Gap 3: <your words> → AC-11: ..."
+            line = line.replace(" → ", f": {words[question.key]} → ", 1)
         lines.append(f"{_label(question, number)}: {line}")
         seniors += [senior] if senior else []
     return record, lines, seniors
@@ -325,6 +359,8 @@ def _apply_gap(session, record, question: Question, option: str, text: str):
     gap = next((g for g in rules.open_gaps(session) if f"{GAP}:{g.case}" == question.key), None)
     if gap is None:
         raise UnderstandError(NOT_FOUND)
+    if option == OWN_ANSWER and not rules.is_given_when_then(text):
+        option = NOT_NEEDED  # P7-1 fallback: plain words nobody could turn into a criterion
     if option == NOT_NEEDED:
         if len(record.out_of_scope) >= LIST_LENGTH_LIMIT:
             raise UnderstandError(rules.NO_ROOM_MESSAGE)
