@@ -41,7 +41,7 @@ def test_rulebook_text_holds_every_list_and_no_senior(seed_rulebook):
     text = rulebook_text(seed_rulebook)
 
     for heading in ("Constraints", "Architecture principles", "Judgement rules",
-                    "Approved libraries", "Blocked imports", "Flag-for-review zones"):  # fmt: skip
+                    "Libraries", "Blocked imports", "Flag-for-review zones"):  # fmt: skip
         assert heading + ":" in text
     assert "CV-PY-001 Error messages are plain sentences" in text
     for capability in seed_rulebook.policy.capabilities:
@@ -50,7 +50,7 @@ def test_rulebook_text_holds_every_list_and_no_senior(seed_rulebook):
 
 def test_long_lists_are_cut_with_a_count(seed_rulebook):
     policy = seed_rulebook.policy.model_copy(
-        update={"approved_libraries": [f"lib{n}" for n in range(LIST_CUT + 5)]}
+        update={"build_blocked_imports": [f"lib{n}" for n in range(LIST_CUT + 5)]}
     )
 
     text = rulebook_text(seed_rulebook.model_copy(update={"policy": policy}))

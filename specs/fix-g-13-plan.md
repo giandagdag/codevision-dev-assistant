@@ -294,7 +294,9 @@ installed here, so the real check would reject the fake plan; K3 in step 12 make
 Old tests edited on purpose (spec K2, K5): `test_da_g3_installed.py` (rewritten), `test_da_approach_agent.py`,
 `test_da_advisor_agent.py`, `test_da_approach_screen.py`. `test_da_f1_decision_popup.py` was a missed
 step 9b change ("I need help" is the last option), fixed here. New: `tests/test_da_g13_allowed.py` (4).
-Results: tests/ops: not rerun; a: 780 after fixes; b-f: 1031 + 1 xpassed after fix. Ruff clean.
+`test_da_rule_check_agent.py` edited too (heading "Libraries"; the cut test uses blocked imports).
+Results: tests/ops: not rerun (no file it tests changed); a: 780 (after 7 fixes); b-f: 1031 + 1 xpassed
+(after fix); g-q: 757; r-s: 1082 (2 fixed, rerun passed); t-z + db_tbl: 736. Ruff clean.
 
 ## Plan review
 
