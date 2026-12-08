@@ -268,6 +268,15 @@ no change. `da_refine_rules.py` still calls `advice_line(item)`: one item, same 
 New tests: `tests/test_da_g13_advice_once.py` (3). 59 passed with the advice, answers, R2 and R3 files;
 ruff clean.
 
+## Step 11a notes
+
+Built: `src/agents/da_installed_packages.py`: `installed_packages(settings, force)` and
+`check_again(settings)` return an `InstalledList` (packages with import name, install name, version;
+`read_at` for the screen; `error`; `import_names` lower case, for K2). It asks the test Python
+(`test_python`, `_probe`) once through `importlib.metadata.packages_distributions`, caches 10 minutes
+per Python path, never keeps a failed read, and a failed Check again keeps the older good list.
+Tests: `tests/test_da_g13_installed_packages.py` (7, one with the real Python). Ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is
