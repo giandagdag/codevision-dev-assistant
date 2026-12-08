@@ -12,7 +12,13 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 
-from agents.da_escalation_routing import NOBODY_LINE, route_for, with_admin_fallback
+from agents.da_escalation_routing import (
+    NO_ADMIN_LINE,
+    NOBODY_LINE,
+    admin_route,
+    route_for,
+    with_admin_fallback,
+)
 from agents.da_escalation_triggers import (
     DISPUTE_OFF_MESSAGE,
     GET_HELP_OFF_MESSAGE,
@@ -90,7 +96,8 @@ def escalate(
         return _add_reason(conn, open_row, decision, now)
     if status_blocks_triggers(request.status):
         return EscalationResult()
-    route = route_request(conn, request_id)
+    package = decision.trigger == "package_install"  # K4: Admin only, no senior step
+    route = admin_route() if package else route_request(conn, request_id)
     if route.senior_label == NOBODY:  # G13 Q5: nothing is sent and nothing is locked
         return _nobody(conn, request_id, decision, route, now)
     row = _new_row(request_id, request.status, decision, open_item, route)
@@ -137,6 +144,8 @@ def _nobody(conn, request_id: str, decision: TriggerDecision, route: Route, now:
         {"trigger": decision.trigger, "capability": route.capability}, now,
     )  # fmt: skip
     line = NOBODY_LINE.format(capability=route.capability or "this capability")
+    if decision.trigger == "package_install":
+        line = NO_ADMIN_LINE
     add_message(conn, request_id, "assistant", line, now)
     return EscalationResult(switched_off=True)
 
@@ -195,7 +204,9 @@ def _planned(conn: sqlite3.Connection, request_id: str) -> list[str]:
 
 
 def _senior_line(trigger: str, row: EscalationRow) -> str:
-    if row.senior_label == ADMIN_LABEL:  # no senior or backup named: the Admin users
+    if trigger == "package_install":
+        asked = "An Admin has been asked to install the package on the server."
+    elif row.senior_label == ADMIN_LABEL:  # no senior or backup named: the Admin users
         asked = "No senior is named for this capability, so the Admin users have been asked."
     else:
         who = "nobody is named yet" if row.senior_label == UNASSIGNED else row.senior_label

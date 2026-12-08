@@ -10,6 +10,10 @@ from configs.da_config import Settings
 from pydantic_classes.da_escalation_models import ADMIN_LABEL, NOBODY, UNASSIGNED, Route
 from pydantic_classes.da_rulebook_models import Capability
 
+NO_ADMIN_LINE = (
+    "No Admin is known, so the request to install the package was not sent. "
+    "Use an installed package or the standard library instead."
+)
 NOBODY_LINE = (
     "Nobody can answer this yet: name a senior for {capability} in Admin -> Capability catalog."
 )
@@ -45,6 +49,11 @@ def with_admin_fallback(route: Route) -> Route:
     return route.model_copy(
         update={"senior_label": ADMIN_LABEL if admins_available() else NOBODY}
     )
+
+
+def admin_route() -> Route:
+    """G13 K4: the Q5 route without the senior step. Not configured (most tests): Unassigned."""
+    return with_admin_fallback(Route())
 
 
 def route_for(

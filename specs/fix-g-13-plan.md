@@ -311,6 +311,30 @@ only). The edit form shows only the Notes table, not the installed list. Files b
 Results: all `tests/test_da_admin*.py` plus R2 and R3: 503, 2 failed (label scan, package names) then fixed;
 rerun of label scan, rule screen and the new file: 22 passed. Ruff clean.
 
+## Step 12 notes
+
+Built (part of K3, all of K4): a library that is not installed (`LIB:<name>` conflict, "not installed"
+in its text; a blocked import is not this) gets the option "Ask to install <name> on the server"
+(reason of 10+ characters) instead of "Ask a senior". On Finish `open_install` (`da_understand_flow.py`)
+opens or joins the request's one Inbox item with the new trigger `package_install` (no rulebook switch,
+so no change to `da_rulebook_models.py` or the seed). It goes to Admin only (`admin_route`, `NO_ADMIN_LINE`
+when no Admin is known: nothing sent, nothing locked). `EscalationRow.package_asks` holds the ask (the row
+body is JSON, so no table change). New `da_package_actions.py`: "Installed, check again" (reads the server
+list fresh; a package still missing raises "Still not installed: ..." and the row stays open; else the
+row closes, the request returns and its session steps back to `checkpoint`, so Proceed re-checks) and
+"Not allowed" (row closes, reason in the chat). Audits `package_install_asked`, `_done`, `_refused`.
+Inbox: Package install label, two buttons (`has_package_ask`), `is_senior` also accepts an Admin (so an
+Admin who is no senior can open the Inbox). The Build block is the existing one: the LIB conflict blocks
+Confirm and the request is locked while the item is open.
+Files beyond Touch: `da_package_actions.py` (new), `da_escalation_triggers.py`, `da_escalation_routing.py`,
+`da_escalation_models.py`, `da_senior_access.py`, `da_admin_metrics.py` (label), `da_understand_answers.py`.
+NOT built, on purpose, needs Gian: (1) a plan that names a package not installed (`ApproachReply.libraries`)
+is still refused by the plan check and the AI retries; a popup question at Approach does not exist
+(the popup only runs at Understand), and open question 2 (where the installed alternative comes from)
+is still open, so "Use an installed alternative" is not offered. (2) After "Not allowed" the same
+"Ask to install" option is offered again. Tests: `tests/test_da_g13_package.py` (7). 257 + 139 passed in
+the escalation, inbox, senior, popup, answers, metrics, rulebook, handoff, G13, R2 and R3 files; ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is

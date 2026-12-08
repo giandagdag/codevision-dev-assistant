@@ -33,4 +33,6 @@ def is_senior(settings: Settings, user_id: str) -> bool:
     who = (user_id or "").strip()
     if not who:
         return False
+    if settings.admin_source != "codevision" and who in settings.admin_ids:
+        return True  # G13 K4: package install asks go to Admin, so Admin must reach the Inbox
     return who in settings.senior_ids or who in catalog_senior_labels(settings)

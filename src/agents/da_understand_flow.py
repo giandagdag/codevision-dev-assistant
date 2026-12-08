@@ -34,7 +34,12 @@ from agents.da_enhance_checks import (
 from agents.da_enhance_flow import baseline_texts, maybe_offer_switch
 from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_flow import request_triggers
-from agents.da_escalation_triggers import get_help, out_of_scope_understand, rule_exception
+from agents.da_escalation_triggers import (
+    get_help,
+    out_of_scope_understand,
+    package_install,
+    rule_exception,
+)
 from agents.da_llm_client import LLMClient, LLMClientError
 from agents.da_purpose import (
     PURPOSE_CHOICES,
@@ -1823,6 +1828,28 @@ def open_exception(turn: _Turn, conflict: RuleConflict, text: str) -> None:
         turn.say("assistant", "A senior developer will look at your exception request.")
     elif decision.switched_off:
         turn.say("assistant", EXCEPTION_OFF_MESSAGE)
+
+
+def open_install(turn: _Turn, conflict: RuleConflict, text: str) -> None:
+    """G13 K4: one Inbox item to the Admin users: the package, the place that needs it, why. The
+    request waits (the escalation locks it). Nobody to ask: nothing is sent, the chat says so."""
+    name = conflict.rule.removeprefix("LIB:")
+    line = f"Please install {name} on the server. Needed by {conflict.criterion}: {text}"
+    result = open_escalation(
+        turn.conn, turn.request.request_id, package_install(line), turn.now, line
+    )
+    if result.opened or result.reason_added:
+        row = read_open_escalation(turn.conn, turn.request.request_id)
+        ask = ExceptionAsk(criterion=conflict.criterion, rule=conflict.rule, reason=text)
+        asks = [*row.package_asks, ask]
+        update_escalation(
+            turn.conn, row.model_copy(update={"package_asks": asks}), row.revision, turn.now
+        )
+        details = {"package": name, "for": conflict.criterion}
+        turn.audit("developer", "package_install_asked", details)
+    if result.opened:
+        turn.move_to(STATUS_ESCALATION)
+        turn.say("assistant", "An Admin will look at your request to install the package.")
 
 
 def open_help(turn: _Turn, question_text: str, note: str) -> None:

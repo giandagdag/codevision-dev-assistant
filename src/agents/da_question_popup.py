@@ -25,6 +25,7 @@ RECOMMENDED_TAG = " (Recommended)"
 USE_WORDING = "Use the suggested wording"
 ASK_SENIOR = "Ask a senior for an exception"
 ADD_CRITERION = "Add the suggested criterion"
+ASK_INSTALL_PREFIX = "Ask to install "
 NOT_NEEDED = "Not needed"
 OWN_ANSWER = "My own answer"
 REASON_TOO_SHORT = f"Please type a reason of at least {EXCEPTION_MIN_CHARS} characters."
@@ -121,8 +122,20 @@ def find_question(questions: list[Question], key: str, fallback: int) -> int:
     return next((i for i, q in enumerate(questions) if q.key == key), -1)
 
 
+def is_install_conflict(conflict) -> bool:
+    """G13 K3: a library that is simply not installed (a blocked import is not this)."""
+    return conflict.rule.startswith("LIB:") and "not installed" in conflict.why
+
+
+def install_label(conflict) -> str:
+    return f"{ASK_INSTALL_PREFIX}{conflict.rule.removeprefix('LIB:')} on the server"
+
+
 def _conflict_question(conflict, session: UnderstandSession) -> Question:
-    options = [Option(ASK_SENIOR, needs_reason=True), Option(OWN_ANSWER, own=True)]
+    # K3/K4: a package that is not installed is asked of an Admin, not of a senior
+    ask = Option(install_label(conflict), needs_reason=True) if is_install_conflict(conflict) \
+        else Option(ASK_SENIOR, needs_reason=True)  # fmt: skip
+    options = [ask, Option(OWN_ANSWER, own=True)]
     text = f"{conflict.criterion} conflicts with rule {conflict.rule}: {conflict.why}"
     if conflict.rule == LOGIC:
         text = f"{conflict.criterion} may expect the wrong result: {conflict.why}"

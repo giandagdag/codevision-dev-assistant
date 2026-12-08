@@ -28,6 +28,8 @@ from agents.da_question_popup import (
     answer_for,
     asked_help,
     find_question,
+    install_label,
+    is_install_conflict,
     popup_questions,
     recommended_label,
     save_answer,
@@ -53,6 +55,7 @@ from agents.da_understand_flow import (
     get_understand_view,
     open_exception,
     open_help,
+    open_install,
 )
 from configs.da_config import Settings
 from db_table_functions.db_tbl_da_understand import UnderstandError
@@ -177,7 +180,8 @@ def _apply_answers(
                        "custom": given.option == OWN_ANSWER}  # fmt: skip
             turn.audit("developer", "decision_recorded", details)
         for conflict, reason in seniors:
-            open_exception(turn, conflict, reason)
+            ask = open_install if is_install_conflict(conflict) else open_exception
+            ask(turn, conflict, reason)
         for question in helped:  # one Inbox item holds these and the exceptions above
             open_help(turn, question.text, answer_for(session, question).text)
         if result is not None and result.ok:
@@ -344,9 +348,10 @@ def _apply_conflict(session, record, question: Question, option: str, text: str)
     conflict = found.get(question.key)
     if conflict is None:
         raise UnderstandError(NOT_FOUND)
-    if option == ASK_SENIOR:
+    if option == ASK_SENIOR or option == install_label(conflict):
         text = text[:500]  # ExceptionAsk.reason allows 500; the old path cuts the same way
-        return record, f"{conflict.criterion} → Ask a senior: {text}", (conflict, text)
+        who = "an Admin to install" if option != ASK_SENIOR else "a senior"
+        return record, f"{conflict.criterion} → Ask {who}: {text}", (conflict, text)
     chosen = conflict if option == USE_WORDING else replace(conflict, fix=text)
     try:
         record, _ = rules.with_wording(record, chosen)

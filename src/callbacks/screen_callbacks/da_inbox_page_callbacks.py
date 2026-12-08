@@ -27,6 +27,7 @@ from agents.da_inbox import (
     open_finding_options,
     senior_open_count,
 )
+from agents.da_package_actions import installed_check_again, package_not_allowed
 from agents.da_refine_actions import get_refine_bar
 from agents.da_refine_screen import get_history, get_refine_build_panel, get_tagged_build
 from agents.da_rule_exception_actions import approve_exception, reject_exception
@@ -69,7 +70,9 @@ from layouts.da_inbox_page import (
     MODE_APPROVE,
     MODE_CLOSE,
     MODE_GUIDANCE,
+    MODE_INSTALLED,
     MODE_KEEP,
+    MODE_NOT_ALLOWED,
     MODE_OVERRULE,
     MODE_REJECT,
     MODE_TAKE_OVER,
@@ -242,6 +245,9 @@ def run_senior_action(
         decide(settings, escalation_id, revision, user, text or "")
         verdict = "approved" if mode == MODE_APPROVE else "rejected"
         return f"Exception {verdict} on {request_id}"
+    if mode in (MODE_INSTALLED, MODE_NOT_ALLOWED):
+        decide = installed_check_again if mode == MODE_INSTALLED else package_not_allowed
+        return f"{decide(settings, escalation_id, revision, user, text or '')} on {request_id}"
     if mode == MODE_GUIDANCE:
         senior.send_guidance(settings, escalation_id, revision, user, text or "")
         return f"Guidance sent to {request_id}"

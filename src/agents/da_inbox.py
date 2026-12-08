@@ -37,6 +37,7 @@ TRIGGER_WORDS = {
     "tester_unable_twice": "Tester unable twice",
     "get_help": "Get help",
     "rule_exception": "Rule exception",
+    "package_install": "Package install",
 }
 
 
@@ -59,6 +60,7 @@ class InboxRow:
     backup_label: str
     outcome: str
     has_exception_ask: bool = False  # Fix G9 U6: Approve / Reject exception buttons show
+    has_package_ask: bool = False  # Fix G13 K4: Installed / Not allowed buttons show
 
 
 def matches_me(row: EscalationRow, user_id: str) -> bool:
@@ -152,6 +154,7 @@ def _to_inbox_row(conn, row: EscalationRow) -> InboxRow:
         open_item=row.open_item, taken_over_by=row.taken_over_by,
         senior_label=row.senior_label, backup_label=row.backup_label,
         outcome=row.outcome, has_exception_ask=bool(row.exception_asks),
+        has_package_ask=bool(row.package_asks),
     )  # fmt: skip
 
 
