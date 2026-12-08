@@ -145,6 +145,20 @@ the answer is sent) is proven. Files beyond the Touch list: `da_understand_answe
 New tests: `tests/test_da_g13_popup_keys.py` (5), `tests/test_da_g13_popup_browser.py` (1, Playwright,
 ran: 4 passed with the G9 browser file, 0 skipped).
 
+## Step 9a notes
+
+Built: design advice is a popup question (kind `advice`, key `advice:<about>:<asked>`; options
+"Switch to <suggest>" recommended, "Keep <asked>" with a reason of 10+ characters), listed first.
+`da_understand_advice.buttons` now returns only Try again and Skip (after a failed check), so the
+Switch/Keep chat buttons are gone (old tests edited on purpose, spec Q3: `test_da_advice_buttons.py`,
+two tests). Finish applies Switch with one AI reword call each (a failed one leaves that advice open
+and says so, as before) and Keep with the reason; notes AV-n and audits `advice_switched` and
+`advice_kept` are the same as the old button path (the old `choose_option` and `keep_advice` stay for
+sessions that still send them). Purpose, decisions, gaps and conflicts were already popup questions
+since G12; the spec line is met for them without a change. Files beyond the Touch list: none new.
+New tests: `tests/test_da_g13_advice_popup.py` (4). Results after steps 7 to 9a: tests/ops + a: 1459;
+b-f: 1032 + 1 xpassed; g-q: 715; r-t: 1259; u-z + db_tbl: 559; all passed. Ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is

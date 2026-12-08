@@ -8,11 +8,14 @@ that one answer on the session; the AI is not asked until the end.
 from dataclasses import replace
 from datetime import UTC, datetime
 
+from agents import da_understand_advice as advice
 from agents import da_understand_rules as rules
+from agents.da_advice_reword import new_wording
 from agents.da_llm_client import LLMClient
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION
 from agents.da_question_popup import (
     ADD_CRITERION,
+    ADVICE,
     ASK_SENIOR,
     CONFLICT,
     DECISION,
@@ -36,6 +39,7 @@ from agents.da_understand_flow import (
     HELP_PREFIX,
     _accept_developer_text,
     _advance,
+    _advice_audit,
     _apply_result,
     _audit_failure,
     _check_rules,
@@ -57,6 +61,7 @@ from pydantic_classes.da_request_record_models import (
     UnderstandSession,
     UnderstandView,
 )
+from pydantic_classes.da_rule_conflict_models import RuleConflict
 
 ANSWERS_HEAD = "Your answers:"
 ALREADY_COVERED = "{id} already covers this"
@@ -133,6 +138,7 @@ def _apply_answers(
     session = _load_session(settings.db_path, request_id, base_revision)
     questions = _require_questions(session)
     record, lines, seniors = _build(session, questions, now)
+    record, settled, events, failed = _apply_advice(settings, session, record, questions, client)
     decided = [q for q in questions if q.kind == DECISION]
     # F1: every decision answer goes to the Understand AI in ONE call, with no lock held.
     result = _interpret_decisions(settings, session, record, decided, client) if decided else None
@@ -151,6 +157,11 @@ def _apply_answers(
         turn.session.question_answers, turn.session.popup_index = [], 0
         turn.session.popup_open = False
         turn.audit("developer", "popup_answers_applied", {"questions": len(questions)})
+        turn.session.advice_open = [i for i in turn.session.advice_open if i not in settled]
+        for event, item in events:
+            _advice_audit(turn, event, item)
+        if failed:
+            turn.say("assistant", advice.SWITCH_FAILED)
         answered = {a.key: a for a in session.question_answers}
         for question in decided:
             given = answered[question.key]
@@ -218,7 +229,8 @@ def _build(session: UnderstandSession, questions: list[Question], now: datetime 
 
 
 def _label(question: Question, number: int) -> str:
-    kind = {CONFLICT: "Conflict", GAP: "Gap", DECISION: "Decision"}.get(question.kind, "Question")
+    names = {CONFLICT: "Conflict", GAP: "Gap", DECISION: "Decision", ADVICE: "Advice"}
+    kind = names.get(question.kind, "Question")
     return f"{kind} {number}"
 
 
@@ -247,8 +259,38 @@ def _apply_decision(record: RequestRecord, question: Question, answer, now: date
     return new, f"{question_text} → {choice}", None
 
 
+def _apply_advice(settings, session, record, questions: list[Question], client):
+    """G13 Q3: the Switch and Keep answers. Switch asks the AI for the new wording (one call each,
+    no lock held); a failed one leaves that advice open. Returns the new record, the advice that
+    is settled, the audit events, and how many Switch calls failed."""
+    answers = {a.key: a for a in session.question_answers}
+    settled, events, failed = [], [], 0
+    for question in (q for q in questions if q.kind == ADVICE):
+        item = advice.item_by_key(session, question.key)
+        answer = answers[question.key]
+        if item is None:
+            continue
+        if answer.option.startswith(advice.SWITCH_PREFIX):
+            wording = new_wording(settings, record, item, client)
+            try:
+                record, _ = rules.with_wording(record, RuleConflict(item.about, "", "", wording))
+            except ValueError:  # no wording came back, or the place is gone
+                failed += 1
+                continue
+            note = advice.note_line(record, item, "switched")
+            events.append(("advice_switched", item))
+        else:
+            note = advice.note_line(record, item, "kept", answer.text)
+            events.append(("advice_kept", item))
+        record = record.model_copy(update={"advice_notes": [*record.advice_notes, note]})
+        settled.append(item)
+    return record, settled, events, failed
+
+
 def _apply_one(session, record, question: Question, option: str, text: str):
     """(new record, the line for the message, (conflict, reason) when a senior is asked)."""
+    if question.kind == ADVICE:  # the record changes later, in _apply_advice (it needs the AI)
+        return record, f"{question.key.split(':', 1)[1]} → {option}", None
     if question.kind == CONFLICT:
         return _apply_conflict(session, record, question, option, text)
     return _apply_gap(session, record, question, option, text)

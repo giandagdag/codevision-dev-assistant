@@ -138,11 +138,18 @@ def keep_buttons(session: UnderstandSession) -> list[str]:
 
 
 def buttons(session: UnderstandSession) -> list[str]:
-    """Per open advice: Switch or Keep. After a failure: try again or skip (advice never blocks a
-    request for good)."""
-    pairs = zip(switch_buttons(session), keep_buttons(session), strict=True)
-    out = [button for pair in pairs for button in pair]
-    return out + [TRY_AGAIN_ADVICE, SKIP_ADVICE] if check_failed(session) else out
+    """G13 Q3: Switch and Keep live in the question popup, so no chat buttons for open advice.
+    After a failure: try again or skip (advice never blocks a request for good)."""
+    return [TRY_AGAIN_ADVICE, SKIP_ADVICE] if check_failed(session) else []
+
+
+def question_key(item: AdviceItem) -> str:
+    return f"advice:{item.about}:{item.asked}"
+
+
+def item_by_key(session: UnderstandSession, key: str) -> AdviceItem | None:
+    """G13 Q1: the open advice a popup question stands for, found by its key."""
+    return next((i for i in open_advice(session) if question_key(i) == key), None)
 
 
 def item_for(session: UnderstandSession, option: str, prefix: str) -> AdviceItem | None:

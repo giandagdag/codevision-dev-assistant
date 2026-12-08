@@ -7,6 +7,7 @@ last), and checks and keeps the answers on the session. The popup screen only dr
 
 from dataclasses import dataclass
 
+from agents import da_understand_advice as advice
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION, consumer_from_text
 from agents.da_rule_conflicts import LOGIC, same_result
 from agents.da_understand_rules import (
@@ -28,7 +29,7 @@ OWN_ANSWER_EMPTY = "Please type your own answer."
 NO_OPTION = "Please choose one of the options."
 OWN_GAP_FORMAT = "Please write your answer as: Given ..., when ..., then ..."
 
-CONFLICT, GAP, DECISION = "conflict", "gap", "decision"
+CONFLICT, GAP, DECISION, ADVICE = "conflict", "gap", "decision", "advice"
 HELP_CHOICE = "I need help deciding"
 
 
@@ -55,8 +56,10 @@ class Question:
 
 
 def open_questions(session: UnderstandSession) -> list[Question]:
-    """Conflicts first, then gaps, then open decisions (the purpose question is a decision)."""
-    questions = [_conflict_question(c, session) for c in open_conflicts(session)]
+    """Design advice first (the rule check waits for it), then conflicts, gaps and open decisions
+    (the purpose question is a decision)."""
+    questions = [_advice_question(i) for i in advice.open_advice(session)]
+    questions += [_conflict_question(c, session) for c in open_conflicts(session)]
     questions += [_gap_question(g) for g in open_gaps(session)]
     questions += [_decision_question(session, d) for d in session.pending_decisions]
     return questions
@@ -68,6 +71,15 @@ def popup_questions(session: UnderstandSession) -> list[Question]:
     if session.step not in ("correction", "decision"):
         return []
     return open_questions(session)
+
+
+def _advice_question(item) -> Question:
+    """G13 Q3: design advice as a question: Switch (recommended) or Keep with a reason."""
+    options = (
+        Option(f"{advice.SWITCH_PREFIX}{item.suggest}", recommended=True),
+        Option(f"{advice.KEEP_PREFIX}{item.asked}", needs_reason=True),
+    )
+    return Question(advice.question_key(item), ADVICE, advice.advice_line(item), options)
 
 
 def recommended_label(question: Question) -> str:
