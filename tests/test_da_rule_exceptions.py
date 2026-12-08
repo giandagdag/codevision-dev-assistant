@@ -37,7 +37,11 @@ class ConflictClient:
     def complete(self, prompt, system=None):
         if prompt.startswith("You are the design advisor"):  # G10: the Excel demo names a "how"
             return LLMReply(text='{"advice": []}', provider="fake", model="fake")
-        found = [{"criterion": self.criterion, "rule": "CV-PY-003", "why": "Not plain", "fix": "x"}]
+        # The fix has a new quoted text, so it is not a pure reword (G13 L7).
+        found = [
+            {"criterion": self.criterion, "rule": "CV-PY-003", "why": "Not plain",
+             "fix": "Print 'No input'"}
+        ]  # fmt: skip
         return LLMReply(text=json.dumps({"conflicts": found}), provider="fake", model="fake")
 
 

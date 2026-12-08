@@ -59,9 +59,11 @@ class ConflictAndGapsClient(GapsClient):
         if prompt.startswith("You are the design advisor"):
             return reply
         body = json.loads(reply.text)
+        # The fix has a new quoted text, so it is not a pure reword (G13 L7).
         body["conflicts"] = [
-            {"criterion": self.criterion, "rule": "CV-PY-003", "why": "Not plain", "fix": "x"}
-        ]
+            {"criterion": self.criterion, "rule": "CV-PY-003", "why": "Not plain",
+             "fix": "Print 'No input'"}
+        ]  # fmt: skip
         return LLMReply(text=json.dumps(body), provider="fake", model="fake")
 
 

@@ -7,11 +7,18 @@ reads that result: the lines that block Confirm, the buttons, and what a button 
 import re
 
 from agents.da_rule_check_agent import COULD_NOT_RUN
-from agents.da_rule_conflicts import LOGIC, SUMMARY, record_fingerprint, same_criterion
+from agents.da_rule_conflicts import (
+    LOGIC,
+    SUMMARY,
+    is_pure_reword,
+    record_fingerprint,
+    same_criterion,
+)
 from pydantic_classes.da_request_record_models import (
     LIST_ITEM_LIMIT,
     LIST_LENGTH_LIMIT,
     AcceptanceCriterion,
+    AutoReword,
     RequestRecord,
     UnderstandSession,
 )
@@ -217,6 +224,62 @@ def with_wording(record: RequestRecord, conflict: RuleConflict) -> tuple[Request
     if criteria == record.acceptance_criteria:
         raise ValueError(NO_WORDING_MESSAGE)
     return record.model_copy(update={"acceptance_criteria": criteria}), "acceptance_criteria"
+
+
+UNDO_REWORD_PREFIX = "Undo reword "  # then the criterion's ID
+
+
+def apply_rewords(
+    record: RequestRecord, conflicts: list[RuleConflict]
+) -> tuple[RequestRecord, list[RuleConflict], list[AutoReword]]:
+    """G13 L7: a blocking rule-ID conflict on one criterion whose suggested wording keeps every
+    number, quote, error type, file, format and library is applied at once. Returns the new record,
+    the conflicts still to ask, and what was applied (so Undo can restore it)."""
+    asked: list[RuleConflict] = []
+    applied: list[AutoReword] = []
+    for conflict in conflicts:
+        old = next((c.then for c in record.acceptance_criteria if c.id == conflict.criterion), "")
+        # Rule IDs have no ":"; CHARTER, LIB, ZONE and CONSISTENCY always stay questions.
+        plain = conflict.blocks and ":" not in conflict.rule and conflict.rule != LOGIC
+        done = {a.criterion for a in applied}
+        if not (plain and old and conflict.fix.strip()) or conflict.criterion in done:
+            asked.append(conflict)
+        elif not is_pure_reword(old, conflict.fix.strip()[:LIST_ITEM_LIMIT]):
+            asked.append(conflict)
+        else:
+            record, _ = with_wording(record, conflict)
+            applied.append(
+                AutoReword(criterion=conflict.criterion, old_then=old, conflict=conflict)
+            )
+    return record, asked, applied
+
+
+def undo_buttons(session: UnderstandSession) -> list[str]:
+    return [f"{UNDO_REWORD_PREFIX}{a.criterion}" for a in session.auto_rewords]
+
+
+def undo_reword(session: UnderstandSession, option: str) -> UnderstandSession | None:
+    """G13 L7 Undo: the old text goes back and the conflict becomes a normal open question again
+    (the check is marked as having read this text, so it counts at once)."""
+    found = next(
+        (a for a in session.auto_rewords if option == f"{UNDO_REWORD_PREFIX}{a.criterion}"), None
+    )
+    if found is None:
+        return None
+    criteria = [
+        c.model_copy(update={"then": found.old_then}) if c.id == found.criterion else c
+        for c in session.record.acceptance_criteria
+    ]
+    record = session.record.model_copy(update={"acceptance_criteria": criteria})
+    return session.model_copy(
+        update={
+            "record": record,
+            "auto_rewords": [a for a in session.auto_rewords if a is not found],
+            "rule_conflicts": [*session.rule_conflicts, found.conflict],
+            "rule_check_state": "ok",
+            "rule_check_for": record_fingerprint(record),
+        }
+    )
 
 
 def _current(session: UnderstandSession) -> bool:

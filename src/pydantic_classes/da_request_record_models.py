@@ -248,6 +248,15 @@ class QuestionAnswer(_Shape):
     text: str = ""
 
 
+class AutoReword(_Shape):
+    """G13 L7: a pure-wording fix applied without a question. Kept so Undo can put `old_then` back
+    and turn `conflict` into a normal question."""
+
+    criterion: str
+    old_then: str
+    conflict: RuleConflict
+
+
 class UnderstandSession(_Shape):
     """The working state of one unfinished conversation, like a work file between screens."""
 
@@ -294,6 +303,8 @@ class UnderstandSession(_Shape):
     # Fix G13 L2: per criterion, the "then" values the developer replaced in this request, so a
     # later check cannot suggest one back (loop breaker). Old sessions read as empty.
     replaced_results: dict[str, list[str]] = Field(default_factory=dict)
+    # Fix G13 L7: rewordings applied without a question that can still be undone (old = none).
+    auto_rewords: list[AutoReword] = Field(default_factory=list)
     # Stored in its own column; goes up by 1 with every save (stale-save protection, rule R7).
     revision: int = Field(default=1, ge=1)
 

@@ -17,7 +17,8 @@ from tests import da_play
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
 
-FIX = "It prints the text NO INPUT PROVIDED as one plain sentence saying what to do"
+# The quoted text is new, so this is not a pure reword and stays a question (G13 L7).
+FIX = "It prints the text 'NO INPUT PROVIDED' as one plain sentence saying what to do"
 
 
 class RuleClient:

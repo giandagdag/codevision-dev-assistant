@@ -266,7 +266,32 @@ def keep_real_conflicts(
     return kept
 
 
-SAME_WORDING_OVERLAP = 0.8  # G13 L6: this share of the fix's words already in the criterion
+_QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"|`[^`]*`")
+_ERROR_NAME = re.compile(r"\b\w*(?:Error|Exception)\b")
+_FILE_NAME = re.compile(r"\b[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,5}\b")
+_FORMATS = frozenset(  # a format or library word: changing one is never "only wording"
+    {"json", "csv", "xml", "yaml", "pdf", "html", "excel", "xlsx", "sql", "txt", "pickle", "toml"}
+)
+
+
+def _facts(text: str) -> frozenset[str]:
+    """G13 L7: what a rewording must not change: numbers, quoted text, error types, file names,
+    formats and libraries."""
+    words = set(_norm(text).split())
+    found = {w for w in words if any(ch.isdigit() for ch in w)} | (words & _FORMATS)
+    found |= {q.lower() for q in _QUOTED.findall(text)}
+    found |= set(_ERROR_NAME.findall(text)) | {f.lower() for f in _FILE_NAME.findall(text)}
+    for pattern in (_LIBRARY_BEFORE, _MODULE_BEFORE, _PACKAGE_BEFORE):
+        found |= {name.lower() for name in pattern.findall(text)} - _FILLER
+    return frozenset(found)
+
+
+def is_pure_reword(old: str, new: str) -> bool:
+    """G13 L7: plain code says the new wording is a different text that keeps every fact."""
+    return _norm(old) != _norm(new) and _facts(old) == _facts(new)
+
+
+SAME_WORDING_OVERLAP = 0.8 # G13 L6: this share of the fix's words already in the criterion
 
 
 def _only_rewords(conflict: RuleConflict, record: RequestRecord) -> bool:
