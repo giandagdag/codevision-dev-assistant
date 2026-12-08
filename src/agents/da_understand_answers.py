@@ -25,6 +25,7 @@ from agents.da_question_popup import (
     USE_WORDING,
     Question,
     answer_for,
+    asked_help,
     find_question,
     popup_questions,
     recommended_label,
@@ -50,6 +51,7 @@ from agents.da_understand_flow import (
     _turn,
     get_understand_view,
     open_exception,
+    open_help,
 )
 from configs.da_config import Settings
 from db_table_functions.db_tbl_da_understand import UnderstandError
@@ -138,8 +140,10 @@ def _apply_answers(
     session = _load_session(settings.db_path, request_id, base_revision)
     questions = _require_questions(session)
     record, lines, seniors = _build(session, questions, now)
-    record, settled, events, failed = _apply_advice(settings, session, record, questions, client)
-    decided = [q for q in questions if q.kind == DECISION]
+    helped = [q for q in questions if asked_help(session, q)]
+    answered = [q for q in questions if q not in helped]
+    record, settled, events, failed = _apply_advice(settings, session, record, answered, client)
+    decided = [q for q in answered if q.kind == DECISION]
     # F1: every decision answer goes to the Understand AI in ONE call, with no lock held.
     result = _interpret_decisions(settings, session, record, decided, client) if decided else None
     final = refresh_scope_conflicts(result.record) if result is not None and result.ok else record
@@ -170,6 +174,8 @@ def _apply_answers(
             turn.audit("developer", "decision_recorded", details)
         for conflict, reason in seniors:
             open_exception(turn, conflict, reason)
+        for question in helped:  # one Inbox item holds these and the exceptions above
+            open_help(turn, question.text, answer_for(session, question).text)
         if result is not None and result.ok:
             _apply_result(turn, result)
             carried += [f for f in turn.session.last_changed_fields if f not in carried]
@@ -217,6 +223,9 @@ def _build(session: UnderstandSession, questions: list[Question], now: datetime 
         answer = answer_for(session, question)
         if answer is None:
             raise UnderstandError(NOT_FOUND)
+        if asked_help(session, question):  # not an answer: nothing is applied (G13 Q4)
+            lines.append(f"{_label(question, number)}: I need help")
+            continue
         if question.kind == DECISION:
             record, line, senior = _apply_decision(record, question, answer, now)
         else:

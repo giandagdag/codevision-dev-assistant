@@ -16,7 +16,6 @@ from db_table_functions.da_db import DatabaseBusyError
 from db_table_functions.db_tbl_da_understand import UnderstandError, get_session
 from layouts.da_developer_assistant_page import BUSY_ID, MESSAGE_ID, REFRESH_ID, STATE_ID
 from layouts.da_question_popup_layout import (
-    OWN_BOX_LABEL,
     QUESTION_BACK_ID,
     QUESTION_ERROR_ID,
     QUESTION_KEY_ID,
@@ -25,7 +24,7 @@ from layouts.da_question_popup_layout import (
     QUESTION_OPTIONS_ID,
     QUESTION_REOPEN_ID,
     QUESTION_TEXT_ID,
-    REASON_BOX_LABEL,
+    box_for,
 )
 
 SHOWN_ERRORS = (UnderstandError, DatabaseBusyError)
@@ -71,8 +70,7 @@ def box_for_option(settings, state, option, key=""):
         raise PreventUpdate
     question = questions[index]
     chosen = next((o for o in question.options if o.label == option), None)
-    show = chosen is not None and (chosen.own or chosen.needs_reason)
-    label = OWN_BOX_LABEL if chosen is not None and chosen.own else REASON_BOX_LABEL
+    label, show = box_for(chosen)
     return label, {} if show else {"display": "none"}
 
 

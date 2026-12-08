@@ -62,7 +62,7 @@ def test_a_suggestion_that_puts_back_a_replaced_value_has_no_recommended_option(
     (question,) = qp.open_questions(session)
 
     assert not any(o.recommended for o in question.options)
-    assert [o.label for o in question.options] == [qp.ASK_SENIOR, qp.OWN_ANSWER]
+    assert [o.label for o in question.options] == [qp.ASK_SENIOR, qp.OWN_ANSWER, qp.NEED_HELP]
     assert question.text == (
         "Two checks disagree about AC-5: one suggests -3, the other 10. "
         "Please write the correct result."

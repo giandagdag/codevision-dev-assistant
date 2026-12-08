@@ -5,7 +5,7 @@ questions (conflicts, gaps, open decisions), the options per kind (recommended f
 last), and checks and keeps the answers on the session. The popup screen only draws it.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from agents import da_understand_advice as advice
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION, consumer_from_text
@@ -31,6 +31,7 @@ OWN_GAP_FORMAT = "Please write your answer as: Given ..., when ..., then ..."
 
 CONFLICT, GAP, DECISION, ADVICE = "conflict", "gap", "decision", "advice"
 HELP_CHOICE = "I need help deciding"
+NEED_HELP = "I need help"  # G13 Q4: on every question
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,7 @@ class Option:
     recommended: bool = False
     needs_reason: bool = False  # a reason box of 10+ characters
     own: bool = False  # a free text box
+    help: bool = False  # G13 Q4: not an answer; an optional note, the question stays open
 
     @property
     def shown(self) -> str:
@@ -62,7 +64,13 @@ def open_questions(session: UnderstandSession) -> list[Question]:
     questions += [_conflict_question(c, session) for c in open_conflicts(session)]
     questions += [_gap_question(g) for g in open_gaps(session)]
     questions += [_decision_question(session, d) for d in session.pending_decisions]
-    return questions
+    return [replace(q, options=(*q.options, Option(NEED_HELP, help=True))) for q in questions]
+
+
+def asked_help(session: UnderstandSession, question: Question) -> bool:
+    """G13 Q4: the developer picked "I need help" here. That is not an answer."""
+    answer = answer_for(session, question)
+    return answer is not None and answer.option == NEED_HELP
 
 
 def popup_questions(session: UnderstandSession) -> list[Question]:
@@ -172,7 +180,9 @@ def save_answer(session: UnderstandSession, question: Question, option: str, tex
     kept = [a for a in session.question_answers if a.key != question.key]
     new = QuestionAnswer(key=question.key, option=option, text=text.strip())
     session.question_answers = [*kept, new]
-    if question.kind == GAP and question.case and question.case not in session.answered_gaps:
+    helped = option == NEED_HELP  # help leaves the question open, so the gap is not answered
+    new_gap = question.kind == GAP and question.case and question.case not in session.answered_gaps
+    if new_gap and not helped:
         session.answered_gaps = [*session.answered_gaps, question.case]
     return ""
 
@@ -182,4 +192,7 @@ def answer_for(session: UnderstandSession, question: Question) -> QuestionAnswer
 
 
 def unanswered(session: UnderstandSession) -> list[Question]:
-    return [q for q in open_questions(session) if answer_for(session, q) is None]
+    return [
+        q for q in open_questions(session)
+        if answer_for(session, q) is None or asked_help(session, q)
+    ]  # fmt: skip

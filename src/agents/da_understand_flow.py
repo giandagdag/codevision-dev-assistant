@@ -1825,6 +1825,19 @@ def open_exception(turn: _Turn, conflict: RuleConflict, text: str) -> None:
         turn.say("assistant", EXCEPTION_OFF_MESSAGE)
 
 
+def open_help(turn: _Turn, question_text: str, note: str) -> None:
+    """G13 Q4: "I need help" on a popup question. Opens (or joins) the one Inbox item of this
+    request, so all help asks and exceptions from one popup travel together."""
+    line = f"Help with: {question_text}" + (f" (note: {note})" if note else "")
+    decision = get_help(request_triggers(turn.conn, turn.request.request_id), "Understand", line)
+    result = open_escalation(turn.conn, turn.request.request_id, decision, turn.now, line)
+    if result.opened or result.reason_added:
+        turn.audit("developer", "help_requested", {"question": question_text})
+    if result.opened:
+        turn.move_to(STATUS_ESCALATION)
+        turn.say("assistant", "A senior developer will pick this up.")
+
+
 def gap_not_needed(
     settings: Settings,
     request_id: str,

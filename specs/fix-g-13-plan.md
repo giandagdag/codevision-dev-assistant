@@ -159,6 +159,22 @@ since G12; the spec line is met for them without a change. Files beyond the Touc
 New tests: `tests/test_da_g13_advice_popup.py` (4). Results after steps 7 to 9a: tests/ops + a: 1459;
 b-f: 1032 + 1 xpassed; g-q: 715; r-t: 1259; u-z + db_tbl: 559; all passed. Ruff clean.
 
+## Step 9b notes
+
+Built: "I need help" (`NEED_HELP`, `Option.help`) is added to every question in `open_questions`;
+it has an optional note box ("Note for the senior (optional)", `box_for` in the popup layout, used
+by the callback too). It is not an answer: `unanswered` still lists the question, `save_answer`
+does not mark a gap answered, `_build` and `_apply_answers` skip it, and the question stays open.
+On Finish `open_help` (in `da_understand_flow.py`, next to `open_exception`) opens or joins the
+request's one open escalation row (rule X1), so help asks and exceptions share one Inbox item.
+The lock rule is the existing one (`move_to(STATUS_ESCALATION)` when the row opens). Files beyond
+the Touch list: none of `da_escalation_flow.py` or `da_inbox.py` changed (X1 already batches);
+`da_understand_flow.py` and `da_understand_answers.py` carry the code. Old tests edited on purpose
+(spec Q4: one more option on every question): `test_da_question_popup.py`,
+`test_da_g13_advice_popup.py`, `test_da_g13_logic.py`. New tests: `tests/test_da_g13_help.py` (2).
+Results: batch 4 (g-q) 717 passed (R2, R3 included); understand, rule and advice files 382 passed;
+ruff clean. Not run again this step: batches 1, 2, 3, 5 (no file they test changed).
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is

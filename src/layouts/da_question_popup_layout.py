@@ -26,6 +26,7 @@ NEXT_LABEL = "Next"
 FINISH_LABEL = "Finish"
 REASON_BOX_LABEL = "Your reason (at least 10 characters)"
 OWN_BOX_LABEL = "Your own answer"
+HELP_BOX_LABEL = "Note for the senior (optional)"
 DETAIL_LABEL = "Suggested wording"
 REOPEN_LABEL = "Answer the open questions ({count})"
 SEND_HINT = "Answer the {count} open questions first"
@@ -46,10 +47,18 @@ def _chosen(question: Question, answer: QuestionAnswer | None) -> Option | None:
     return next((o for o in question.options if o.label == answer.option), None)
 
 
-def _text_box(chosen: Option | None, answer: QuestionAnswer | None) -> dmc.Textarea:
-    """One box for a reason or an own answer; hidden until an option that needs it is chosen."""
+def box_for(chosen: Option | None) -> tuple[str, bool]:
+    """The text box under the options: its label, and whether it shows (an own answer, a reason
+    or a help note needs it)."""
+    if chosen is not None and chosen.help:
+        return HELP_BOX_LABEL, True
     label = OWN_BOX_LABEL if chosen is not None and chosen.own else REASON_BOX_LABEL
-    show = chosen is not None and (chosen.own or chosen.needs_reason)
+    return label, chosen is not None and (chosen.own or chosen.needs_reason)
+
+
+def _text_box(chosen: Option | None, answer: QuestionAnswer | None) -> dmc.Textarea:
+    """One box for a reason, an own answer or a help note; hidden until an option that needs it."""
+    label, show = box_for(chosen)
     return dmc.Textarea(
         id=QUESTION_TEXT_ID,
         label=label,

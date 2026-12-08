@@ -25,6 +25,7 @@ def test_the_advice_question_has_switch_recommended_and_keep_with_a_reason(setti
     assert [(o.label, o.recommended, o.needs_reason) for o in question.options] == [
         ("Switch to json", True, False),
         ("Keep markdown", False, True),
+        ("I need help", False, False),  # G13 Q4
     ]
     assert "You asked for markdown" in question.text
 
