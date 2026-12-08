@@ -60,7 +60,7 @@ class ConflictAndGapsClient(GapsClient):
             return reply
         body = json.loads(reply.text)
         body["conflicts"] = [
-            {"criterion": self.criterion, "rule": "CV-PY-001", "why": "Not plain", "fix": "x"}
+            {"criterion": self.criterion, "rule": "CV-PY-003", "why": "Not plain", "fix": "x"}
         ]
         return LLMReply(text=json.dumps(body), provider="fake", model="fake")
 

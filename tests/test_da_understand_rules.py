@@ -35,7 +35,7 @@ class RuleClient:
         if self.fail:
             raise LLMClientError("down")
         found = [] if FIX in prompt else [
-            {"criterion": self.criterion, "rule": "CV-PY-001", "why": "Not a plain sentence",
+            {"criterion": self.criterion, "rule": "CV-PY-003", "why": "Not a plain sentence",
              "fix": FIX}
         ]  # fmt: skip
         return LLMReply(text=json.dumps({"conflicts": found}), provider="fake", model="fake")
@@ -65,7 +65,7 @@ def test_confirm_is_refused_and_the_chat_names_the_conflict(settings):
 
     assert after.request.status != "CONFIRMED_FOR_DISCOVERY"
     chat = after.messages[-1].text
-    for part in (criterion, "CV-PY-001", "Error messages are plain sentences",
+    for part in (criterion, "CV-PY-003", "Never log or print secrets",
                  "Not a plain sentence", "Suggested wording: " + FIX):  # fmt: skip
         assert part in chat
     # G12 Q4: the popup asks; the numbered rows of buttons are gone.
@@ -118,7 +118,7 @@ def test_a_failed_check_blocks_confirm_until_try_again_works(settings):
         settings, after.request.request_id, TRY_AGAIN_OPTION, after.revision,
         client=RuleClient(criterion),
     )  # fmt: skip
-    assert "CV-PY-001" in ok.messages[-1].text  # now it ran and found the conflict
+    assert "CV-PY-003" in ok.messages[-1].text  # now it ran and found the conflict
 
 
 def test_no_conflicts_confirms_straight_away(settings):

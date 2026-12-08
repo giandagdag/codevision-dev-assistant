@@ -1591,6 +1591,16 @@ def _summary_panel(view: UnderstandView | None) -> list:
                 )
             ],
         ),
+        *(  # G13 L5: advice that never blocks Confirm
+            [
+                parts.panel_section(
+                    "Rule notes",
+                    [_list_field(None, list(record.rule_notes), False, "tabler:info-circle")],
+                )
+            ]
+            if record and record.rule_notes
+            else []
+        ),
         parts.panel_section(
             "References",
             [

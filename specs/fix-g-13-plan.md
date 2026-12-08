@@ -97,6 +97,20 @@ history; the old chat "Change it myself" path does not. Tests: `tests/test_da_g1
 Batch 4 (g-q): 692 passed (includes R2 8 and R3 3). Batch 5 ran in the background past the time
 limit with no failure shown up to 91%; ruff clean.
 
+## Step 6 notes
+
+Built: `RuleConflict.severity` (empty = blocks, so old saved conflicts read as blocking; kind is read
+from the rule text, no stored field) and `merge_same_fix`, `_only_rewords`, compliance drop in
+`da_rule_conflicts.py`; `RequestRecord.rule_notes` (the notes travel with the exceptions through
+`exception_prompt_lines`, so Approach, Build and Tester prompts all get them with no change to those
+three files); "Rule notes" section in the Summary tab; `_store_rule_check` writes the notes.
+Old tests edited on purpose (spec L5: CV-PY-001 is Should fix, so it no longer blocks; the tests
+now cite CV-PY-003, Must fix): `test_da_g9_inbox_browser.py`, `test_da_rule_exceptions.py`,
+`test_da_understand_rules.py`, `test_da_understand_answers.py`. New tests `test_da_g13_notes.py` (9).
+Extra file in Touch: `da_understand_rules.py` (note lines, prompt head). Results after step 6:
+tests/ops + a: 1454; b-f: 1032 + 1 xpassed; g-q: 698 passed after 3 fixes (701 total, rerun of the 3
+files passed); r-t: 1259; u-z + db_tbl: 554 passed after the 5 fixes (rerun of the 2 files passed).
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is

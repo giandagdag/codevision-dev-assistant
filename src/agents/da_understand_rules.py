@@ -41,6 +41,9 @@ EXCEPTION_PROMPT_HEAD = (
     "A senior allowed these exceptions to the rulebook. They beat the rule they name, "
     "for that criterion only:\n"
 )
+RULE_NOTES_HEAD = (
+    "Rule notes (advice from the rule check, not blocking; follow them where you can):\n"
+)
 CHANGE_MYSELF_MESSAGE = (
     "Type the new wording in the box and press Send. The rule check runs again when you confirm."
 )
@@ -50,8 +53,18 @@ NO_WORDING_MESSAGE = "This conflict has no suggested wording. Please change it y
 def open_conflicts(session: UnderstandSession) -> list[RuleConflict]:
     """The conflicts that still count: only when the check read the text as it is now."""
     if session.rule_check_state == "ok" and _current(session):
-        return without_excepted(session.record, session.rule_conflicts)
+        found = without_excepted(session.record, session.rule_conflicts)
+        return [c for c in found if c.blocks]  # G13 L5: Should fix and FYI are notes
     return []
+
+
+def rule_note_lines(conflicts: list[RuleConflict]) -> list[str]:
+    """G13 L5: the non-blocking conflicts as short lines for the Summary tab and the prompts."""
+    return [
+        f"{c.criterion}: {c.title or c.rule}: {c.why.rstrip('. ')}."
+        for c in conflicts
+        if not c.blocks
+    ]
 
 
 def without_excepted(record: RequestRecord, conflicts: list[RuleConflict]) -> list[RuleConflict]:
@@ -76,9 +89,12 @@ def excepted_pairs(record: RequestRecord) -> set[tuple[str, str]]:
 
 def exception_prompt_lines(record: RequestRecord) -> str:
     """The RX-n lines for the Approach, Build and Tester prompts ("" when there are none)."""
-    if not record.exceptions:
-        return ""
-    return EXCEPTION_PROMPT_HEAD + "\n".join(f"- {line}" for line in record.exceptions) + "\n"
+    text = ""
+    if record.exceptions:
+        text = EXCEPTION_PROMPT_HEAD + "\n".join(f"- {line}" for line in record.exceptions) + "\n"
+    if record.rule_notes:  # G13 L5: the notes travel with the exceptions to every prompt
+        text += RULE_NOTES_HEAD + "\n".join(f"- {line}" for line in record.rule_notes) + "\n"
+    return text
 
 
 def exception_line(record: RequestRecord, rule: str, criterion: str, who: str, why: str) -> str:

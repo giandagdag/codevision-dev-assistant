@@ -202,10 +202,40 @@ def record_fingerprint(record: RequestRecord) -> str:
 def titled(conflicts: list[RuleConflict], rulebook: Rulebook) -> list[RuleConflict]:
     """Add the rule's title (for a rule ID) so the chat line can name the rule in words."""
     titles = {rule.rule_id: rule.title for rule in rulebook.rules}
+    severities = {rule.rule_id: rule.severity for rule in rulebook.rules}
     return [
-        RuleConflict(c.criterion, c.rule, c.why, c.fix, titles.get(c.rule, c.title), c.evidence)
+        RuleConflict(
+            c.criterion, c.rule, c.why, c.fix, titles.get(c.rule, c.title), c.evidence,
+            severities.get(c.rule, c.severity),
+        )  # fmt: skip
         for c in conflicts
     ]
+
+
+def merge_same_fix(conflicts: list[RuleConflict]) -> list[RuleConflict]:
+    """G13 L4: conflicts on one item with the same suggested wording become one, naming every rule.
+    One that blocks makes the merged one block."""
+    merged: list[RuleConflict] = []
+    for conflict in conflicts:
+        twin = None
+        for index, other in enumerate(merged):
+            if (
+                conflict.fix.strip()
+                and other.criterion == conflict.criterion
+                and same_result(other.fix, conflict.fix)
+            ):
+                twin = index
+        if twin is None:
+            merged.append(conflict)
+            continue
+        first = merged[twin]
+        titles = ", ".join(t for t in (first.title, conflict.title) if t)
+        severity = "" if first.blocks or conflict.blocks else first.severity
+        merged[twin] = RuleConflict(
+            first.criterion, f"{first.rule}, {conflict.rule}", first.why, first.fix, titles,
+            first.evidence, severity,
+        )  # fmt: skip
+    return merged
 
 
 def keep_real_conflicts(
@@ -213,6 +243,8 @@ def keep_real_conflicts(
 ) -> list[RuleConflict]:
     """Keep a conflict only when the cited rule and the place exist (U4). Others are dropped and
     only their count and kind are logged, never the AI's text."""
+    from agents.da_tester_review import says_complies  # here: da_tester_review imports this module
+
     places = set(texts_of(record))
     kept: list[RuleConflict] = []
     dropped: list[str] = []
@@ -223,6 +255,10 @@ def keep_real_conflicts(
             dropped.append("unknown rule")
         elif not _evidence_ok(conflict, record, rulebook):
             dropped.append("no evidence")
+        elif says_complies(conflict.why):  # G13 L6: "the request complies" is not a conflict
+            dropped.append("says it complies")
+        elif _only_rewords(conflict, record):
+            dropped.append("same wording")
         else:
             kept.append(conflict.cut())
     if dropped:
@@ -230,7 +266,26 @@ def keep_real_conflicts(
     return kept
 
 
-REWORD_OVERLAP = 0.6  # G12 Q6: this share of an answered case's words means "only a rewording"
+SAME_WORDING_OVERLAP = 0.8  # G13 L6: this share of the fix's words already in the criterion
+
+
+def _only_rewords(conflict: RuleConflict, record: RequestRecord) -> bool:
+    """G13 L6: the suggested wording keeps the criterion's own words (numbers keep their sign), so
+    it adds nothing new."""
+    words = _norm(conflict.fix).split()
+    current = next(  # a criterion's fix replaces its Then, so only the Then is compared
+        (c.then for c in record.acceptance_criteria if c.id == conflict.criterion),
+        texts_of(record).get(conflict.criterion, ""),
+    )
+    have = set(_norm(current).split())
+    if not words or conflict.criterion == SUMMARY:
+        return False
+    if any(w not in have for w in words if any(ch.isdigit() for ch in w)):
+        return False  # a new or changed value is never "only a rewording"
+    return sum(w in have for w in words) / len(words) >= SAME_WORDING_OVERLAP
+
+
+REWORD_OVERLAP = 0.6 # G12 Q6: this share of an answered case's words means "only a rewording"
 
 
 def keep_real_gaps(

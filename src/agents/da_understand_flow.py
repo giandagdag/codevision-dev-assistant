@@ -992,6 +992,9 @@ def _check_rules(
 def _store_rule_check(turn: _Turn, result: RuleCheckResult, fingerprint: str) -> None:
     session = turn.session
     session.rule_conflicts = result.conflicts
+    if result.ran:  # a failed check keeps the old notes
+        notes = rules.rule_note_lines(rules.without_excepted(session.record, result.conflicts))
+        session.record = session.record.model_copy(update={"rule_notes": notes})
     session.gaps = result.gaps
     session.rule_check_state = "ok" if result.ran else "failed"
     session.rule_check_for = fingerprint

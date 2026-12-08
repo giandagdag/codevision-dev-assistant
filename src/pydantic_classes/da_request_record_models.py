@@ -182,6 +182,9 @@ class RequestRecord(_Shape):
     # Fix G9 U6: "RX-n: <rule> allowed for <criterion>, approved by <senior>, <reason>". Written by
     # the app when a senior approves an exception; old records read as none.
     exceptions: list[str] = Field(default_factory=list)
+    # Fix G13 L5: advice from the rule check that never blocks (Should fix and FYI rules). Written
+    # by the app after each rule check; old records read as none.
+    rule_notes: list[str] = Field(default_factory=list)
     # Fix G10 P1: what reads the output. Empty = not known yet (old records read as empty).
     output_consumer: OutputConsumer = ""
     # Fix G10 A3: the design advice given for this request (old records read as none).

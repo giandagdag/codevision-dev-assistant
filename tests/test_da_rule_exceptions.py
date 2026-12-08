@@ -37,7 +37,7 @@ class ConflictClient:
     def complete(self, prompt, system=None):
         if prompt.startswith("You are the design advisor"):  # G10: the Excel demo names a "how"
             return LLMReply(text='{"advice": []}', provider="fake", model="fake")
-        found = [{"criterion": self.criterion, "rule": "CV-PY-001", "why": "Not plain", "fix": "x"}]
+        found = [{"criterion": self.criterion, "rule": "CV-PY-003", "why": "Not plain", "fix": "x"}]
         return LLMReply(text=json.dumps({"conflicts": found}), provider="fake", model="fake")
 
 
@@ -90,7 +90,7 @@ def test_asking_opens_one_inbox_item_and_the_request_waits(settings):
 
     row = _rows(settings, view.request.request_id)[0]
     assert row.triggers == ["rule_exception"] and row.outcome == "open"
-    assert (row.exception_asks[0].criterion, row.exception_asks[0].rule) == (criterion, "CV-PY-001")
+    assert (row.exception_asks[0].criterion, row.exception_asks[0].rule) == (criterion, "CV-PY-003")
     assert after.request.status == "ESCALATION_REQUIRED"
     events = [e.event_type for e in list_audit_events(settings.db_path, view.request.request_id)]
     assert "rule_exception_asked" in events
@@ -104,9 +104,9 @@ def test_approve_writes_an_rx_line_and_the_conflict_stops_blocking(settings):
     approve_exception(settings, row.escalation_id, row.revision, "senior1", "Fine for this screen")
 
     session = get_session(settings.db_path, view.request.request_id)
-    assert session.record.exceptions[0].startswith("RX-1: CV-PY-001 allowed for " + criterion)
+    assert session.record.exceptions[0].startswith("RX-1: CV-PY-003 allowed for " + criterion)
     assert "approved by senior1" in session.record.exceptions[0]
-    assert (criterion, "CV-PY-001") in excepted_pairs(session.record)
+    assert (criterion, "CV-PY-003") in excepted_pairs(session.record)
     done = flow.choose_option(
         settings, view.request.request_id, flow.PROCEED_OPTION, session.revision,
         client=ConflictClient(criterion),
@@ -182,7 +182,7 @@ def test_the_inbox_shows_approve_and_reject_and_the_action_runs(make_settings):
 
     assert line == f"Exception approved on {view.request.request_id}"
     session = get_session(settings.db_path, view.request.request_id)
-    assert (criterion, "CV-PY-001") in excepted_pairs(session.record)
+    assert (criterion, "CV-PY-003") in excepted_pairs(session.record)
 
 
 def test_a_note_is_required(settings):
