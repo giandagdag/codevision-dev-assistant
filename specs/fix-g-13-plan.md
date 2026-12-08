@@ -352,6 +352,24 @@ and one loop test in `test_da_load_errors.py`. NOT built: the K3 question after 
 only exists at Understand; the Admin ask is reachable from there), noted for Gian with step 12 item 1.
 Results: build, tester, G3, R2, R3 files 414 passed; load-error files 27 + 15 passed; ruff clean.
 
+## Step 14 notes
+
+Built (U1): new `da_disabled_reasons.py` (reason constants, `off_line`, `tests_reason`, `unknown_reason`:
+logs request ID and button plus a DA-E code, no AI text, and returns "Off for an unknown reason
+(DA-E-xxxx)"). `da_lock_buttons.py` (outside Touch, it is the one walk that already locks buttons) got
+`off_hint` (disabled button inside a hover + focus Tooltip on a focusable span) and `explain_disabled`
+(wraps listed disabled buttons once). Wired in three places: Tests tab (`da_build_panel.py`; every disabled
+button in the findings table and Send disputes says waiting for a senior, build running, wrong stage, or
+tests did not pass; this is where Dispute lives), `_show_page` while the AI works (`busy_reason` covers
+Dispute, Send disputes, Confirm = "Proceed with this understanding", Build and Send), and both composers'
+Send button (questions open, or "until you choose one of the buttons"). Found while testing: some buttons
+have no `id`, so `busy_reason` reads it with `getattr`. Deviation: the spec's example "this is a failing
+test, not a Tester finding" has no screen at home (Dispute only exists on Tester findings), so it is not
+built. The unknown-reason path is only reachable from future callers (all known off states are named);
+it is tested directly. Files beyond Touch: `da_lock_buttons.py`, `da_build_panel.py` (the Tests tab is
+drawn there; `da_tester_panel.py` unchanged). No old test edited. Tests: `test_da_g13_disabled_hints.py` (7).
+Results: screen, page, page-callback, R2, R3 and browser files: 367 passed; ruff clean.
+
 ## Plan review
 
 Round 2 (Gian, issue 133, yes): every file name checked against the code. Session model is

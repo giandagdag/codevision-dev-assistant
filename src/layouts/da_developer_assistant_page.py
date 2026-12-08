@@ -10,6 +10,7 @@ from dash import dcc, html
 from dash_iconify import DashIconify
 
 from agents.da_check_words import CHECK_KIND, CHECK_PILL
+from agents.da_disabled_reasons import CHOOSE_FIRST, QUESTIONS_OPEN, off_line
 from agents.da_discover_flow import (
     CONFIRM_OPTION,
     ESCALATE_OPTION,
@@ -45,6 +46,7 @@ from agents.da_workspace_flow import CHANGE_FOLDER_KEY
 from layouts.da_approach_panel import approach_panel
 from layouts.da_build_panel import build_tab, poll_interval, tests_tab
 from layouts.da_capability_map_view import map_link
+from layouts.da_lock_buttons import off_hint
 from layouts.da_question_popup_layout import reopen_button, send_hint
 from layouts.da_refine_panels import (
     approach_version_blocks,
@@ -843,11 +845,14 @@ def _approach_composer(
             dmc.Group(
                 [
                     dmc.Button("Skip", id=SKIP_ID, style={"display": "none"}),
-                    dmc.Button(
-                        send_label,
-                        id=SEND_ID,
-                        disabled=not text_open,
-                        leftSection=DashIconify(icon="tabler:send", width=16),
+                    off_hint(  # G13 U1
+                        dmc.Button(
+                            send_label,
+                            id=SEND_ID,
+                            disabled=not text_open,
+                            leftSection=DashIconify(icon="tabler:send", width=16),
+                        ),
+                        off_line("Send", CHOOSE_FIRST),
                     ),
                 ],
                 justify="flex-end",
@@ -1388,11 +1393,14 @@ def _composer(
                         variant="default",
                         style={} if can_skip else {"display": "none"},
                     ),
-                    dmc.Button(
-                        send_label,
-                        id=SEND_ID,
-                        disabled=not text_open or bool(open_questions),
-                        leftSection=DashIconify(icon="tabler:send", width=16),
+                    off_hint(  # G13 U1: a closed Send says why
+                        dmc.Button(
+                            send_label,
+                            id=SEND_ID,
+                            disabled=not text_open or bool(open_questions),
+                            leftSection=DashIconify(icon="tabler:send", width=16),
+                        ),
+                        off_line("Send", QUESTIONS_OPEN if open_questions else CHOOSE_FIRST),
                     ),
                 ],
                 justify="flex-end",

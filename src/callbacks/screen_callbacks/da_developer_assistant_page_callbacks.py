@@ -26,6 +26,7 @@ from agents import da_tester_flow as tester_flow
 from agents import da_workspace_flow as workspace_flow
 from agents.da_admin_index import storage_line
 from agents.da_ai_lock import is_busy, locked_call
+from agents.da_disabled_reasons import AI_WORKING, off_line
 from agents.da_discover_flow import (
     add_hint_and_search,
     confirm_discovery,
@@ -153,7 +154,7 @@ from layouts.da_enhance_panel import (
     test_plan_net_section,
 )
 from layouts.da_inbox_page import INBOX_PATH
-from layouts.da_lock_buttons import lock_buttons
+from layouts.da_lock_buttons import explain_disabled, lock_buttons
 from layouts.da_question_popup_layout import question_modal
 from layouts.da_tester_panel import (
     FINDING_ACT_TYPE,
@@ -467,6 +468,21 @@ DRAW_ERROR_TEXT = (
 )
 
 
+def busy_reason(button) -> str:
+    """G13 U1: the buttons that must say why they are off while the AI works (Dispute, Send
+    disputes, Confirm, Build, Send). Any other button gets no hint ("" is not on the list)."""
+    text = str(button.children)
+    if getattr(button, "id", None) == SEND_ID:  # some buttons have no id at all
+        name = "Send"
+    elif text in ("Dispute", "Build", UNDERSTAND_PROCEED):
+        name = "Confirm" if text == UNDERSTAND_PROCEED else text
+    elif text.startswith("Send ") and text.endswith("my senior"):
+        name = "Send disputes"
+    else:
+        return ""
+    return off_line(name, AI_WORKING)
+
+
 def _show_page(search: str | None, refresh: int | None):
     page = _draw_page(search, refresh)
     params = parse_qs((search or "").lstrip("?"))
@@ -474,6 +490,7 @@ def _show_page(search: str | None, refresh: int | None):
         add_rules_line(page, rules_updated_line(get_settings().db_path, params["request"][0]))
         if is_busy(params["request"][0]):
             lock_buttons(page)  # B2 S5: the AI is still working on it
+            explain_disabled(page, busy_reason)  # G13 U1
         try:
             lock = get_chat_lock(get_settings(), params["request"][0])
         except (UnderstandError, DatabaseBusyError):
