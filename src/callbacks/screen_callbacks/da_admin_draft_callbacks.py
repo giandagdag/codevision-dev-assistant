@@ -12,6 +12,7 @@ from agents.da_admin_forms import (
     RESULT_ASK_REPLACE,
     RESULT_DRAFTED,
     RESULT_PROBLEMS,
+    RESULT_SAVED,
     RESULT_STALE,
     check_impact_from_form,
 )
@@ -24,15 +25,19 @@ from agents.da_rule_publish import (
     KIND_STALE,
     publish_draft,
 )
+from agents.da_rule_publish_now import RESULT_ASK_PUBLISH_NOW, publish_now
 from db_table_functions.db_tbl_da_rulebook import get_active_version, get_version
 from layouts.da_admin_draft import (
     ACTION_DISCARD,
     ACTION_PUBLISH,
     ACTION_PUBLISH_ANYWAY,
+    ACTION_PUBLISH_NOW,
+    ACTION_PUBLISH_NOW_YES,
     ACTION_REPLACE,
     ACTION_RUN_REPORT,
     DISCARDED,
     DRAFT_SAVED,
+    PUBLISH_NOW_LABEL,
     REPLACE_LABEL,
     ask_notice,
 )
@@ -40,6 +45,7 @@ from layouts.da_admin_page import message_notice, problem_notice, saved_notice
 
 DRAFT_ACTIONS = (
     ACTION_PUBLISH, ACTION_PUBLISH_ANYWAY, ACTION_DISCARD, ACTION_REPLACE, ACTION_RUN_REPORT,
+    ACTION_PUBLISH_NOW, ACTION_PUBLISH_NOW_YES,
 )
 PUBLISH_ANYWAY_LABEL = "Publish without a report"
 
@@ -71,6 +77,8 @@ def check_impact(settings, tab, form, note, base_version, active, content, repla
 
 def draft_action(settings, tab, name, form, note, base_version, active, content):
     """One click on the banner or on a question. Returns (tab content, still editing)."""
+    if name in (ACTION_PUBLISH_NOW, ACTION_PUBLISH_NOW_YES):
+        return _publish_now(settings, tab, name, form, note, base_version, active, content)
     if name == ACTION_REPLACE:
         return check_impact(settings, tab, form, note, base_version, active, content, True)
     if name == ACTION_RUN_REPORT:  # H-16: the report that waited, or one that failed or stopped
@@ -96,6 +104,33 @@ def draft_action(settings, tab, name, form, note, base_version, active, content)
         color = "yellow" if result.kind == KIND_STALE else "red"
         notice = message_notice(result.message, color=color)
     return content(settings, tab, get_active_version(settings.db_path), notice=[notice]), False
+
+
+def _publish_now(settings, tab, name, form, note, base_version, active, content):
+    """Publish now (G14 I1 to I3): ask first, then save one version with no draft or report."""
+    base_number = base_version or active.version_number
+    result = publish_now(
+        settings.db_path, tab, form, base_number, settings.developer_id, note,
+        confirmed=name == ACTION_PUBLISH_NOW_YES,
+    )
+    if result.kind == RESULT_SAVED:
+        saved = get_active_version(settings.db_path)
+        lines = open_request_lines(settings.db_path, saved.version_number)
+        notice = saved_notice(saved.version_number, result.warnings, lines)
+        return content(settings, tab, saved, notice=[notice]), False
+    if result.kind == RESULT_ASK_PUBLISH_NOW:
+        notice = ask_notice(tab, result.message, ACTION_PUBLISH_NOW_YES, PUBLISH_NOW_LABEL)
+    elif result.kind == RESULT_STALE:
+        notice = message_notice(result.message, reload_tab=tab, newest=result.newest_version)
+    elif result.kind == RESULT_PROBLEMS and result.problems and not result.message:
+        notice = problem_notice(result.problems)
+    else:
+        notice = message_notice(result.message)
+    base = get_version(settings.db_path, base_number) or active
+    is_active = base.version_number == active.version_number
+    return content(
+        settings, tab, base, editable=True, draft=form, notice=[notice], active=is_active
+    ), True
 
 
 def impact_download(settings, report_id: str):

@@ -20,6 +20,9 @@ ACTION_DISCARD = "discard"
 ACTION_REPLACE = "replace-draft"
 
 CHECK_IMPACT_LABEL = "Check impact"
+ACTION_PUBLISH_NOW = "publish-now"
+ACTION_PUBLISH_NOW_YES = "publish-now-yes"  # the answer to the confirm question
+PUBLISH_NOW_LABEL = "Publish now"
 EDIT_BAR_DRAFT_TEXT = "Nothing changes for developers until you publish."
 FIND_PATTERN_HINT = (
     "Find pattern (optional): exact text that breaks the rule, one per line, "

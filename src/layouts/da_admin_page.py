@@ -112,11 +112,13 @@ from layouts.da_admin_common import (  # noqa: F401 (some are re-exported for th
     word_chips,
 )
 from layouts.da_admin_draft import (  # noqa: F401 (callbacks and tests import these)
+    ACTION_PUBLISH_NOW,
     CHECK_IMPACT_LABEL,
     DRAFT_MARK,
     EDIT_BAR_DRAFT_TEXT,
     FIND_PATTERN_HINT,
     IMPACT_FILE_ID,
+    PUBLISH_NOW_LABEL,
 )
 from layouts.da_admin_history_tab import (  # noqa: F401 (callbacks import these)
     HIST_CANCEL,
@@ -388,6 +390,13 @@ def _buttons(tab: str, version: RulebookVersion, editable: bool):
                 dmc.Group(
                     [
                         dmc.Button(save_label, id=act_id(tab, ACTION_SAVE)),
+                        *(
+                            [dmc.Button(
+                                PUBLISH_NOW_LABEL, id=act_id(tab, ACTION_PUBLISH_NOW),
+                                variant="light",
+                            )]
+                            if is_draft_tab else []
+                        ),
                         dmc.Button("Cancel", id=act_id(tab, ACTION_CANCEL), variant="default"),
                     ]
                 ),
