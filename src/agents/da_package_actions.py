@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 from agents.da_escalation_return import restore_flow_steps, return_status_for
 from agents.da_installed_packages import allowed, check_again
-from agents.da_package_question import BUILD_ASK
+from agents.da_package_question import BUILD_ASK, add_issue
 from agents.da_rule_exception_actions import NOTE_MESSAGE
 from agents.da_senior_actions import (
     NOTE_MAX_CHARS,
@@ -53,7 +53,7 @@ def installed_check_again(
         _say(conn, row, admin_id, f"Installed on the server: {', '.join(names)}. {clean}", now)
         if any(ask.criterion != BUILD_ASK for ask in row.package_asks):
             _back_to_check(conn, row.request_id, now)  # a build-stage ask has no check to redo
-    return f"Installed:{', '.join(names)}"
+    return f"Installed: {', '.join(names)}"
 
 
 def package_not_allowed(
@@ -69,6 +69,12 @@ def package_not_allowed(
         _close(conn, row, base_revision, admin_id, clean, now)
         _audit(conn, row, "package_install_refused", admin_id, {"packages": ", ".join(names)}, now)
         _say(conn, row, admin_id, f"Not allowed on the server ({', '.join(names)}): {clean}", now)
+        active = active_version_on(conn)
+        if active is not None:  # K4: after a build stop the developer gets the question again
+            for ask in row.package_asks:
+                if ask.criterion == BUILD_ASK:
+                    add_issue(conn, row.request_id, ask.rule.removeprefix("LIB:"),
+                              active.rulebook.policy, now)  # fmt: skip
     return f"Refused: {', '.join(names)}"
 
 

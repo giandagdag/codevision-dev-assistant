@@ -610,6 +610,7 @@ class _Run:
         by the independent Tester (Layer C, Phase 7). A Must fix there uses a round like a failing
         test does: one shared budget (spec section 7)."""
         limit = self.inp.policy.build_max_rounds
+        swapped: set[str] = set()  # packages already swapped in this run, so it cannot loop
         while True:
             done = self.inp.rounds
             last = done[-1] if done else None
@@ -618,8 +619,11 @@ class _Run:
                     return "done"
                 continue
             if is_system_pause(last.layer_b if last is not None else None):
-                self._retry_unproven(last, contract, tests)  # Run again: no round is used
-                continue
+                package = self._swapped_package(last, swapped)
+                if not package:
+                    self._retry_unproven(last, contract, tests)  # Run again: no round is used
+                    continue
+                swapped.add(package)  # K3: he chose an alternative, so the code is written again
             _, unbacked = self._stuck(tests)
             if unbacked and not any(item.referee_only for item in done):
                 tests = self._referee_rewrite(unbacked, contract, tests)
@@ -698,6 +702,16 @@ class _Run:
         stuck, unbacked = self._stuck(tests)
         backed = {name for name in stuck if name not in unbacked}
         return expectations.repair_note(tests, backed, self.inp.record) if backed else ""
+
+    def _swapped_package(self, last: RoundRecord, swapped: set[str]) -> str:
+        """The missing package this stop is about when the developer has chosen "Use X instead of
+        it" and the code was not yet written again for it ("" when a plain re-run is right)."""
+        error = last.layer_b.load_error if last.layer_b is not None else None
+        if error is None or error.fault != "missing_library":
+            return ""
+        name = missing_module(error)
+        chosen = any(f" instead of {name}:" in note for note in self.inp.record.rule_notes)
+        return name if chosen and name not in swapped else ""
 
     def _retry_unproven(self, last: RoundRecord, contract: Contract, tests: str) -> None:
         """Run only Layer B again on the saved code, as a new row (rounds are append-only, so the

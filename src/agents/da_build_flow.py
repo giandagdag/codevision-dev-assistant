@@ -1014,7 +1014,10 @@ def _run_is_open(tx: BuildTx) -> bool:
     return run is not None and run.ended_at is None
 
 
-PACKAGE_OPEN_MESSAGE = "Answer the package question first. The build waits for it."
+PACKAGE_OPEN_MESSAGE = (
+    "Answer the package question first. The build waits for it. If the question is closed, "
+    "reload the page to see it again."
+)
 
 
 def _require_no_package_question(conn: sqlite3.Connection, request_id: str) -> None:

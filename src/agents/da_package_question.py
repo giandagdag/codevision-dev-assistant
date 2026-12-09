@@ -51,17 +51,23 @@ def ask_about_package(settings, request_id: str, name: str, now: datetime | None
     try:
         policy = get_rulebook_for_request(settings.db_path, request_id).rulebook.policy
         with open_db(settings.db_path) as conn:
-            session = read_session(conn, request_id)
-            if session is None:
-                return False
-            if any(_same(i.name, name) for i in session.package_issues):
-                return True
-            issue = PackageIssue(name=name, alternative=alternative_for(session, name, policy))
-            session.package_issues = [*session.package_issues, issue]
-            session.popup_index, session.popup_open = 0, True
-            session.question_answers = []
-            save_session(conn, session, session.revision, now)
+            return add_issue(conn, request_id, name, policy, now)
     except Exception:  # noqa: BLE001 - a failed note must not hide the build's own stop
         logger.exception("The package question could not be saved (request %s).", request_id)
         return False
+
+
+def add_issue(conn, request_id: str, name: str, policy, now: datetime) -> bool:
+    """Open the question for `name` on the session (once). False when the request has no session.
+    It restarts the popup, which is safe here: nothing else is open once a build has begun."""
+    session = read_session(conn, request_id)
+    if session is None:
+        return False
+    if any(_same(i.name, name) for i in session.package_issues):
+        return True
+    issue = PackageIssue(name=name, alternative=alternative_for(session, name, policy))
+    session.package_issues = [*session.package_issues, issue]
+    session.popup_index, session.popup_open = 0, True
+    session.question_answers = []
+    save_session(conn, session, session.revision, now)
     return True

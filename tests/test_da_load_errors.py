@@ -160,6 +160,23 @@ def test_np1_a_missing_library_pauses_without_a_round_and_resume_never_calls_the
     assert ("Send to my senior") in [label for _, label in flow._build_buttons(state, False)[0]]
 
 
+def test_g13_k3_choosing_an_alternative_writes_the_code_again_once(
+    settings, request_id, monkeypatch
+):
+    inject(monkeypatch, error("No module named 'openpyxl'"))
+    factory = RecordingFactory()
+    assert build(settings, request_id, factory) == "interrupted"
+    calls = len(factory.code_calls())
+    note = "Use csv instead of openpyxl: openpyxl is not installed on the server."
+    answer_package_question(settings, request_id, note)
+
+    flow.try_again(settings, request_id, flow.get_revision(settings, request_id))
+    assert loop.run_build(settings, request_id, factory) == "interrupted"
+
+    assert len(factory.code_calls()) > calls  # a real round, not a re-run of the old code
+    assert loop._rounds_used(rounds_of(settings, request_id)) <= 1  # system stops are free
+
+
 def test_g13_k5_the_same_package_refused_twice_stops_and_the_second_round_is_free(
     settings, request_id, monkeypatch
 ):  # G13-18

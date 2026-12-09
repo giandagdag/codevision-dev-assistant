@@ -50,6 +50,10 @@ def perform_popup(settings, trigger, option, text, state, refresh, key=""):
 
 def _perform_popup(settings, trigger, option, text, state, refresh, key=""):
     request_id, revision = state.get("request_id"), state.get("revision")
+    session = get_session(settings.db_path, request_id) if request_id else None
+    if session is not None and session.package_issues:
+        # G13 K3: on the build screen the page revision is the build's, not the conversation's
+        revision = session.revision
     try:
         if trigger == QUESTION_BACK_ID:
             popup_back(settings, request_id, revision)

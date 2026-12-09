@@ -150,6 +150,9 @@ def _apply_packages(
                 turn.say("developer", f"Use {issue.alternative} instead of {issue.name}.")
                 turn.audit("developer", "package_alternative_chosen", {"package": issue.name})
             else:
+                turn.session.package_choices = [  # an old "use X instead" no longer applies
+                    n for n in turn.session.package_choices if f" instead of {issue.name}:" not in n
+                ]
                 conflict = RuleConflict(BUILD_ASK, f"LIB:{issue.name}", "not installed", "")
                 open_install(turn, conflict, given.text)
         turn.session.package_issues = left

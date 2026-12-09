@@ -61,7 +61,8 @@ def _decision_with_conflict_and_gaps(settings):
     request_id = view.request.request_id
     session = get_session(settings.db_path, request_id)
     criterion = view.record.acceptance_criteria[0].id
-    conflict = RuleConflict(criterion, "CV-PY-003", "Not plain", "it stores the file")  # a Must fix rule
+    # CV-PY-003 is a Must fix rule, so the conflict blocks (a Should fix one is only a note)
+    conflict = RuleConflict(criterion, "CV-PY-003", "Not plain", "it stores the file")
     with flow._turn(settings.db_path, request_id, session.revision, datetime.now(UTC)) as turn:
         turn.session.rule_conflicts, turn.session.gaps = [conflict], list(GAPS)
         turn.session.rule_check_state = "ok"

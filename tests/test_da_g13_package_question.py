@@ -12,6 +12,7 @@ from agents.da_build_flow import BuildError, _require_no_package_question
 from agents.da_package_question import alternative_for, ask_about_package
 from agents.da_question_popup import popup_questions
 from agents.da_understand_answers import popup_next
+from callbacks.screen_callbacks import da_question_popup_callbacks as popup_callbacks
 from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_escalation import read_open_escalation
 from db_table_functions.db_tbl_da_requests import get_rulebook_for_request
@@ -138,6 +139,36 @@ def test_admin_installed_at_build_stage_does_not_reopen_the_understand_check(
     actions.installed_check_again(settings, row.escalation_id, row.revision, "boss-01", "done")
 
     assert _session(settings, request_id).step == "done"  # not sent back to the checkpoint
+
+
+def test_not_allowed_by_the_admin_brings_the_question_back(make_settings):  # K4
+    settings = make_settings(admin_source="home", admin_ids=("boss-01",))
+    routing.configure_admins(settings)
+    request_id = confirmed_id(settings)
+    ask_about_package(settings, request_id, "yaml2", NOW)
+    _answer(settings, request_id, ASK, "The export needs to read YAML files.")
+    with open_db(settings.db_path) as conn:
+        row = read_open_escalation(conn, request_id)
+
+    line = actions.package_not_allowed(
+        settings, row.escalation_id, row.revision, "boss-01", "Not on this server."
+    )
+
+    assert line == "Refused: yaml2"
+    assert [i.name for i in _session(settings, request_id).package_issues] == ["yaml2"]
+
+
+def test_the_popup_answer_uses_the_conversations_revision_not_the_pages(make_settings):
+    settings = make_settings()
+    request_id = confirmed_id(settings)
+    _advice(settings, request_id, "yaml2", "json")
+    ask_about_package(settings, request_id, "yaml2", NOW)
+    state = {"request_id": request_id, "revision": 999}  # the build screen's own revision
+
+    result = popup_callbacks._perform_popup(settings, "da-question-next", USE_JSON, "", state, 0)
+
+    assert result == (1, "", "")  # redrawn, no error line
+    assert _session(settings, request_id).package_issues == []
 
 
 def test_need_help_keeps_the_question_open(make_settings):

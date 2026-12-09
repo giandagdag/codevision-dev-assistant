@@ -18,11 +18,13 @@ def open_package_issues(settings, request_id):
     return session.package_issues if session is not None else []
 
 
-def answer_package_question(settings, request_id):
-    """Stands for the developer's answer: the question is gone, the build may resume."""
+def answer_package_question(settings, request_id, note=""):
+    """Stands for the developer's answer: the question is gone, the build may resume. `note` is the
+    "Use X instead of Y" line that choosing an installed alternative leaves."""
     with open_db(settings.db_path) as conn:
         session = read_session(conn, request_id)
         session.package_issues = []
+        session.package_choices = [*session.package_choices, *([note] if note else [])]
         save_session(conn, session, session.revision, datetime.now(UTC))
 
 CREATE = "src/agents/excel_processor.py"
