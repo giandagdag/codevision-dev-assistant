@@ -44,7 +44,7 @@ from db_table_functions.db_tbl_da_build import (
     read_build_state,
     read_rounds,
 )
-from db_table_functions.db_tbl_da_refine import RefineError, read_refine_state
+from db_table_functions.db_tbl_da_refine import RefineError, read_refine_state, read_tested
 from db_table_functions.db_tbl_da_requests import read_request
 from db_table_functions.db_tbl_da_rulebook import RulebookError
 from db_table_functions.db_tbl_da_tester import read_reviews
@@ -232,6 +232,9 @@ def _passing_check(conn, request_id: str, build, run) -> tuple[int, int] | None:
     Tester's review of a passing check run still has a Must fix; else None."""
     if run is None or run.kind != "check" or run.result_status != STATUS_NOT_PASSING:
         return None
+    tested = read_tested(conn, request_id)["last_tested_build"]
+    if tested and tested != build.build_number:
+        return None  # a restore put another build back: that check run is not about these files
     rounds = read_rounds(conn, request_id, build.build_number)
     reviews = read_reviews(conn, request_id, build.build_number)
     layer_b = rounds[-1].layer_b if rounds else None
