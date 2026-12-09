@@ -63,6 +63,13 @@ it). Ruff and smoke check run at step 11.
 
 Written per step as built (files beyond the touch list, spec lines that change an old test).
 
+Step 2 (tests only, no source file touched): the Z4 full-batch run is done at step 3 and step 11; for
+this tests-only step the old-data tests (G12, G13) and the two new files were run (13 pass), ruff
+clean. Z2 mapping: H-1..H-23 -> `test_da_check_impact`, `test_da_rule_draft`, `test_da_rule_impact*`,
+`test_da_rule_publish`, `test_da_admin_draft_screen`; G11 Find related -> `test_da_g11_*`; G12 V/U ->
+`test_da_version_summary*`, `test_da_g12_*`. Gaps pinned in `tests/test_da_g14_pinned.py` (build tab
+has no draft, UI Save makes one version, `find_related` keys and `result_line` words).
+
 ## Plan review
 
 Round 1: 2 Must fix, both fixed above (I9 hint is new work in step 9; I6 banner line gets its own id and a poll refresh in step 5). Round 2: APPROVE, 0 Must fix (pattern id for the banner line and `check_before_save` in step 6 taken). Round 1 Should fix items taken: stall check on every read of the report state and late finish (step 4), result slot and layout file (step 8), view switch and address (step 10).
