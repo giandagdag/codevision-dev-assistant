@@ -84,7 +84,7 @@ def find_related(
     catalog. Returns {"line": text when nothing can run, "seeds": [paths], "candidates": [...],
     "skipped": [paths with an open suggestion for another capability]}; each candidate is
     {"path", "module", "steps", "seed", "seed_links", "words", "where"}. Nothing is saved."""
-    out: dict = {"line": "", "seeds": [], "candidates": [], "skipped": []}
+    out: dict = {"line": "", "seeds": [], "candidates": [], "skipped": [], "elsewhere": {}}
     if not graph or not graph.get("files"):
         out["line"] = NO_INDEX
         return out
@@ -103,15 +103,21 @@ def find_related(
     # breadth first from every seed at once: the first visit is the fewest steps
     reached = {m: (0, m) for m in seeds}  # module -> (steps, nearest seed)
     frontier = list(seeds)
+    walls: dict[str, str] = {}  # I8: linked programs we stopped at, module -> its capability
     for steps in range(1, FIND_STEPS + 1):
         step_next = []
         for module in frontier:
             for other in sorted(near.get(module, ())):
-                if other in reached or other in placed:  # placed elsewhere (or a foundation): wall
+                if other in reached:
+                    continue
+                if other in placed:  # placed elsewhere (or a foundation): wall
+                    walls[other] = placed[other]
                     continue
                 reached[other] = (steps, reached[module][1])
                 step_next.append(other)
         frontier = step_next
+    for name in walls.values():
+        out["elsewhere"][name] = out["elsewhere"].get(name, 0) + 1
     seed_set = set(seeds)
     for module, (steps, seed) in reached.items():
         if steps == 0:
@@ -217,6 +223,20 @@ def result_line(capability: str, cards: int, skipped: int) -> str:
     return line + "."
 
 
+def nothing_found_line(capability: str, elsewhere: dict[str, int]) -> str:
+    """I8: why a run made 0 cards, with the counts of linked programs that are already placed."""
+    if not elsewhere:
+        return f"No unplaced programs are linked to {capability} within {FIND_STEPS} steps."
+    total = sum(elsewhere.values())
+    names = ", ".join(f"{n} {c}" for n, c in sorted(elsewhere.items(), key=lambda i: (-i[1], i[0])))
+    return (
+        f"Find related for {capability}: 0 suggestions. {total} program{'s' if total != 1 else ''} "
+        f"{'are' if total != 1 else 'is'} linked within {FIND_STEPS} steps, but "
+        f"{'all are' if total != 1 else 'it is'} already in a capability ({names}). "
+        "Only unplaced programs can be suggested."
+    )
+
+
 def write_find_cards(
     graph: dict | None, capability: str, capabilities: list, who: str = "", directory=None,
 ) -> dict:
@@ -256,6 +276,8 @@ def write_find_cards(
     save_store(store, directory)
     result["cards"] = len(chosen)
     result["line"] = result_line(capability, len(chosen), len(result["skipped"]))
+    if not chosen and not result["skipped"]:
+        result["line"] = nothing_found_line(capability, result["elsewhere"])
     add_admin_event(  # F10: counts only, no code and no summaries
         FIND_EVENT, who,
         f"{capability}: {len(result['seeds'])} seeds, {len(chosen)} cards, "

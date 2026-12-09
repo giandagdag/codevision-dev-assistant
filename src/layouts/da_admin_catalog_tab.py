@@ -1,5 +1,7 @@
 """Capability catalog tab: the table, the Unassigned queue cards and their dialogs."""
 
+from contextvars import ContextVar
+
 import dash_mantine_components as dmc
 from dash import html
 from dash_iconify import DashIconify
@@ -14,6 +16,7 @@ from agents.da_admin_modules import (
     modules_by_capability,
     share_counts,
 )
+from agents.da_admin_overview import REVIEW_QUEUE_FILTER
 from agents.da_admin_rebuild import running_since
 from agents.da_admin_review import (
     ReviewFilter,
@@ -97,6 +100,9 @@ from styles import da_styles
 
 MISSING_CHIP_LABEL = "Show: Missing backup"  # Fix G9 S3
 FIND_BUTTON = "Find related programs"  # Fix G11 F1
+FIND_OPEN_QUEUE = "Open the Review queue"
+# {"capability", "line", "cards"} while one click's redraw is built (Fix G14 I7); None otherwise
+FIND_RESULT: ContextVar[dict | None] = ContextVar("find_result", default=None)
 CATALOG_TABLE = "capabilities"
 CATALOG_COLUMNS = ("name", "description", "named_senior", "backup_senior", "kind", "path_patterns")
 CAPABILITY_KINDS = ("Business", "Shared foundation")
@@ -322,6 +328,7 @@ def catalog_list(capabilities, paths: list[str], search: str = "", missing_backu
                             FIND_BUTTON, id=queue_button_id(Q_FIND, cap=c.name), size="compact-xs",
                             variant="subtle", disabled=running_since() is not None,
                         ),
+                        *_find_slot(c.name),
                     ]),
                     dmc.TableTd(dmc.Text(c.description, size="sm")),
                     dmc.TableTd(_person(c.named_senior)),
@@ -352,6 +359,21 @@ def catalog_list(capabilities, paths: list[str], search: str = "", missing_backu
         text = NO_CAPABILITIES if not capabilities else "No capability matches."
         parts.append(dmc.Text(text, style=da_styles.EMPTY_TEXT))
     return html.Div(parts)
+
+
+def _find_slot(capability: str) -> list:
+    """Fix G14 I7: the result line of the last Find related click, under that capability's button.
+    It is set for the one redraw the click makes, so a later redraw clears it."""
+    shown = FIND_RESULT.get()
+    if not shown or shown["capability"] != capability:
+        return []
+    parts: list = [dmc.Text(shown["line"], size="xs", c=da_styles.MUTED)]
+    if shown["cards"]:
+        parts.append(dmc.Button(
+            FIND_OPEN_QUEUE, id=goto_id(TAB_CAPABILITY, f"{REVIEW_QUEUE_FILTER}-find"),
+            variant="subtle", size="compact-xs",
+        ))
+    return parts
 
 
 def _chip(label: str, summary: str):

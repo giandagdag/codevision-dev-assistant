@@ -148,6 +148,7 @@ from layouts.da_admin_catalog_panels import (
     modules_table,
 )
 from layouts.da_admin_catalog_tab import (
+    FIND_RESULT,
     LINKS_KEY,
     Q_ADV_ACCEPT,
     Q_ADV_DISMISS,
@@ -864,7 +865,13 @@ def _run_queue_action(settings, action, picks, notes, base_version, review):
         notice = message_notice(text, color="green") if started else message_notice(text)
         return _queue_tab(settings, notice=[notice])
     if name == Q_FIND:
-        return _queue_tab(settings, notice=[_find_related(settings, action["cap"])])
+        found = _find_related(settings, action["cap"])
+        # I7: the line shows under that capability's button
+        token = FIND_RESULT.set({"capability": action["cap"], **found})
+        try:
+            return _queue_tab(settings)
+        finally:
+            FIND_RESULT.reset(token)
     if name == Q_RECHECK:
         policy = get_active_version(settings.db_path).rulebook.policy
         started, text = start_recheck(policy, settings, settings.developer_id)
@@ -885,14 +892,17 @@ def _run_queue_action(settings, action, picks, notes, base_version, review):
     return _queue_tab(settings)  # Cancel, Hide resolved
 
 
-def _find_related(settings: Settings, capability: str):
-    """Fix G11 F1: plain code, one capability, cards go to the Review queue and nothing is saved."""
-    if running_since() is not None:  # the server guard behind the greyed button
-        return message_notice("A job is running. Wait for it or stop it, then Find related.")
+def _find_related(settings: Settings, capability: str) -> dict:
+    """Fix G11 F1: plain code, one capability, cards go to the Review queue and nothing is saved.
+    Returns {"line", "cards"}: the line is shown in every case (Fix G14 I7)."""
+    started = running_since()
+    if started is not None:  # the server guard behind the greyed button
+        text = f"Another catalog job is running: {job.step_title(job.read_status())}."
+        return {"line": text, "cards": 0}
     capabilities = get_active_version(settings.db_path).rulebook.policy.capabilities
     result = write_find_cards(
         load_graph(index_dir()), capability, list(capabilities), settings.developer_id)
-    return message_notice(result["line"], color="green" if result["cards"] else "yellow")
+    return {"line": result["line"], "cards": result["cards"]}
 
 
 def _reject(settings: Settings, uid: int):
