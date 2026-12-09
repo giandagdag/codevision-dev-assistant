@@ -174,6 +174,36 @@ def _impact_line(status: dict, now: datetime | None) -> str:
     return line
 
 
+STALL_MINIMUM = timedelta(minutes=5)
+
+
+def stalled_minutes(status: dict, now: datetime | None = None) -> int | None:
+    """Fix G14 I5: whole minutes without a write when a report job looks dead, else None. Limit:
+    5 min; in the AI stage 3 times the slowest call so far, at least 5 min. The caller must know
+    the job is meant to be running (a finished job also leaves an old `updated` behind)."""
+    if status.get("mode") != "impact" or not status.get("updated"):
+        return None
+    limit = STALL_MINIMUM
+    if status.get("stage") == "ai":
+        limit = max(limit, timedelta(seconds=3 * int(status.get("slowest") or 0)))
+    try:
+        silent = (now or datetime.now()) - datetime.fromisoformat(status["updated"])
+    except ValueError:
+        return None
+    return int(silent.total_seconds() // 60) if silent >= limit else None
+
+
+def stalled_line(status: dict, now: datetime | None = None) -> str:
+    """"Failed: no progress for 7 minutes (last: exact scan, 120 of 480 modules)", or ""."""
+    minutes = stalled_minutes(status, now)
+    if minutes is None:
+        return ""
+    stage = STAGE_WORDS.get(status.get("stage", ""), "")
+    done, total = int(status.get("done") or 0), int(status.get("total") or 0)
+    last = f"{stage + ', ' if stage else ''}{done:,} of {total:,} modules"
+    return f"Failed: no progress for {minutes} minute{'s' if minutes != 1 else ''} (last: {last})"
+
+
 def progress_line(status: dict, now: datetime | None = None) -> str:
     """"Build 7. Step 1 of 3: reading the code, 340 of 1,200 pieces (28%)" plus "About 2 h left"."""
     step = int(status.get("step") or 1)

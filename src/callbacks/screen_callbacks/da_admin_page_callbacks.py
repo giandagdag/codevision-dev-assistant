@@ -103,7 +103,7 @@ from agents.da_group_cards import (
     reject_card as reject_group_card,
 )
 from agents.da_rule_draft import draft_report_state, draft_rulebook
-from agents.da_rule_impact_job import pdf_download_data, reports_by_version
+from agents.da_rule_impact_job import check_stall, pdf_download_data, reports_by_version
 from agents.da_safety_release import ReleaseError, keep_stopped, release
 from agents.da_version_summary import summary_lines, summary_pdf
 from callbacks.screen_callbacks.da_admin_draft_callbacks import (
@@ -582,6 +582,7 @@ def _content(settings: Settings, tab: str, version, **kwargs):
     queue = queue_data(settings) if tab == TAB_CAPABILITY else None
     server = server_settings_view(settings) if tab in (TAB_REPO, TAB_BUILD) else None
     fires = fires_in(settings.db_path) if tab == TAB_CODING else None
+    check_stall(settings.db_path)  # Fix G14 I5, on every page draw
     draft = open_draft_for(settings, tab)
     if draft and not kwargs.get("editable"):  # Upgrade H D4: the banner and the draft's values
         newest = get_active_version(settings.db_path).version_number
@@ -1819,6 +1820,7 @@ def _register_watcher(app) -> None:
         Input(DATA_VERSION_ID, "data"),
     )
     def on_bars(_ticks, _data):
+        check_stall(get_admin_settings().db_path)  # Fix G14 I5, on every poll
         return bars_now()
 
     @app.callback(

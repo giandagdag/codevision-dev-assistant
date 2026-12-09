@@ -6,7 +6,7 @@ from datetime import datetime
 import dash_mantine_components as dmc
 from dash import html
 
-from agents.da_admin_job import percent, progress_line, read_status, step_title
+from agents.da_admin_job import percent, progress_line, read_status, stalled_line, step_title
 from agents.da_admin_rebuild import running_since
 
 JOB_STOP_TYPE = "adm-job-stop"
@@ -31,7 +31,7 @@ def job_bar(status: dict, started: datetime | None, where: str, now: datetime | 
         ]
     return [
         dmc.Text(step_title(status), fw=600, size="sm"),
-        dmc.Text(progress_line(status, now), size="sm"),
+        dmc.Text(stalled_line(status, now) or progress_line(status, now), size="sm"),
         dmc.Progress(value=percent(status), size="sm"),
         dmc.Group(
             [

@@ -16,7 +16,7 @@ from agents.da_admin_forms import (
     check_impact_from_form,
 )
 from agents.da_rule_draft import STATE_OPEN, discard_draft, draft_report_state, read_draft
-from agents.da_rule_impact_job import pdf_download_data, start_report
+from agents.da_rule_impact_job import check_stall, pdf_download_data, start_report
 from agents.da_rule_publish import (
     ASK_WITHOUT_REPORT,
     KIND_ASK,
@@ -79,6 +79,7 @@ def draft_action(settings, tab, name, form, note, base_version, active, content)
     if name == ACTION_DISCARD:
         discard_draft(settings.db_path, settings.developer_id)
         return content(settings, tab, active, notice=[message_notice(DISCARDED)]), False
+    check_stall(settings.db_path)  # I5: a dead job must not read as "still running"
     draft = read_draft(settings.db_path)
     report = draft_report_state(draft)
     result = publish_draft(

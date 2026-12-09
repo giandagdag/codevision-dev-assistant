@@ -69,7 +69,7 @@ def draft_banner(
         f"Impact report: {REPORT_WORDS.get(report_state, report_state)}."
     )
     parts: list = [dmc.Text(line, size="sm", fw=600)]
-    if report_state == "waiting" and draft.get("report_reason"):
+    if report_state in ("waiting", "failed") and draft.get("report_reason"):  # I5 line
         parts.append(dmc.Text(draft["report_reason"], size="sm"))
     if stale:
         parts.append(dmc.Text(out_of_date_text(draft, active_number), size="sm"))

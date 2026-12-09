@@ -276,6 +276,28 @@ def _run(settings, draft, started_by, started, directory, index, client) -> None
         _lock_path(out).unlink(missing_ok=True)
 
 
+def check_stall(
+    db_path: Path, directory: Path | None = None, now: datetime | None = None
+) -> bool:
+    """Fix G14 I5: an open draft whose report has shown no sign of life is marked failed, once, with
+    the line "Failed: no progress for N minutes ..." as its reason, and `rule_impact_stalled` is
+    audited. Called wherever the report state is read, so Publish never says "still running" for a
+    dead job. A status stuck at "running" from before G14 (no stage) is judged by the same rule.
+    The lock and its 30 min clearing are not touched."""
+    draft = read_draft(db_path)
+    if draft.get("state") != STATE_OPEN or draft.get("report_state") != STATE_RUNNING:
+        return False
+    line = job.stalled_line(job.read_status(directory), now)
+    if not line:
+        return False
+    set_report_state(db_path, STATE_FAILED, reason=line, draft_id=draft["draft_id"])
+    add_admin_event(
+        "rule_impact_stalled", draft["created_by"], f"draft {draft['draft_id']}: {line}",
+        directory=directory,
+    )
+    return True
+
+
 def start_report(
     settings: Settings, started_by: str, now: datetime | None = None,
     directory: Path | None = None, wait: bool = False, index=None, client=None,

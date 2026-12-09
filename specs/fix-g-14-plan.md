@@ -78,6 +78,17 @@ clean. Z2 mapping: H-1..H-23 -> `test_da_check_impact`, `test_da_rule_draft`, `t
 `test_da_version_summary*`, `test_da_g12_*`. Gaps pinned in `tests/test_da_g14_pinned.py` (build tab
 has no draft, UI Save makes one version, `find_related` keys and `result_line` words).
 
+Step 4 (I5, built): `da_admin_job.stalled_minutes/stalled_line`; `da_rule_impact_job.check_stall`
+(draft open and report_state running and no write for the limit: set failed with the line as
+`report_reason`, audit `rule_impact_stalled` once). Called in `_content` (page draw), `on_bars` (poll)
+and `draft_action` (before Publish). The job panel (`job_bar`) shows the failed line. Extra file
+lines beyond the touch list: `src/layouts/da_admin_draft.py` line 72 (the banner shows
+`report_reason` for "failed" too, so the stall line is visible; step 5 builds on it) and
+`da_admin_draft_callbacks.py` (the Publish path). `da_rule_draft.py` needed no change. The late
+finish test calls `set_report_state(ready)`, the same call `_run`'s finally makes.
+Z4 after step 4: 687 + 780 + 1032 (+1 xpassed) + 815 + 1818 = 5132 passed, 0 failed (R2 and R3 inside
+batch 4); 6 new tests; ruff clean after a one-line fix.
+
 ## Plan review
 
 Round 1: 2 Must fix, both fixed above (I9 hint is new work in step 9; I6 banner line gets its own id and a poll refresh in step 5). Round 2: APPROVE, 0 Must fix (pattern id for the banner line and `check_before_save` in step 6 taken). Round 1 Should fix items taken: stall check on every read of the report state and late finish (step 4), result slot and layout file (step 8), view switch and address (step 10).
