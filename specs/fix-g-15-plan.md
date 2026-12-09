@@ -83,6 +83,19 @@ switch `review_must_fix_always`). Both new test files and ruff pass (5 tests). N
 so the Z4 full-suite rerun was not repeated after this step (the Z1 counts still stand; the next
 step that touches `src/` reruns the batches).
 
+Step 3 (L1, built): the two stored states (Restore picker with an untested edit; passing check run
+with one Must fix) were opened in a real browser and left alone 20 s. Result: `show_page` ran 0
+extra times and no `pageerror`: **no redraw loop from a stored state**. The loop in the work test
+needs the click path (CLI call, Restore click in the browser) that a stored state does not replay;
+this is still open and step 7's standing guard watches it. What was found: the Restore-picker page
+logs a Mantine console error "Failed to parse color. Expected color to be a string, instead got
+object" (null). **Cause named:** `bg=None` on the unchanged cells of the side-by-side table
+(`src/layouts/da_refine_panels.py:119`) and the draft box (`:80`); Dash sends null and Mantine
+tries to parse it. This is a Python-built prop, not saved state, so no repair script is needed.
+Step 4 changes those two lines and flips the two cause assertions. Files beyond the touch list:
+`tests/test_da_g15_probe.py` (the tree-walk that found the two cells; kept as a no-browser pin,
+because the safety hook does not let me delete a test file). The step 3 tests take 63 s.
+
 ## Code review
 
 (after step 16)

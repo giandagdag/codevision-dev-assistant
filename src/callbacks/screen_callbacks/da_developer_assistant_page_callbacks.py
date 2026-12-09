@@ -443,6 +443,9 @@ def perform_scope_save(settings: Settings, chosen, state, refresh):
     return (refresh or 0) + 1, ""
 
 
+SHOW_PAGE_CALLS = 0
+
+
 def show_page(search: str | None, refresh: int | None, pathname: str | None = None):
     """Draw Home, the blank workspace, or one request, from the URL.
 
@@ -452,6 +455,8 @@ def show_page(search: str | None, refresh: int | None, pathname: str | None = No
     """
     if pathname in OTHER_PAGES:
         raise PreventUpdate
+    global SHOW_PAGE_CALLS
+    SHOW_PAGE_CALLS += 1  # G15 L1: read only by the redraw-loop tests
     try:
         return _show_page(search, refresh)
     except PreventUpdate:
