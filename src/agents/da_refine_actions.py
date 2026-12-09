@@ -42,10 +42,12 @@ from db_table_functions.db_tbl_da_build import (
     ensure_build_tables,
     read_build_run,
     read_build_state,
+    read_rounds,
 )
 from db_table_functions.db_tbl_da_refine import RefineError, read_refine_state
 from db_table_functions.db_tbl_da_requests import read_request
 from db_table_functions.db_tbl_da_rulebook import RulebookError
+from db_table_functions.db_tbl_da_tester import read_reviews
 from db_table_functions.db_tbl_da_understand import (
     STALE_MESSAGE,
     StaleRevisionError,
@@ -184,6 +186,9 @@ def get_refine_bar(settings, request_id: str) -> RefineBox:
         state = read_refine_state(conn, request_id)
         workspace = read_workspace_state(conn, request_id)
         run = read_build_run(conn, request_id, build.build_number) if build else None
+        passing = _passing_check(conn, request_id, build, run) if request and build else None
+        pick = state.restore_pick if state else 0
+        pick_run = read_build_run(conn, request_id, pick) if pick > 0 else None
     if request is None or build is None or build.build_number == 0:
         return RefineBox()
     rev = state.revision if state else 0
@@ -214,7 +219,42 @@ def get_refine_bar(settings, request_id: str) -> RefineBox:
     # In this order: the R3 buttons, Check my edits, then the Restore ones.
     box.buttons = [*_edit_buttons(request.status, run), *check, *restore]
     box.browser_buttons = [*box.browser_buttons, *browser]
+    if passing:
+        _lead_with_must_fix(box, passing, restore, pick_run)
     return box
+
+
+def _passing_check(conn, request_id: str, build, run) -> tuple[int, int] | None:
+    """G15 P2: (tests passed, open Must fix count) when the build is NOT_PASSING only because the
+    Tester's review of a passing check run still has a Must fix; else None."""
+    if run is None or run.kind != "check" or run.result_status != STATUS_NOT_PASSING:
+        return None
+    rounds = read_rounds(conn, request_id, build.build_number)
+    reviews = read_reviews(conn, request_id, build.build_number)
+    layer_b = rounds[-1].layer_b if rounds else None
+    if layer_b is None or not layer_b.ok or not reviews:
+        return None
+    must = [f for f in reviews[-1].findings if f.kept and f.severity == "must_fix"]
+    return (len(layer_b.tests), len(must)) if must else None
+
+
+def _lead_with_must_fix(box: RefineBox, passing: tuple[int, int], restore: list, pick_run) -> None:
+    """G15 P2: the bar says what is left, and the restore list stands alone (it opens only from
+    Restore an earlier version). P1: restoring a build that did not pass asks first."""
+    tests, must = passing
+    keys = [key for key, _ in restore]
+    if "restore_cancel" in keys:  # the restore list or the warning is open
+        box.buttons = list(restore)
+    else:
+        box.note = (
+            f"Your edits pass all tests. Fix {must} Must fix to finish: see the Tests tab."
+        )
+    if pick_run is not None and pick_run.result_status == STATUS_NOT_PASSING:
+        box.note = (
+            f"Build {pick_run.build_number} did not pass. Your edits passed all {tests} tests and "
+            f"have {must} Must fix. Restore build {pick_run.build_number} anyway?"
+        )
+        box.buttons = [("restore_cancel", "Keep my edits")]
 
 
 def _edit_buttons(status: str, run) -> list:

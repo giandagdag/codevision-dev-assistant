@@ -240,6 +240,21 @@ line, not "used all 3 rounds"). New tests: `tests/test_da_g15_referee.py` (6 pas
 referee files 130 passed; ruff clean. Not covered: a loop-level test of `_stalled` beyond test_6_21
 (the always-fail fake). Full batches not rerun (only build files touched).
 
+Step 15 (P1 + P2, built; no JS change): `get_refine_bar` (`da_refine_actions.py`) finds the "passing
+check run with an open Must fix" state (`_passing_check`: newest run is a NOT_PASSING check run, its
+last Layer B passed, the newest review has a kept Must fix finding). In that state `_lead_with_must_fix`
+sets the note "Your edits pass all tests. Fix N Must fix to finish: see the Tests tab." (the base bar
+is Fix my edit, I'll fix it myself, Check my edits, Restore an earlier version = 4 buttons, Get help
+makes 5 on the page); once the restore list or warning is open (`restore_cancel` present) the bar is
+the restore buttons alone (no Fix my edit, no Check my edits). P1: when the picked build's own run is
+NOT_PASSING the note becomes "Build N did not pass. Your edits passed all T tests and have M Must fix.
+Restore build N anyway?", the server button is "Keep my edits" (same key `restore_cancel`, so it
+changes nothing) and the browser button stays "Restore build N" (`restore_go`), so `da_workspace.js`
+needed no change. Phase 8 fix 1 F8 order unchanged. Known limit: "Must fix" counts kept findings of the
+newest review, not their open/accepted state. Tests: `tests/test_da_g15_restore_bar.py` (3 pass);
+pinned and old-shape files 8 pass; 8 refine/restore/callback/e2e files 72 passed (228 s); ruff clean.
+Full batches not rerun (refine files only).
+
 ## Code review
 
 (after step 16)
