@@ -33,10 +33,10 @@ def blind_reader():
 
 # ---- decide (AC-1, AC-3) ----
 
-def test_weekly_94_is_go_and_95_is_stop():  # fix 5: the line moved from 80 to 95
-    assert g.decide(usage(weekly=94)).go
-    d = g.decide(usage(weekly=95))
-    assert not d.go and d.reason.startswith("weekly 95%, resets ")
+def test_weekly_99_is_go_and_100_is_stop():  # 10 Dec: the line moved from 95 to 100
+    assert g.decide(usage(weekly=99)).go
+    d = g.decide(usage(weekly=100))
+    assert not d.go and d.reason.startswith("weekly 100%, resets ")
 
 
 def test_five_hour_84_is_go_and_85_is_stop():
@@ -46,9 +46,9 @@ def test_five_hour_84_is_go_and_85_is_stop():
 
 
 def test_stopped_line_matches_ac1_and_shows_singapore_time():
-    d = g.decide(usage(weekly=96))
+    d = g.decide(usage(weekly=100))
     line = g.stopped_line(d)
-    assert line.startswith("Stopped: weekly 96%, resets ")
+    assert line.startswith("Stopped: weekly 100%, resets ")
     assert line.endswith(" SGT")
     # NOW + 86400 s is 2027-01-16 08:00 UTC = 16:00 SGT
     assert "16:00 SGT" in line
@@ -462,7 +462,7 @@ def test_the_edges_0_and_100_are_valid(creds, monkeypatch, edge):
 
 # ---- usage credits (Phase A fix 5) ----
 
-def credits(weekly=96.0, five=10.0, on=True, used=0.0, limit=50.0):
+def credits(weekly=100.0, five=10.0, on=True, used=0.0, limit=50.0):
     return g.Usage(five, weekly, NOW + 3600, NOW + 86400, NOW, on, used, limit)
 
 
@@ -472,19 +472,19 @@ def extra(**changes):
             "user_disabled": False, "spend_limit_reached": False}
     base.update(changes)
     return {"five_hour": {"utilization": 2.0, "resets_at": "2026-11-10T07:19:59+00:00"},
-            "seven_day": {"utilization": 96.0, "resets_at": "2026-11-12T10:59:59+00:00"},
+            "seven_day": {"utilization": 100.0, "resets_at": "2026-11-12T10:59:59+00:00"},
             "extra_usage": base}
 
 
 def test_past_the_weekly_line_credits_under_the_cap_are_go():
     d = g.decide(credits(used=12.5))
-    assert d.go and d.reason == "on usage credits: weekly 96%, 5-hour 10%, $12.50 of $50 spent"
+    assert d.go and d.reason == "on usage credits: weekly 100%, 5-hour 10%, $12.50 of $50 spent"
 
 
 def test_credits_off_or_at_a_cap_are_stop_with_the_weekly_reason():
     for u in (credits(on=False), credits(used=50.0), credits(used=20.0, limit=20.0)):
         d = g.decide(u)
-        assert not d.go and d.reason.startswith("weekly 96%, resets ")
+        assert not d.go and d.reason.startswith("weekly 100%, resets ")
 
 
 def test_fix5b_credits_also_pay_past_the_five_hour_line():
@@ -532,7 +532,7 @@ def test_parse_real_10_nov_reply_out_of_credits_is_stop():
 ])
 def test_odd_credit_parts_mean_no_credits_never_blind(change):
     u = g.parse_usage_response(extra(**change), NOW)
-    assert u.weekly == 96.0 and not g.decide(u).go
+    assert u.weekly == 100.0 and not g.decide(u).go
 
 
 def test_no_extra_usage_part_means_no_credits():

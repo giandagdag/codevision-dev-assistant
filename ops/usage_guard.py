@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
-WEEKLY_STOP = 95  # Gian, 10 Nov (was 80): stop at 95% of the weekly limit, unless credits allow
+WEEKLY_STOP = 100  # Gian, 10 Dec 06:59 (was 95): use the whole weekly limit; still stops at 100%
 OVER_LIMIT_MAX = 200  # fix 5b: a reading up to 200% counts as 100%; above that is "guard blind"
 TEAM_CREDIT_CAP = 50.0  # Gian, 10 Nov: the team may spend at most this many dollars of credits
 FIVE_HOUR_STOP = 85  # and at 85% of the 5-hour limit

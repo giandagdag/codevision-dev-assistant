@@ -30,8 +30,8 @@ def usage(five=10, weekly=10):
 
 
 def run_tick(status_file):
-    """A tick that stops at the guard (weekly 99%): zero workers, but ensure and backup both run."""
-    return c.tick(lambda: usage(weekly=99), FakeGh(), None, status_file, NOW)
+    """A tick stopped by the guard (weekly 100%): zero workers, ensure and backup both run."""
+    return c.tick(lambda: usage(weekly=100), FakeGh(), None, status_file, NOW)
 
 
 # ---- AS-1, AS-2: the git ignore line and the template ----
