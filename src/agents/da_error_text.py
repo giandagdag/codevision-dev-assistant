@@ -7,7 +7,7 @@ text here goes through hide_sandbox again, so an older or unclean row is safe to
 from pathlib import PurePosixPath
 
 from agents.da_load_errors import hide_sandbox
-from pydantic_classes.da_build_models import ErrorFrame
+from pydantic_classes.da_build_models import Contract, ErrorFrame
 
 OLD_ERROR_TEXT = "Error (type not recorded: built before 9 Dec)"
 
@@ -22,6 +22,28 @@ def what_happened(exception_type: str, message: str) -> str:
     if not exception_type:
         return OLD_ERROR_TEXT + (f": {message}" if message else "")
     return hide_sandbox(f"{exception_type}: {message} (raised, not printed)")
+
+
+NOT_AGREED_OLD = "not agreed (request made before 9 Dec)"
+NOT_AGREED_YET = "agreed when the build starts"
+
+
+def how_errors_are_reported(contract_text: str | None) -> tuple[list[str], str]:
+    """G15 E1/E4: the Approach tab lines from the frozen contract JSON (None = no build yet).
+    Returns (lines, note); the note is set only when there are no lines."""
+    if contract_text is None:
+        return [], NOT_AGREED_YET
+    try:
+        contract = Contract.model_validate_json(contract_text)
+    except ValueError:  # an unreadable old contract: say nothing is agreed, never crash the tab
+        return [], NOT_AGREED_OLD
+    lines = []
+    for entry in contract.files:
+        for item in entry.items:
+            if item.error_contract:
+                extra = f"; {item.cli_output}" if item.cli_output else ""
+                lines.append(f"{item.name} {item.error_contract}{extra}")
+    return lines, ("" if lines else NOT_AGREED_OLD)
 
 
 def _name(frame: ErrorFrame) -> str:

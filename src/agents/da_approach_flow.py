@@ -44,6 +44,7 @@ from agents.da_approach_checks import (
 )
 from agents.da_approach_reasons import REJECTED_FOOTER, kept_problems
 from agents.da_discover_flow import INDEX_NOW_AVAILABLE_LINE, search_again_offered
+from agents.da_error_text import how_errors_are_reported
 from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_flow import request_triggers
 from agents.da_escalation_triggers import get_help, out_of_scope_approach
@@ -78,7 +79,7 @@ from db_table_functions.db_tbl_da_approach import (
     save_approach_state,
 )
 from db_table_functions.db_tbl_da_audit import ensure_audit_table, insert_audit_event
-from db_table_functions.db_tbl_da_build import ensure_build_tables
+from db_table_functions.db_tbl_da_build import ensure_build_tables, read_frozen_files
 from db_table_functions.db_tbl_da_discovery import count_rounds, read_latest_result
 from db_table_functions.db_tbl_da_enhance import ensure_enhance_tables, read_accepted_net
 from db_table_functions.db_tbl_da_handoff import refuse_if_locked
@@ -581,6 +582,12 @@ def get_approach_view(settings: Settings, request_id: str) -> ApproachView:
             else compute_gate(record, request.version, None, 0, 0, None, None)
         )
         revision = read_approach_revision(conn, request_id)
+        ensure_build_tables(conn)
+        frozen = (
+            read_frozen_files(conn, request_id, approach.approach_version) if approach else {}
+        )
+    contract_file = frozen.get("contract")
+    error_lines, error_note = how_errors_are_reported(contract_file.text if contract_file else None)
     file_limit = _policy(settings, request_id).max_files
     step: ApproachStep = state.step if state else "start"
     buttons, prompt, note = _screen_for(step, state, failed, approach, _developer_cases(plan))
@@ -613,6 +620,8 @@ def get_approach_view(settings: Settings, request_id: str) -> ApproachView:
         revision=revision,
         demo_mode=settings.llm_provider == "fake",
         safety_net_cases=net.net.cases if net else [],
+        error_lines=error_lines,
+        error_note=error_note,
     )
 
 

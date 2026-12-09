@@ -67,6 +67,7 @@ def approach_panel(view: ApproachView, check: CheckResult | None = None) -> list
         _section("Reuse decisions", _reuse_table(view.discovery, approach), "da-reuse"),
         _section("Design decisions", _decisions(approach), "da-design-decisions"),
         _section("Libraries and zones", _libraries_and_warnings(approach, check), "da-libraries"),
+        _section("How errors are reported", _error_contract(view), "da-error-contract"),
     ]
     if view.plan is not None:
         parts.append(_section("Test plan", _test_plan(view), "da-test-plan"))
@@ -263,6 +264,13 @@ def _warning_text(warning: str, approach: ApproachVersion, check: CheckResult | 
 
 
 # --- test plan ---
+
+
+def _error_contract(view: ApproachView):
+    """G15 E1: read only, one plain line per function (or the one sentence when none is agreed)."""
+    if not view.error_lines:
+        return dmc.Text(view.error_note, size="sm")
+    return dmc.Stack([dmc.Text(line, size="sm") for line in view.error_lines], gap=2)
 
 
 def _ac_badge(criterion_id: str, negative: bool):

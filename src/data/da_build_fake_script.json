@@ -11,7 +11,8 @@
       "args": [
        "workbook"
       ],
-      "summary": "Return the rows of every visible, non-empty sheet by sheet name; raise ValueError when there is none."
+      "summary": "Return the rows of every visible, non-empty sheet by sheet name; raise ValueError when there is none.",
+      "error_contract": "raises ValueError"
      }
     ]
    },
@@ -24,7 +25,8 @@
       "args": [
        "path"
       ],
-      "summary": "Say whether the file type is allowed (pdf, docx and xlsx)."
+      "summary": "Say whether the file type is allowed (pdf, docx and xlsx).",
+      "error_contract": "returns False"
      }
     ]
    }

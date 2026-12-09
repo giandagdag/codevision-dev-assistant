@@ -196,6 +196,19 @@ traceback tail already did; the Build tab and PDF clean again when they draw. Te
 step 10, batch 3 split as noted in step 8 (b/c and d-f files passed before step 9; not rerun whole
 after step 9), batches 1 and 2 not rerun (ops and `a*` files do not touch these modules). ruff clean.
 
+Step 11 (E1, built): `ContractItem` gets `error_contract` (must start "returns " or "raises ") and
+`cli_output`, both defaulting to empty so a contract saved before 9 Dec loads (E4). The contract
+prompt asks for both and says to take them from the criteria and decisions first; the fake script
+has them. Not made mandatory (an AI that leaves them out gives "not agreed", E3 skips it). Approach
+tab: new read-only section "How errors are reported" (`_error_contract` in `da_approach_panel.py`),
+fed by `ApproachView.error_lines/error_note`; `get_approach_view` reads the frozen contract
+(`read_frozen_files`) and `how_errors_are_reported` (in `da_error_text.py`) makes the words: lines,
+"not agreed (request made before 9 Dec)" for a contract without it, "agreed when the build starts"
+when no contract exists yet (option A; question is issue #138, only that one line waits on it).
+Files beyond the touch list: `da_approach_flow.py`, `da_approach_models.py` (the view),
+`da_error_text.py`. Tests: `tests/test_da_g15_error_contract.py` (5 pass). Approach, build and G15
+test files: 475 passed (706 s); ruff clean. Other batches not rerun.
+
 ## Code review
 
 (after step 16)

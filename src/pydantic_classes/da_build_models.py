@@ -8,7 +8,7 @@ made-up values and no AI. Think of the contract as the agreed parameter list of 
 
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from pydantic_classes.da_models import REQUEST_ID_PATTERN
 from pydantic_classes.da_tester_models import TesterView
@@ -73,6 +73,18 @@ class ContractItem(_Shape):
     # Argument names in order. For a class: the arguments of __init__ (without self).
     args: list[str] = Field(default_factory=list, max_length=15)
     summary: str = Field(min_length=1, max_length=TEXT_LIMIT)
+    # G15 E1: how this function reports bad input: "returns <value>" or "raises <Type>". Empty in
+    # a contract saved before 9 Dec (E4: then nothing is checked and Approach says so).
+    error_contract: str = Field(default="", max_length=TEXT_LIMIT)
+    # For a CLI entry point only: what it prints and its exit behaviour.
+    cli_output: str = Field(default="", max_length=TEXT_LIMIT)
+
+    @field_validator("error_contract")
+    @classmethod
+    def _error_contract_words(cls, value: str) -> str:
+        if value and not value.startswith(("returns ", "raises ")):
+            raise ValueError('must start with "returns " or "raises "')
+        return value
 
 
 class ContractFile(_Shape):
