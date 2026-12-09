@@ -32,7 +32,7 @@ class _Raises(unittest.TestCase):
         raise ValueError("INVALID INPUT")
 
 
-def test_the_runner_row_for_an_error_has_message_and_tail_and_no_type(tmp_path):
+def test_the_runner_row_for_an_error_has_message_and_tail(tmp_path):
     result = runner.RecordingResult(str(tmp_path))
 
     unittest.TestLoader().loadTestsFromTestCase(_Raises).run(result)
@@ -40,7 +40,8 @@ def test_the_runner_row_for_an_error_has_message_and_tail_and_no_type(tmp_path):
     row = result.outcomes[0]
     assert row["result"] == "error" and row["message"] == "INVALID INPUT"
     assert row["traceback_tail"][-1] == "ValueError: INVALID INPUT"
-    assert set(row) == {"name", "result", "message", "traceback_tail", "evidence"}
+    # G15 R1 (spec line R1) adds exception_type and frames to this row; the keys it had stay
+    assert {"name", "result", "message", "traceback_tail", "evidence"} <= set(row)
 
 
 def test_the_bar_after_a_passing_check_run_with_a_must_fix_today(make_settings, monkeypatch):

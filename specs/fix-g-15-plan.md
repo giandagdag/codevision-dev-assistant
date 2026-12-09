@@ -151,6 +151,19 @@ tests 53 passed; ruff clean. Not rerun: batches 1 to 3 and 5 (the change is brow
 web files). Risk: the proxy touches every Dash component; a future Dash upgrade that reads the
 namespaces differently would show up in the browser suites. Plan step 5 is now complete (B is not needed).
 
+Step 8 (R1, built): the runner row for a fail or an error now has `exception_type` and `frames` (the
+last 6 frames as file, line, code line, unittest's own frames left out; standard library only).
+`TestOutcome` gets `exception_type` and `frames` (new `ErrorFrame`) with defaults, so an old row loads.
+`da_sandbox._read_outcomes` needed no change (extra keys are valid fields now). `clean_result`
+(`da_load_errors.py`) runs `hide_sandbox` over each frame file and code line: a server path becomes
+`<sandbox>/...`, a secret `[hidden]`. Old test edited: `tests/test_da_g15_pinned.py`, the runner-row
+test no longer asserts the exact key set (spec line R1 adds the two keys; the keys it had stay
+asserted). New tests: `tests/test_da_g15_record_error.py` (4 pass, incl. a frame path coming out as
+`<sandbox>`). Batches run: 3 split as `[b]` to `[c]` plus `[d-f]` (batch 3 as one command passed the
+time limit; `[d-f]` 604 passed; the b/c files 232 passed, 1 xpassed) and the build, sandbox, load-error
+and report files; ruff clean. Batches 1, 2, 4, 5 not rerun after this step (no layout or page code
+touched; step 9 touches pages and reruns 4 and 5).
+
 ## Code review
 
 (after step 16)

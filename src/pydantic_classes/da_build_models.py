@@ -135,6 +135,15 @@ class EvidenceLine(_Shape):
     cut: bool = False
 
 
+class ErrorFrame(_Shape):
+    """G15 R1: one line of the traceback, the way a job log names a program, a line and a statement.
+    `file` has no server path once da_load_errors.clean_result has run."""
+
+    file: str
+    line: int = 0
+    code: str = ""
+
+
 class TestOutcome(_Shape):
     """What one test did. The runner writes these into results.json."""
 
@@ -145,6 +154,10 @@ class TestOutcome(_Shape):
     message: str = ""
     # The last 20 lines of the traceback, cut by the runner.
     traceback_tail: list[str] = Field(default_factory=list, max_length=20)
+    # G15 R1: the exception class and the last frames. Empty on a row saved before 9 Dec 2026
+    # (it still loads) and on a pass, a skip.
+    exception_type: str = ""
+    frames: list[ErrorFrame] = Field(default_factory=list, max_length=10)
     # Fix D1: empty for a row saved before D1 (so it still loads) or a test that recorded none.
     evidence: list[EvidenceLine] = Field(default_factory=list)
 
