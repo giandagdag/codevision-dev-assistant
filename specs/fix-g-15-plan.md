@@ -115,6 +115,13 @@ red DA-E line on top of the page; `UnderstandError`/`DatabaseBusyError` pass thr
 the touch list: imports only in the callbacks file. Batch 4 (incl. R2 8, R3 3): 854 passed; ruff clean.
 Batches 1 to 3 and 5 not rerun (a callbacks-only change that the page tests in batch 4 cover).
 
+Step 6 (L5, built): `tests/test_da_g15_colours.py` walks every drawn request page of the old-data pack
+(all statuses), the Restore-picker state and Home, including components held in props other than
+`children`, and fails on a null, a custom word or an unknown theme colour. The two `bg=None` props
+found in step 3 were already fixed in step 4, so no layout file changed in this step and the first
+run was green; a second test proves the checker catches `c=None` and `color="fancy"`. Not walked:
+Admin and Inbox pages (the spec names the demo request flows only). No `src/` change, so no batch rerun.
+
 ## Code review
 
 (after step 16)
