@@ -463,6 +463,23 @@ and those two buttons are the Admin's only. Should fix taken: loop-breaker offer
 (+ I need help; a G13 logic test edited, spec L2), spacing reverted, Part 7 work test added, dead
 `item_by_key` removed, merged rule IDs sorted. Rerun: g-q 785 (1 fixed), a + escalation + page callbacks
 865, rule/understand/senior/db files 542, ruff clean.
-NOT fixed, needs Gian: Must fix 5 (the K3 question at Approach, after the K5 second refusal and after
+Round 2 (after Gian's answers on #134): 4 Must fix, 2 Should fix. Fixed: (1) on the build screen the popup
+sent the build's revision, so Finish was refused as stale; `_perform_popup` now uses the conversation's
+revision while a package question is open; test `test_the_popup_answer_uses_the_conversations_revision_not_the_pages`.
+(2) the recommended alternative after a K6 stop only re-ran Layer B and asked again; `_swapped_package`
+(`da_build_loop.py`) now writes the code again once per package per run when a "Use X instead of Y" note
+exists; test `test_g13_k3_choosing_an_alternative_writes_the_code_again_once`, and choosing Ask to install
+removes the old note. (3) `tests/ops/test_ops_fix13_phone_alert.py` was added to 0c440aa by mistake (it
+belongs to the ops work, its code is not committed); the hook refuses `git rm`, so Gian removes it by
+hand. (4) ruff E501. Should fix: Not allowed brings the question back (`add_issue`), the "Installed: "
+space, a reload hint in the Build message. Round 3: 0 Must fix, 2 Should fix, both taken (the
+`get_session` call inside the `try`; this text). FYI left: a busy second tab skips the stale check while
+a package question is open; Not allowed reads the active rulebook, not the pinned one; Ask to install
+with no Admin known drops the question after one stop. Results: tests/ops 687, a 780, b-f 1032 + 1
+xpassed (1 fixed), g-q 799 (1 browser timing flake, passed alone), r-s 1082, t-z + db_tbl 736; selected
+build, load-error, package and F1 files rerun after round 2: 371 and 46 passed. Ruff clean, smoke check passed.
+
+Earlier round 1 item, now built after Gian's answers: Must fix 5
+(see "Gian's answers on #134" above). Original note: Must fix 5 (the K3 question at Approach, after the K5 second refusal and after
 the K6 stop; "Use an installed alternative") and the Inbox "Admin" tab and the screenshots. They need a
 decision (open question 2 and the popup only exists at Understand), so they go to Gian as parked items.
