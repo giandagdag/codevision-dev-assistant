@@ -23,5 +23,5 @@ def test_probe(make_settings, monkeypatch):
     monkeypatch.setattr(cb, "get_settings", lambda: settings)
     request_id, _ = shapes.restore_picker_with_untested_edits(settings)
     found = list(walk(cb.show_page(f"?request={request_id}", 0)))
-    # G15 step 3 cause, no browser: two cells carry bg=None. Step 4 flips this to `== []`.
-    assert len(found) == 2 and all(".bg=None" in line for line in found)
+    # G15 L2: no colour prop is null (Mantine cannot parse null)
+    assert found == []

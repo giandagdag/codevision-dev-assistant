@@ -74,11 +74,9 @@ def _draft_row(row, version: int) -> dmc.Box:
     if row.old_text:
         body.append(dmc.Text(row.old_text, size="sm", c="dimmed", style=struck))
     body.append(dmc.Text(row.text, size="sm", style=struck if row.tag == "removed" else None))
-    return dmc.Box(
-        [dmc.Group(head, gap="xs"), *body],
-        p="xs",
-        bg="yellow.1" if row.tag in ("new", "changed") else None,
-    )
+    # No `bg=None`: Dash sends null and Mantine logs "Failed to parse color" (G15 L2)
+    colour = {"bg": "yellow.1"} if row.tag in ("new", "changed") else {}
+    return dmc.Box([dmc.Group(head, gap="xs"), *body], p="xs", **colour)
 
 
 def version_history_blocks(history: VersionHistory | None) -> list:
@@ -116,7 +114,7 @@ def _side_by_side(diff) -> dmc.Box:
                 dmc.TableTd(dmc.Text(left, size="xs", style=MONO)),
                 dmc.TableTd(
                     dmc.Text(right, size="xs", style=MONO, fw=700 if changed else 400),
-                    bg="yellow.1" if changed else None,
+                    **({"bg": "yellow.1"} if changed else {}),
                 ),
             ]
         )

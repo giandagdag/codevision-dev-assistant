@@ -52,10 +52,9 @@ def test_g15_l1_restore_picker_with_untested_edits(make_live_page, live):
         seen = record(make_live_page, request_id, f"http://127.0.0.1:{server.server_port}/")
     finally:
         server.shutdown()
-    # Cause (step 3): `bg=None` on the unchanged side-by-side cells (da_refine_panels.py:119, and
-    # the draft box at :80) reaches Mantine as null: "Failed to parse color". Step 4 flips this
-    # line to `assert seen["console"] == []`.
-    assert any("Failed to parse color" in line for line in seen["console"]), seen
+    # Cause (step 3): `bg=None` in da_refine_panels.py reached Mantine as null ("Failed to parse
+    # color"). Fixed in step 4.
+    assert seen["console"] == [], seen
     assert seen["calls"] <= 1, seen
 
 

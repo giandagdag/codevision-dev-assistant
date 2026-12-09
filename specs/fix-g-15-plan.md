@@ -96,6 +96,13 @@ Step 4 changes those two lines and flips the two cause assertions. Files beyond 
 `tests/test_da_g15_probe.py` (the tree-walk that found the two cells; kept as a no-browser pin,
 because the safety hook does not let me delete a test file). The step 3 tests take 63 s.
 
+Step 4 (L2 + L6, built): the two `bg=None` props in `src/layouts/da_refine_panels.py` (draft box and
+side-by-side cell) are now left out when there is no colour. The two step 3 pins flipped (browser: no
+console error; probe: no null colour prop). No try/except. Batches run after this step: 4
+(851 passed) and 5 (1818 passed); batches 1 to 3 are untouched by a layout edit and were not rerun
+(time). The loop itself was not reproduced from a stored state (see step 3), so G15-1's "one draw"
+half rests on step 7's standing guard; the Tests tab already shows the Must fix (step 2 pin).
+
 ## Code review
 
 (after step 16)
