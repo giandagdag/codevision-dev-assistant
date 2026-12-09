@@ -1,0 +1,75 @@
+# Fix G14 plan (spec `specs/fix-g-14.md` v1.0)
+
+Branch `phase-g-fix-14`, cut from `origin/auto/phases-7-10` after G13. Commit subjects "G14 step N".
+Runs of at most 3 steps; each step is committed and pushed to `phase-g-fix-14`. Part 0 (Z1 to Z5 of
+G13, word for word) goes first. Tests use the `fake` provider only. No new library, no new table.
+
+Screens and flows this touches: Admin -> UI standards, Coding standards (edit bar, draft banner),
+the job panel, History, Capability catalog (Find related, Review queue). Developer screens: none.
+Saved data from older versions: spec section of that name. Rows go in `tests/da_old_shapes.py`
+(Z6, step 2): a draft and a report saved by Upgrade H; a job status file stuck at "running" with an
+old `updated` stamp and no `stage` field (I5 shows it as failed, step 4).
+
+Touch-list rule (Z3): the "Touch" column names the files a step changes. Any other file needs one
+line of reason under the step in Notes. No renames, moves, tidy-ups or formatting of untouched
+lines. After every step (Z4): full pytest in the 5 batches plus R2
+(`tests/test_da_g12_every_page_opens.py`) and R3 (`tests/test_da_g12_click_paths_browser.py`). An old
+test is edited only where the spec changes that exact behaviour, and Notes names the spec line
+(known cases: I9 renames the Find button label, so the G11 tests that name `FIND_BUTTON` or the old
+text change under I9).
+
+Build on what exists (reuse): `da_admin_job.progress/fail/progress_line/step_title`,
+`da_rule_impact_job.build_report/_run`, `da_rule_impact.exact_report`, `da_rule_impact_ai.ai_check_rule`
+(already reports per module), `da_admin_forms._edited_rulebook/save_from_form/check_before_save`,
+`da_rule_publish.publish_draft`, `da_admin_draft.ask_notice/draft_banner`,
+`da_find_related.write_find_cards/result_line`, `da_admin_address.tab_and_view`, `CAT_VIEW_ID`.
+
+## Z1 baseline (untouched branch)
+
+Counts are written by step 1 (5 batches of the builder rule; batch 5 uses the patterns that match
+files here, as in the G13 plan). Red before any G14 code = stop, open `needs-gian`.
+
+| Batch | Command | Pass | Fail | Skip |
+|---|---|---|---|---|
+| 1 | `pytest tests/ops` | | | |
+| 2 | `pytest tests/test_da_a*.py` | | | |
+| 3 | `pytest tests/test_da_[b-f]*.py` | | | |
+| 4 | `pytest tests/test_da_[g-q]*.py` | | | |
+| 5 | `pytest tests/test_da_[r-z]*.py tests/test_db_tbl_*.py` | | | |
+| R2 | `tests/test_da_g12_every_page_opens.py` | | | |
+| R3 | `tests/test_da_g12_click_paths_browser.py` | | | |
+
+## Steps
+
+| # | Step | Touch | Proof |
+|---|---|---|---|
+| 0 | **Current phase.** CLAUDE.md "Current phase" names Fix G14 (spec, plan, branch, PR into `auto/phases-7-10`), G13 marked merged only if it is; stays under 6,000 bytes | `CLAUDE.md` | size test |
+| 1 | **Z1 green baseline.** Full pytest in batches plus R2, R3 on the untouched branch; write counts above. No code change | this plan | counts in plan |
+| 2 | **Z2 characterisation + Z6 old-data rows.** Map Upgrade H H-1..H-23, G11 Find related (G11 Part 2 acceptance), G12 V/U (version summary PDF, whole-version undo) to existing tests; add a passing-on-untouched-code test for each gap, in one new file. Pin also: Save on Build and test, models, escalation, charter, catalog saves one version with no draft (G14-3); `check_impact_from_form` and `publish_draft` results; `find_related` and `result_line` outputs. Old-data rows by plain `INSERT`/file write | `tests/test_da_g14_pinned.py`, `tests/da_old_shapes.py`, `tests/test_da_g14_old_shapes.py`, this plan | green on untouched source |
+| 3 | **I4 progress line.** Status file gains `stage` ("exact" or "ai") and per-call timing; `build_report` writes it after every module in the exact scan (a `progress` callback into `exact_report`) and after every AI call; `progress_line` for mode impact reads "Checking rule impact: exact scan, 120 of 480 modules" then "AI check, 3 of 25 modules (about 6 min left)" (average of the calls done so far; no time left before the first call). Old status without `stage` keeps today's line | `src/agents/da_admin_job.py`, `src/agents/da_rule_impact_job.py`, `src/agents/da_rule_impact.py` (progress callback only), tests | G14-4 |
+| 4 | **I5 stale-job check.** New `stalled_minutes(status, now)`: impact job, status `updated` older than 5 min (AI stage: 3 times the slowest call so far, at least 5 min) gives N. The job panel and the draft report state show "Failed: no progress for N minutes" with last stage and count; the open draft's report state is set to failed once and `rule_impact_stalled` audited once; Publish then asks "Publish without an impact report?" (existing `KIND_ASK` path). A status stuck at "running" from before G14 (no `stage`) is shown failed by the same rule. The stall check runs wherever the report state is read (page draw, poll, and before Publish), not only on the poll, so Publish never says "still running" for a stalled job. A late finish of the stalled thread: its `finally` writes ready if it produced a report, else leaves the failed mark. The lock file and its 30 min clearing stay as today (Check impact again waits, with its reason, until the lock clears) | `src/agents/da_rule_impact_job.py`, `src/agents/da_admin_job.py`, `src/layouts/da_admin_job_bar.py`, `src/callbacks/screen_callbacks/da_admin_page_callbacks.py` (poll and page draw), `src/agents/da_rule_draft.py` (report state read), tests incl. late finish | G14-5 |
+| 5 | **I6 draft banner line.** `draft_banner` shows the same line as the job panel while the report runs or has stalled | `src/layouts/da_admin_draft.py` (the line gets a per-tab pattern id; the poll outputs to ALL of them, so a page with no banner raises no missing-id error), `src/callbacks/screen_callbacks/da_admin_page_callbacks.py` (the banner is built in `_content`; the existing `WATCH_ID` poll refreshes the line), tests incl. the line changing between two polls | G14 I6 |
+| 6 | **I2 Publish now logic.** `publish_now(db_path, tab, form, base_version, user, note, confirmed, audit_dir)` in a new file: refuses with an Admin-safe message when a draft is open ("Discard or publish the draft first"), when the note is under 10 characters, or on a tab that is not UI or Coding; runs `_edited_rulebook`, `check_before_save` and `save_new_version` like `save_from_form` (test: it refuses the same bad input Save refuses); audits `rule_published` with `report_id: none`; no draft or report files. Returns a `SaveResult`-like result | new `src/agents/da_rule_publish_now.py`, tests | G14-1, G14-2 |
+| 7 | **I1/I3 two buttons.** On UI standards and Coding standards the edit bar shows **Check impact** and **Publish now**; Publish now asks the confirm text "Publish v<N+1> without an impact report? New requests use it from now; requests in progress keep their version." (existing `ask_notice` pattern) and then calls step 6; other tabs unchanged | `src/layouts/da_admin_page.py` (`_buttons`), `src/layouts/da_admin_draft.py` (labels, action ids), `src/callbacks/screen_callbacks/da_admin_draft_callbacks.py`, `src/callbacks/screen_callbacks/da_admin_page_callbacks.py` (route the new action), tests | G14-1..3 |
+| 8 | **I7 + I8 Find related always answers.** `write_find_cards` also returns the placed-elsewhere counts per capability (programs linked within 3 steps that are already in another capability). Result line under the button in every case: ran (with "Open the Review queue" link and skipped count), no seeds (G11 F2 line), nothing found (I8 wording with counts per capability, or "No unplaced programs are linked to <capability> within 3 steps" when none are linked at all), disabled (names the running job). The reached-but-placed count is collected in the walk, with no change to which candidates are found | `src/agents/da_find_related.py` (extra output only), `src/callbacks/screen_callbacks/da_admin_page_callbacks.py` (`_find_related`), `src/layouts/da_admin_catalog_tab.py` (a result slot under that capability's button), tests incl. a foundation wall and a capability's own seeds left out of the counts | G14-6 |
+| 9 | **I9 button moves and renames.** `FIND_BUTTON` = "Find unassigned related programs"; the button sits in a new right-hand Actions cell of each capability row (header row of that capability); same ids and disabled rule; the hint is new work: `on_find_lock` also sets the button `title` to "Another catalog job is running: <job>", with a test; the table header gains an "Actions" cell. Update the G11 tests, docs and hint text that name the old label | `src/layouts/da_admin_catalog_tab.py`, `src/callbacks/screen_callbacks/da_admin_page_callbacks.py` (`on_find_lock` title), `tests/test_da_g11_find_actions.py`, `tests/test_da_g11_label_scan.py`, other G11 tests that name the label (listed in Notes), `docs/` text that names it | G14-6b |
+| 10 | **I10 go to the results.** A run with at least 1 card sets the catalog view to the Review queue (same output as `open_review_queue`, address `?tab=catalog&view=queue`) and shows the result line on top with new cards first; 0 cards stays on Capabilities with the I8 line under the button | `src/callbacks/screen_callbacks/da_admin_page_callbacks.py`, `src/layouts/da_admin_catalog_tab.py` / `da_admin_review_view.py` only if new-first needs it, tests; the view switch is a second `CAT_VIEW_ID` value output (`allow_duplicate`), the address is written as a manual click on the Review queue writes it, tested after a reload | G14-6c |
+| 11 | **Close-out.** `docs/build-work-test.md` work test (spec "Work test"); AF-2 label scan; screenshots; full pytest in batches, ruff, smoke check; code review (max 3 rounds, with the Z5 question) written below; PR into `auto/phases-7-10` with `--body-file` | `docs/build-work-test.md`, tests | G14-7, evidence pasted |
+
+## Notes
+
+Written per step as built (files beyond the touch list, spec lines that change an old test).
+
+## Plan review
+
+Round 1: 2 Must fix, both fixed above (I9 hint is new work in step 9; I6 banner line gets its own id and a poll refresh in step 5). Round 2: APPROVE, 0 Must fix (pattern id for the banner line and `check_before_save` in step 6 taken). Round 1 Should fix items taken: stall check on every read of the report state and late finish (step 4), result slot and layout file (step 8), view switch and address (step 10).
+
+I7 wording: the "ran" line keeps `da_find_related.result_line` text plus the Open the Review queue link, so no G11 text test changes for it. The "disabled" line changes from "A job is running. Wait for it or stop it, then Find related." to "Another catalog job is running: <job>" (spec I7); a G11 test naming the old words changes under that spec line. Step 2 pins only today's keys of the `find_related` output; step 8 adds a key (spec I8).
+
+## Open questions
+
+None so far. Any question goes to `needs-gian` the moment it is known (Phase A fix 13).
+
+## Code review
+
+Written after step 11.
