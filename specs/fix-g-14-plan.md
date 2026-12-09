@@ -137,6 +137,12 @@ sets the review filter to a clean one sorted "newest" (existing sort); no layout
 1 new test; batch 4 green (841; R2 8, R3 3 inside); ruff clean. A browser test of the reload address was
 not added (the address path is the existing, tested manual-click one).
 
+Step 11 (close-out, evidence): work test added to `docs/build-work-test.md` ("After the Fix G14 merge").
+Label scan tests (`test_da_h_label_scan`, `test_da_g11_label_scan`, `test_da_docs`) pass. Full pytest in
+batches: 687 + 780 + 1032 (+1 xpassed) + 841 + 1818 = 5158 passed, 0 failed, 0 skipped (R2 8 and R3 3
+inside batch 4). Ruff: All checks passed. Smoke check: "Smoke check passed." (41 lines). Screenshots
+not taken: this headless run has no browser session for photos; the work test names the 2 to take.
+
 ## Plan review
 
 Round 1: 2 Must fix, both fixed above (I9 hint is new work in step 9; I6 banner line gets its own id and a poll refresh in step 5). Round 2: APPROVE, 0 Must fix (pattern id for the banner line and `check_before_save` in step 6 taken). Round 1 Should fix items taken: stall check on every read of the report state and late finish (step 4), result slot and layout file (step 8), view switch and address (step 10).

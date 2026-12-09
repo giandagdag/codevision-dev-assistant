@@ -242,6 +242,20 @@ Work as Admin. Use a test value, then put the real value back (step 5).
    same gap does not come back, that no suggestion says "X or Y", and walk every question with Back and
    Next, close and reopen the popup, press F5 in the middle. On Build, **Build** comes first.
 
+## After the Fix G14 merge (Publish now, impact progress line, Find related answers)
+
+1. Admin -> UI standards: change one rule's text only and press **Publish now**. Read the confirm text
+   ("Publish v<N+1> without an impact report? ..."), confirm. A new version appears in History, with no
+   draft and no report.
+2. Change a brand colour and press **Check impact**. Watch the line in the job panel and in the draft
+   banner: "exact scan, N of M modules", then "AI check, N of M modules (about X min left)". Photograph it.
+3. Kill the app in the middle of a check and restart: after 5 minutes the draft shows "Failed: no
+   progress for N minutes"; **Publish** then asks "Publish without an impact report?".
+4. Capability catalog: press **Find unassigned related programs** on a capability with 1 or 2 programs.
+   With results you land on the Review queue, newest first, with the result line on top. With none, you
+   stay on Capabilities and the line under the button says why (counts per capability). While another
+   catalog job runs, hover the button: the title names that job.
+
 ## Clean up
 
 `rmdir /s /q C:\Dev\practice`
