@@ -70,6 +70,19 @@ Total 5160 passed, 1 xpassed, 0 failed, 0 skipped on the merged, untouched branc
 
 Written per step as built (files beyond the touch list, spec lines that change an old test).
 
+Step 1 (Z1): batch 5 written in the builder's pattern form (`tests/test_[!d]*.py` and others) makes
+pytest stop with "path cannot contain []", so the two patterns that match files were used. Counts above.
+
+Step 2 (Z2, Z6, built): the sweep found tests already covering G9 T3 to T5, Fix NP, Phase 8 fix 1
+and G12 P2/P3 (listed in the docstring of `tests/test_da_g15_pinned.py`). New pins: the runner's
+Error row (no exception type today), and the bar after a passing check run with 1 Must fix. Old-data
+rows (`tests/da_old_shapes.py`, built outside the G12 pack so the G12 count of rows is unchanged): an
+Error outcome with no type, a Restore picker open with an untested edit (the bar today also keeps
+"Check my edits" beside the list, which P2 changes), a passing check run with one Must fix (fake
+switch `review_must_fix_always`). Both new test files and ruff pass (5 tests). No `src/` file changed,
+so the Z4 full-suite rerun was not repeated after this step (the Z1 counts still stand; the next
+step that touches `src/` reruns the batches).
+
 ## Code review
 
 (after step 16)

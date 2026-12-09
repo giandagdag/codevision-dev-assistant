@@ -350,6 +350,66 @@ def stuck_impact_status(directory, updated: str = "2026-12-07T09:00:00") -> None
     (directory / "da_index_job.json").write_text(json.dumps(status), encoding="utf-8")
 
 
+def old_error_outcome() -> dict:
+    """G15 Z6 (R1/R2): a test row saved before G15 for a test that ended in Error. It has the
+    message and the traceback tail but no exception type and no frames. By plain JSON."""
+    return {"name": "test_t6", "result": "error", "message": "INVALID INPUT",
+            "traceback_tail": ["Traceback (most recent call last):",
+                               '  File "<sandbox>/src/word_count_cli.py", line 14, in main',
+                               "ValueError: INVALID INPUT"],
+            "evidence": []}  # fmt: skip
+
+
+def restore_picker_with_untested_edits(settings):
+    """G15 Z6 (P2): a request at b_written with an edit no run has tested, and the Restore list
+    open ("Pick the build to go back to."). Built through the Refine functions; no browser."""
+    from agents import da_build_flow as flow
+    from agents import da_refine_edit as edit
+    from agents import da_refine_flow as rflow
+    from tests.da_build_play import MODIFY
+    from tests.da_refine_play import rev, written_request
+    from tests.da_workspace_play import facts_of
+
+    request_id, folder = written_request(settings)
+    folder.edit(MODIFY, "# my own note\n" + folder.files[MODIFY])
+    rflow.rescan(
+        settings, request_id, facts_of(settings, request_id, folder),
+        flow.get_revision(settings, request_id),
+    )  # fmt: skip
+    # open_restore refuses with no earlier build, so the list is opened by the same write it uses
+    edit._set_restore(settings, request_id, rev(settings, request_id), -1, "", None)
+    return request_id, folder
+
+
+def passing_check_with_a_must_fix(settings, monkeypatch):
+    """G15 Z6 (P1/P2): a build that ended NOT_PASSING with one Must fix, written to the folder,
+    then an edit and a Check my edits whose tests all pass but whose review keeps the Must fix.
+    Built through the flow functions with the fake Tester switch the smoke check uses."""
+    from agents import da_build_agent as agent
+    from agents import da_build_flow as flow
+    from agents import da_build_loop as loop
+    from agents import da_refine_flow as rflow
+    from tests.da_build_play import MODIFY, ready_with_workspace
+    from tests.da_workspace_play import facts_of
+
+    monkeypatch.setattr(agent, "FAKE_SWITCHES", frozenset({"review_must_fix_always"}))
+    request_id, folder = ready_with_workspace(settings)
+    flow.start_build(settings, request_id, 0)
+    assert loop.run_build(settings, request_id) == "done"
+    job = flow.prepare_write(settings, request_id, flow.get_revision(settings, request_id))
+    flow.save_write(
+        settings, request_id, folder.run_job(job), flow.get_revision(settings, request_id)
+    )
+    folder.edit(MODIFY, "# my own note\n" + folder.files[MODIFY])
+    rflow.rescan(
+        settings, request_id, facts_of(settings, request_id, folder),
+        flow.get_revision(settings, request_id),
+    )  # fmt: skip
+    rflow.start_check(settings, request_id, flow.get_revision(settings, request_id))
+    assert loop.run_build(settings, request_id) == "done"
+    return request_id, folder
+
+
 def build_old_data_pack(settings) -> dict[str, str]:
     """Label -> request ID for every request in the pack (rulebook versions are added last)."""
     pack = _requests_of_the_pack(settings)
