@@ -122,6 +122,12 @@ found in step 3 were already fixed in step 4, so no layout file changed in this 
 run was green; a second test proves the checker catches `c=None` and `color="fancy"`. Not walked:
 Admin and Inbox pages (the spec names the demo request flows only). No `src/` change, so no batch rerun.
 
+Step 7 (L4, built): `tests/test_da_g15_redraw_browser.py` opens every request of the old-data pack
+plus the Restore-picker and passing-check states together in one browser and leaves them 20 s: no
+page error, no "Opening..." again, `show_page` ran 0 extra times (1 test, 88 s). It guards the stored
+states only; the click-path loop of the work test (CLI call, Restore click) is still not reproduced and
+is confirmed by the work test in step 16. No `src/` change.
+
 ## Code review
 
 (after step 16)
