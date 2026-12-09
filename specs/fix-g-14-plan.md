@@ -89,6 +89,15 @@ finish test calls `set_report_state(ready)`, the same call `_run`'s finally make
 Z4 after step 4: 687 + 780 + 1032 (+1 xpassed) + 815 + 1818 = 5132 passed, 0 failed (R2 and R3 inside
 batch 4); 6 new tests; ruff clean after a one-line fix.
 
+Step 5 (I6, built): `da_admin_draft.banner_line(draft, status)` and `BANNER_LINE_TYPE`; the banner always
+draws the line with a per-tab id (empty when no report runs); `on_banner_line` in
+`da_admin_page_callbacks.py` writes to ALL such ids on every poll (an empty list when no banner is on
+the page, so no missing-id error). It also runs `check_stall`. After the stall check marks the report
+failed, the line shows the saved I5 text. Because of this the step-4 edit to the banner's "reason"
+line was undone (`da_admin_draft.py` waiting-only again). Z4 after step 5: batches 2, 4, 5 re-run
+(780, 819, 1818 passed, 0 failed; R2 8 and R3 3 inside batch 4); batches 1 and 3 untouched by this
+step's files, last green at step 4 (687, 1032 + 1 xpassed). 4 new tests; ruff clean.
+
 ## Plan review
 
 Round 1: 2 Must fix, both fixed above (I9 hint is new work in step 9; I6 banner line gets its own id and a poll refresh in step 5). Round 2: APPROVE, 0 Must fix (pattern id for the banner line and `check_before_save` in step 6 taken). Round 1 Should fix items taken: stall check on every read of the report state and late finish (step 4), result slot and layout file (step 8), view switch and address (step 10).

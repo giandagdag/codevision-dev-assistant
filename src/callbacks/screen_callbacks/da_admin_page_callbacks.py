@@ -102,7 +102,7 @@ from agents.da_group_cards import (
 from agents.da_group_cards import (
     reject_card as reject_group_card,
 )
-from agents.da_rule_draft import draft_report_state, draft_rulebook
+from agents.da_rule_draft import draft_report_state, draft_rulebook, read_draft
 from agents.da_rule_impact_job import check_stall, pdf_download_data, reports_by_version
 from agents.da_safety_release import ReleaseError, keep_stopped, release
 from agents.da_version_summary import summary_lines, summary_pdf
@@ -178,7 +178,13 @@ from layouts.da_admin_coding_tab import (
     rule_panel,
 )
 from layouts.da_admin_common import PAT_TYPE, pat_id
-from layouts.da_admin_draft import IMPACT_DOWNLOAD_TYPE, IMPACT_FILE_ID, draft_banner
+from layouts.da_admin_draft import (
+    BANNER_LINE_TYPE,
+    IMPACT_DOWNLOAD_TYPE,
+    IMPACT_FILE_ID,
+    banner_line,
+    draft_banner,
+)
 from layouts.da_admin_index_panels import (
     REBUILD_BTN,
     REBUILD_CONFIRM,
@@ -588,7 +594,7 @@ def _content(settings: Settings, tab: str, version, **kwargs):
         newest = get_active_version(settings.db_path).version_number
         state = draft_report_state(draft)
         pdf_ready = state == "ready" and pdf_download_data(settings.db_path, draft["report_id"])
-        banner = draft_banner(tab, draft, newest, state, bool(pdf_ready))
+        banner = draft_banner(tab, draft, newest, state, bool(pdf_ready), job.read_status())
         kwargs["notice"] = [banner, *(kwargs.get("notice") or [])]
         kwargs["shown_draft"] = True
         version = version.model_copy(update={"rulebook": draft_rulebook(draft)})
@@ -1822,6 +1828,17 @@ def _register_watcher(app) -> None:
     def on_bars(_ticks, _data):
         check_stall(get_admin_settings().db_path)  # Fix G14 I5, on every poll
         return bars_now()
+
+    @app.callback(
+        Output({"type": BANNER_LINE_TYPE, "tab": ALL}, "children"),
+        Input(WATCH_ID, "n_intervals"),
+        prevent_initial_call=True,
+    )
+    def on_banner_line(_ticks):  # Fix G14 I6: no banner on the page = empty list, no missing id
+        settings = get_admin_settings()
+        check_stall(settings.db_path)
+        line = banner_line(read_draft(settings.db_path), job.read_status())
+        return [line] * len(ctx.outputs_list)
 
     @app.callback(
         *[Output(button, "disabled", allow_duplicate=True) for button in LOCKED_BUTTONS],
