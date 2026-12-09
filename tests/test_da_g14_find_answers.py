@@ -65,7 +65,8 @@ def test_a_running_job_gives_the_disabled_line(
     db_path, published_rulebook, make_settings, monkeypatch
 ):
     monkeypatch.setattr(page, "running_since", lambda: "now")
-    monkeypatch.setattr(page.job, "read_status", lambda: {"mode": "recheck"})
+    monkeypatch.setattr("layouts.da_admin_catalog_tab.running_since", lambda: "now")
+    monkeypatch.setattr("layouts.da_admin_catalog_tab.read_status", lambda: {"mode": "recheck"})
 
     found = page._find_related(make_settings(), "Markdown")
 

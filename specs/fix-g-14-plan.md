@@ -105,6 +105,28 @@ screen code. `publish_now` without `confirmed=True` does every check (incl. `che
 returns kind `ask_publish_now` with the confirm text, so step 7's confirm box can be shown only for
 input that would save. Audit text "v<N> by Publish now, report none, <n> changes".
 
+Step 7 (I1, I3, built): `ACTION_PUBLISH_NOW`/`_YES` in `da_admin_draft.py`; the button in `_buttons`
+(`da_admin_page.py`); `_publish_now` in `da_admin_draft_callbacks.py` (first click asks with
+`ask_notice`, the "yes" button saves via step 6; other results show as Save's do and keep editing).
+`run_action` needed no change: it already sends every name in `DRAFT_ACTIONS` to `draft_action`.
+Z4: batches 2 and 4 re-run green (780; 831 incl. R2 8, R3 3); 6 new tests; ruff clean.
+
+Step 8 (I7, I8, built): `find_related` gains key `elsewhere` (walls by capability, set in the walk
+without changing candidates); `nothing_found_line` used when 0 cards and 0 skipped. The result line is
+drawn under that capability's button through `FIND_RESULT` (a ContextVar in `da_admin_catalog_tab.py`,
+set only for the redraw one Find click makes, so any later redraw clears it). The old notice at the
+top of the queue is gone for Find (spec I7: line under the button). "Open the Review queue" reuses
+the Overview jump id. The disabled line now reads "Another catalog job is running: <job>." (spec I7;
+no old test named the old words). Extra: nothing beyond the touch list. Z4: batch 4 green (837).
+
+Step 9 (I9, built): label "Find unassigned related programs"; the Actions column is the last cell;
+each button sits in a span (`FIND_HINT_TYPE`) whose `title` names the running job, because a Mantine
+Button has no `title` and a disabled button gets no hover (same trick as `locked`). `on_find_lock`
+writes `disabled` and the span titles. The tests that name the label use `FIND_BUTTON`, so they
+needed no text change; `test_da_g11_find_actions.py` had a tree walker that skipped a single child, it
+now handles one (spec I9: the button is inside a span). Docs: `docs/build-work-test.md` line 208.
+Z4: batch 4 green (840 incl. R2 8, R3 3); ruff clean.
+
 ## Plan review
 
 Round 1: 2 Must fix, both fixed above (I9 hint is new work in step 9; I6 banner line gets its own id and a poll refresh in step 5). Round 2: APPROVE, 0 Must fix (pattern id for the banner line and `check_before_save` in step 6 taken). Round 1 Should fix items taken: stall check on every read of the report state and late finish (step 4), result slot and layout file (step 8), view switch and address (step 10).

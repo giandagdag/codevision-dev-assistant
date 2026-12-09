@@ -205,8 +205,8 @@ new (the map is drawn with it).
 1. Open the capability map, open a capability, open a module. Walk 3 modules through callers and
    callees, then use Back 3 times and Top. The breadcrumb must always be right.
 2. Hover over 3 bubbles at each level: the card must make sense without clicking.
-3. Pick a capability with only 1 or 2 programs. Admin, Capability catalog, press **Find related
-   programs**. Read 5 reasons: do they match what you know about the code? Approve 2, reject 1, run it
+3. Pick a capability with only 1 or 2 programs. Admin, Capability catalog, press **Find unassigned
+   related programs** (in the Actions column of that capability). Read 5 reasons: do they match what you know about the code? Approve 2, reject 1, run it
    again (the rejected one must not come back).
 4. Open Browse modules: the "How placed" column must match what you did in step 3.
 5. Show the walk (steps 1 and 2) to the director if he asks how the map changed.

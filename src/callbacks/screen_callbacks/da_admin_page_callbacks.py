@@ -148,6 +148,7 @@ from layouts.da_admin_catalog_panels import (
     modules_table,
 )
 from layouts.da_admin_catalog_tab import (
+    FIND_HINT_TYPE,
     FIND_RESULT,
     LINKS_KEY,
     Q_ADV_ACCEPT,
@@ -168,6 +169,7 @@ from layouts.da_admin_catalog_tab import (
     Q_SG_REMOVE,
     Q_SG_SAVE,
     Q_SUGGEST,
+    find_job_text,
     review_items,
     view_options,
 )
@@ -895,10 +897,8 @@ def _run_queue_action(settings, action, picks, notes, base_version, review):
 def _find_related(settings: Settings, capability: str) -> dict:
     """Fix G11 F1: plain code, one capability, cards go to the Review queue and nothing is saved.
     Returns {"line", "cards"}: the line is shown in every case (Fix G14 I7)."""
-    started = running_since()
-    if started is not None:  # the server guard behind the greyed button
-        text = f"Another catalog job is running: {job.step_title(job.read_status())}."
-        return {"line": text, "cards": 0}
+    if running_since() is not None:  # the server guard behind the greyed button
+        return {"line": find_job_text(), "cards": 0}
     capabilities = get_active_version(settings.db_path).rulebook.policy.capabilities
     result = write_find_cards(
         load_graph(index_dir()), capability, list(capabilities), settings.developer_id)
@@ -1861,15 +1861,20 @@ def _register_watcher(app) -> None:
     def on_lock(_ticks, _data, *own):
         return locks_now(own)
 
+    find_button = {
+        "type": QUEUE_BUTTON_TYPE, "action": Q_FIND, "uid": ALL, "cap": ALL, "state": ALL,
+    }
+
     @app.callback(
-        Output({"type": QUEUE_BUTTON_TYPE, "action": Q_FIND, "uid": ALL, "cap": ALL, "state": ALL},
-               "disabled", allow_duplicate=True),
+        Output(find_button, "disabled", allow_duplicate=True),
+        Output({"type": FIND_HINT_TYPE, "cap": ALL}, "title", allow_duplicate=True),
         Input(WATCH_ID, "n_intervals"),
         Input(DATA_VERSION_ID, "data"),
         prevent_initial_call=True,
     )
     def on_find_lock(_ticks, _data):  # Fix G11 F1: Find related waits for a running job
-        return [running_since() is not None] * len(ctx.outputs_list)
+        buttons, hints = ctx.outputs_list  # I9: the hint names the running job
+        return [running_since() is not None] * len(buttons), [find_job_text()] * len(hints)
 
     @app.callback(
         Output(BAR_CATALOG, "children", allow_duplicate=True),
