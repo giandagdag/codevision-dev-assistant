@@ -263,4 +263,16 @@ after the last source change, 5 batches (batch 3 split b-c / d-f, as noted in st
 
 ## Code review
 
-(after step 16)
+Round 1 (4 Must fix, 6 Should fix). Fixed: (1) `contract_note` now walks the code frames from the
+innermost outwards, so a callee's own `raise` frame no longer hides the calling line (new test);
+(2) P1 reads `box.restore_build` (the restore pending now) and is skipped when that build is the
+current one, so Undo and a finished restore do not ask; (3) in the passing state "My edit is right"
+is dropped, so 4 bar buttons plus Get help = 5 (test tightened); Should fix: saved `FailureItem`
+frames go through `hide_sandbox`; the JS boundary keeps `defaultProps`, `propTypes`,
+`dashPersistence` and has the full DA-E default text. Must fix 4 (the L1 click path was never
+reproduced): WAITING #139 (needs-gian, option A recommended: stored states plus the L3 boundary,
+confirmed by work test item 1). Not done (left as gaps for the PR): C3 on `raise err` and custom
+subclasses, the "request made before 9 Dec" line for a new contract with no error rules, a
+validator that rejects "raise ValueError" wording, C1 noise when the caller's contract raises the same
+type. Tests after the fixes: 166 passed (G15, build checks, build loop, report files); the 4 refine
+files and pinned files 49 passed; ruff clean.

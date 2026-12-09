@@ -6,6 +6,9 @@
 // shell and the address component keep their place, and nothing is reverted or redrawn.
 (function () {
   var React = window.React;
+  // Same words as BROWSER_ERROR_TEXT in da_part_boundary.py (the per-component boundary has no prop).
+  var DEFAULT_TEXT = "Part of this page could not be drawn ({code}). Your work is saved. Send this " +
+    "code and the browser console lines to the Developer Assistant team.";
 
   class Boundary extends React.Component {
     constructor(props) {
@@ -20,8 +23,7 @@
     }
     render() {
       if (this.state.code) {
-        var text = String(this.props.message || "Part of this page could not be drawn ({code}).")
-          .replace("{code}", this.state.code);
+        var text = String(this.props.message || DEFAULT_TEXT).replace("{code}", this.state.code);
         return React.createElement(
           "div", { "data-da-part-error": this.state.code, style: { color: "red" } }, text
         );
@@ -43,6 +45,10 @@
       return React.createElement(Boundary, null, React.createElement.apply(React, inner));
     }
     Guarded.displayName = "Guarded";
+    // The renderer reads these statics (default props, persistence) from the type it draws.
+    ["defaultProps", "propTypes", "dashPersistence"].forEach(function (key) {
+      if (Original[key] !== undefined) Guarded[key] = Original[key];
+    });
     return Guarded;
   }
 

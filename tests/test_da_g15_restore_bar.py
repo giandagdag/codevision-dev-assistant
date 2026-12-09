@@ -23,7 +23,8 @@ def test_p2_the_bar_leads_with_the_must_fix_and_has_at_most_5_buttons(make_setti
 
     assert box.note.startswith("Your edits pass all tests. Fix 1 Must fix to finish")
     assert "see the Tests tab" in box.note
-    assert len(box.buttons) <= 5
+    assert len(box.buttons) <= 4  # the page adds Get help: 5 in all
+    assert "edit_right" not in [key for key, _ in box.buttons]
     assert [label for _, label in box.buttons][0] == "Fix my edit"
     assert "Restore an earlier version" in [label for _, label in box.buttons]
 

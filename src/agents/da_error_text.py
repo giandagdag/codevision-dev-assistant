@@ -74,18 +74,21 @@ def contract_note(outcome, contract: Contract) -> str:
     """G15 F1: for a test that raised the same Error twice, name the call and what the contract
     says about it ('' when no contract function is on the failing line)."""
     code = _code_frames(outcome.frames)
-    if not code or not outcome.exception_type:
+    if not outcome.exception_type:
         return ""
-    line = code[-1].code
-    for entry in contract.files:
-        for item in entry.items:
-            if item.error_contract and f"{item.name}(" in line:
-                return hide_sandbox(
-                    f"- {outcome.name.rsplit('.', 1)[-1]} raised {outcome.exception_type} twice at "
-                    f"{_place(code[-1])}: `{line.strip()}` calls {item.name}, and the "
-                    f"contract says {item.name} {item.error_contract}. "
-                    "Call it the way the contract says."
-                )
+    # Innermost first: the innermost frame is often the callee's own `raise`, so walk outwards to
+    # the line that calls a function with an error contract.
+    for frame in reversed(code):
+        for entry in contract.files:
+            for item in entry.items:
+                if item.error_contract and f"{item.name}(" in frame.code:
+                    return hide_sandbox(
+                        f"- {outcome.name.rsplit('.', 1)[-1]} raised "
+                        f"{outcome.exception_type} twice at {_place(frame)}: "
+                        f"`{frame.code.strip()}` calls {item.name}, and the "
+                        f"contract says {item.name} {item.error_contract}. "
+                        "Call it the way the contract says."
+                    )
     return ""
 
 

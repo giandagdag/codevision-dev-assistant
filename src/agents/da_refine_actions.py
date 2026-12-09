@@ -187,8 +187,6 @@ def get_refine_bar(settings, request_id: str) -> RefineBox:
         workspace = read_workspace_state(conn, request_id)
         run = read_build_run(conn, request_id, build.build_number) if build else None
         passing = _passing_check(conn, request_id, build, run) if request and build else None
-        pick = state.restore_pick if state else 0
-        pick_run = read_build_run(conn, request_id, pick) if pick > 0 else None
     if request is None or build is None or build.build_number == 0:
         return RefineBox()
     rev = state.revision if state else 0
@@ -220,6 +218,11 @@ def get_refine_bar(settings, request_id: str) -> RefineBox:
     box.buttons = [*_edit_buttons(request.status, run), *check, *restore]
     box.browser_buttons = [*box.browser_buttons, *browser]
     if passing:
+        if box.restore_build and box.restore_build != build.build_number:
+            with open_db(settings.db_path) as conn:  # P1 asks about the build being restored now
+                pick_run = read_build_run(conn, request_id, box.restore_build)
+        else:
+            pick_run = None  # no restore pending, or Undo back to the tested set itself
         _lead_with_must_fix(box, passing, restore, pick_run)
     return box
 
@@ -246,6 +249,8 @@ def _lead_with_must_fix(box: RefineBox, passing: tuple[int, int], restore: list,
     if "restore_cancel" in keys:  # the restore list or the warning is open
         box.buttons = list(restore)
     else:
+        # The page adds Get help, so 4 bar buttons keep the total at 5: "My edit is right" goes.
+        box.buttons = [item for item in box.buttons if item[0] != edit.EDIT_RIGHT_KEY]
         box.note = (
             f"Your edits pass all tests. Fix {must} Must fix to finish: see the Tests tab."
         )

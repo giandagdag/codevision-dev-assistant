@@ -46,6 +46,13 @@ def test_f1_the_note_names_the_call_and_the_contract():
     assert "check_amount" in note and "raises ValueError" in note and "cli.py line 12" in note
 
 
+def test_f1_the_note_finds_the_call_when_the_innermost_frame_is_the_callee_raise():
+    outcome = _error()
+    outcome.frames.append(ErrorFrame(file="/box/util.py", line=3, code="raise ValueError(msg)"))
+    note = text.contract_note(outcome, _contract())
+    assert "check_amount" in note and "cli.py line 12" in note
+
+
 def test_f1_no_contract_function_on_the_line_gives_no_note():
     assert text.contract_note(_error(code="print(x)"), _contract()) == ""
 

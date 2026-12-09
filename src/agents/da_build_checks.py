@@ -15,6 +15,7 @@ from pathlib import Path
 
 from agents.da_approach_checks import matches_any, normalise_path
 from agents.da_installed_packages import allowed
+from agents.da_load_errors import hide_sandbox
 from agents.da_understand_agent import strip_think_block
 from agents.da_workspace_checks import (
     apply_line_ending,
@@ -752,7 +753,12 @@ def build_failure_report(
                 traceback_tail=item.traceback_tail,
                 result=item.result,
                 exception_type=item.exception_type,
-                frames=item.frames,
+                frames=[
+                    f.model_copy(
+                        update={"file": hide_sandbox(f.file), "code": hide_sandbox(f.code)}
+                    )
+                    for f in item.frames
+                ],
                 note=(safety_notes or {}).get(safety_id, ""),
             )
         )
