@@ -743,7 +743,9 @@ class _Run:
             review = self._review_of(last.round)
             findings = review.findings if review else []
             return tester.files_to_fix(findings, planned), tester.report_for_generator(findings)
-        failures = report_for_generator(last.failure_report) if last.failure_report else ""
+        failures = (
+            report_for_generator(last.failure_report, planned) if last.failure_report else ""
+        )
         return last.files_to_fix, failures
 
     def _one_round(self, number: int, contract: Contract, tests: str) -> bool:
@@ -912,7 +914,7 @@ class _Run:
         traced = choose_files_to_fix(empty, result, planned, contract, tests)
         report = build_failure_report(empty, result, self.inp.cases, tests, traced)
         self._keep_untraced(starts, traced)
-        return traced, report_for_generator(report)
+        return traced, report_for_generator(report, planned)
 
     def _finding_input(self) -> tuple[list[str], str]:
         """Round 1 of Fix it (spec section 7): only the cited file goes to the Generator, with the

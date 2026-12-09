@@ -164,6 +164,38 @@ time limit; `[d-f]` 604 passed; the b/c files 232 passed, 1 xpassed) and the bui
 and report files; ruff clean. Batches 1, 2, 4, 5 not rerun after this step (no layout or page code
 touched; step 9 touches pages and reruns 4 and 5).
 
+Step 9 (R2 + R4, built): new `src/agents/da_error_text.py` (the plain words: "ValueError: INVALID
+INPUT (raised, not printed)", "Error: ValueError", the evidence sentence "Test stopped before it could
+record evidence: ValueError raised in X line N, called from Y line M", and "Error (type not recorded:
+built before 9 Dec)" for an old Error). `FailureItem` gets `result`, `exception_type`, `frames` and
+`TestRow` gets `exception_type`, `frames` (all with defaults, so old data loads; `FailureItem`'s part
+is brought forward from step 10, because the Build tab needs it). Build tab: `_what_happened_cell` in
+`da_build_panel.py` (red line plus a "Show details" `html.Details` with the cleaned traceback tail; a
+plain fail, a safety-net note and an old report keep the message as before); Tests tab: `_result_cell`
+and `_evidence_cell` in the same file. `da_build_flow.py` fills the new `TestRow` fields (new
+`_latest_errors`); `da_build_checks.build_failure_report` copies them into `FailureItem`. PDF:
+`da_test_report._row` carries `exception_type` and the cleaned `tail` for an error (message now goes
+through `hide_sandbox`, which also hides secrets as `hide_secret` did); `da_test_report_pdf` prints the
+type line, the message and the tail. Files beyond the touch list: `da_build_flow.py` (it builds the
+Tests tab rows) and `da_error_text.py` (new, the words in one place). Tests:
+`tests/test_da_g15_show_error.py` (5 pass), no server path in any of them. ruff clean.
+
+Step 10 (R3, built): `report_for_generator(report, planned=None)` in `da_build_checks.py` adds, for
+each Error that has a recorded type, a block: "Error in T-6 (AC-1): expected ...", "ValueError:
+message", the two innermost frames that are in planned files (file, line, code line; innermost
+first) and the fixed sentence "The test expected printed output but the code raised ValueError. Catch
+it where the output is printed, or change the callee to return a value, as the error contract says."
+(the spec's "(E1)" is left out of the AI's text; step 11 gives the sentence the real contract). An
+Error with no type (old) and a plain fail get no block. `da_build_loop.py` passes the planned paths at
+its two call sites (`_fix_input`, `_trace_bug`). `FailureItem` type and frames were already added in
+step 9. Known gap: the failure report is built before `clean_result` runs (that function says so at
+`da_build_loop.py:1121`), so the saved `FailureItem.frames` carry the raw sandbox path like the
+traceback tail already did; the Build tab and PDF clean again when they draw. Tests:
+`tests/test_da_g15_repair_note.py` (3 pass). Full batches after steps 9 and 10: batch 4 871 passed
+(R2 8, R3 3 inside), batch 5 1818 passed (run on step 9 code), build and report files 148 passed after
+step 10, batch 3 split as noted in step 8 (b/c and d-f files passed before step 9; not rerun whole
+after step 9), batches 1 and 2 not rerun (ops and `a*` files do not touch these modules). ruff clean.
+
 ## Code review
 
 (after step 16)

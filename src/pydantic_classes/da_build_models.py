@@ -243,6 +243,10 @@ class FailureItem(_Shape):
     expected: str  # one plain sentence from the test's docstring
     message: str
     traceback_tail: list[str] = Field(default_factory=list)
+    # G15 R2/R3: "error" or "fail" ("" on a report saved earlier), the exception class and frames.
+    result: str = ""
+    exception_type: str = ""
+    frames: list[ErrorFrame] = Field(default_factory=list)
     # Phase 9: a safety-net test is told in its own words ("Safety-net test S-4 ... now fails").
     note: str = ""
 
@@ -362,6 +366,9 @@ class TestRow(BaseModel):
     pending: str = ""
     # Fix D1: what the test recorded (empty for an old test).
     evidence: list[EvidenceLine] = Field(default_factory=list)
+    # G15 R2: set for an Error row; empty on a result saved before 9 Dec 2026.
+    exception_type: str = ""
+    frames: list[ErrorFrame] = Field(default_factory=list)
 
 
 class BuildFileRow(BaseModel):
