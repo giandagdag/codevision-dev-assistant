@@ -128,6 +128,29 @@ page error, no "Opening..." again, `show_page` ran 0 extra times (1 test, 88 s).
 states only; the click-path loop of the work test (CLI call, Restore click) is still not reproduced and
 is confirmed by the work test in step 16. No `src/` change.
 
+Step 5b (L3 browser half, option A, Gian answered #137: A with B as fallback; built, 2 fix attempts
+used of 2 allowed, worked on the second): hand-written plain JS, no build tool, no new library.
+`src/web/da_part_boundary.js` (read and put inline in the page by `src/web/da_part_boundary.py`
+through `app.index_string`, like `da_workspace.js`; so CodeVision's `assets` folder is not needed) and
+`add_boundary(app)` in `da_home_web_server.create_app`. First try (one wrapper around the page
+content, a throwing part inside it) did NOT work: Dash 3.4.0 puts its own `ComponentErrorBoundary`
+around every component, so the throw never reached our wrapper; Dash's boundary then dispatches
+`revert` (`moveHistory('REVERT')`, `dash_renderer.dev.js:78648`), which puts the last address change
+back and fires `show_page` again: that is the redraw-loop mechanism. Second try (works): the
+renderer reads `window[namespace][type]` on every draw, so the script swaps each component
+namespace (Mantine, html, dcc, iconify, table, cytoscape) for a proxy whose component types are
+wrapped in our boundary. The throw now stops at the part that threw, which shows the DA-E message
+(red, `data-da-part-error`, logged with `console.error`); the rest of the page, the home shell and
+the address stay, and `show_page` does not run again. `PartBoundary` (the outer wrapper from the
+first try) stays as an outer net: `show_page_in_boundary` in the callbacks file wraps what the page
+callback returns (`show_page` itself unchanged, so its many tests keep their shape). Test
+`tests/test_da_g15_boundary_browser.py` (2 pass): fake `Thrower` between two good blocks. Files
+beyond the touch list: `da_home_web_server.py` (one call, one import). Browser suites run after the
+change (G12, G13, G9, G15, request header, R2 8, R3 3): 41 passed in 349 s; callbacks and G15 unit
+tests 53 passed; ruff clean. Not rerun: batches 1 to 3 and 5 (the change is browser-side and in two
+web files). Risk: the proxy touches every Dash component; a future Dash upgrade that reads the
+namespaces differently would show up in the browser suites. Plan step 5 is now complete (B is not needed).
+
 ## Code review
 
 (after step 16)

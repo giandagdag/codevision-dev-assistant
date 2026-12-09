@@ -183,6 +183,7 @@ from pydantic_classes.da_models import (
     STATUS_TESTER_REVIEW,
 )
 from styles import da_styles
+from web.da_part_boundary import PartBoundary
 
 # Problems the developer can understand and act on. Their messages are already plain words.
 # Anything else is a real bug and is allowed to stop loudly.
@@ -468,6 +469,14 @@ def show_page(search: str | None, refresh: int | None, pathname: str | None = No
         get_logger(__name__).exception("Page draw failed (%s) for %r", code, search)
         return render_message_page(DRAW_ERROR_TEXT.format(code=code))
 
+
+def show_page_in_boundary(search: str | None, refresh: int | None, pathname: str | None = None):
+    """G15 L3: what the browser gets. A part that throws in the browser shows the DA-E message
+    in its place; the home shell and the address component stay (a new boundary on every draw)."""
+    return PartBoundary(show_page(search, refresh, pathname), id=BOUNDARY_ID)
+
+
+BOUNDARY_ID = "da-page-boundary"
 
 DRAW_ERROR_TEXT = (
     "This page could not be drawn ({code}). Your work is saved. Send this code and the "
@@ -1068,7 +1077,7 @@ def register_da_developer_assistant_page_callbacks(app) -> None:
         Input(LOCATION_ID, "search"),
         Input(REFRESH_ID, "data"),
         Input(LOCATION_ID, "pathname"),
-    )(show_page)
+    )(show_page_in_boundary)
 
     # Fix G5 N6: the old page (Home and its subtitle) stayed on screen while a slow server built the
     # request page. The browser clears it at once when the address changes; show_page then fills it.
