@@ -216,6 +216,17 @@ and the repair note (the failure section of a fix round) repeats it. It lists al
 functions, not only the ones this file calls: the call list needs the AST check of step 13.
 Tests: in `tests/test_da_g15_error_contract.py` (6 pass); build agent and loop files 63 passed.
 
+Step 13 (E3, built): new `src/agents/da_error_contract_checks.py` (`find_error_contract_problems`,
+codes C1 uncaught raising call, C2 None test on a raising callee, C3 raise of a type not in the
+contract; a built-in child class such as UnicodeError counts as ValueError; a raise inside a `try`
+that has a handler is not flagged). Skipped when no function has an error contract (E4). Called in
+`da_build_loop._layer_a` over the current text of every planned file (this round's plus the saved
+ones), so a fix round that rewrites one file still sees the other. A finding is a Layer A problem,
+so it goes into the repair note and Layer B does not run until it is fixed (a round, like A1 to A9).
+Calls are matched to other files' functions by name only. Files beyond the touch list: `da_build_loop.py`
+(one call, one import). Tests: `tests/test_da_g15_error_checks.py` (6 pass); all build test files 255
+passed (402 s); ruff clean.
+
 ## Code review
 
 (after step 16)

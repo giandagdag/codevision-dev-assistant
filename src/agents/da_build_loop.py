@@ -57,6 +57,7 @@ from agents.da_enhance_build_checks import (
     scoped_view,
     signature_problems,
 )
+from agents.da_error_contract_checks import find_error_contract_problems
 from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_triggers import (
     CAP_HIT_TWICE,
@@ -1069,6 +1070,9 @@ class _Run:
             python_where=test_python(self.settings).where,
         )
         found = check_layer_a(generated, context)
+        # G15 E3: calls between planned files need every file's current text, not only this round's
+        current = {p: f.text for p, f in self.inp.code.items() if p in context.planned_paths}
+        problems = problems + find_error_contract_problems(current | generated, contract)
         problems = problems + self._locked_signature_problems(generated)
         return LayerAResult(
             problems=problems + found.problems,
