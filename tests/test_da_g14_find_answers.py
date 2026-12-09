@@ -85,3 +85,23 @@ def test_a_find_click_draws_the_line_under_the_button_even_with_no_cards(
 
     assert all_text(content).count("Zero, said so.") == 1
     assert FIND_RESULT.get() is None
+
+
+def test_a_find_run_with_cards_moves_to_the_review_queue_and_zero_cards_stays(
+    db_path, published_rulebook, make_settings, monkeypatch
+):
+    """Fix G14 step 10 (I10, G14-6c): the view is set only when cards were written."""
+    monkeypatch.setattr(rebuild, "running_since", lambda: None)
+    name = get_active_version(db_path).rulebook.policy.capabilities[0].name
+    action = {"type": "q", "action": "find_related", "uid": 0, "cap": name, "state": ""}
+    settings = make_settings(admin_ids=(ADMIN,))
+
+    monkeypatch.setattr(page, "_find_related", lambda *_: {"line": "Two.", "cards": 2})
+    moved = {}
+    page.run_queue_action(settings, action, {}, {}, 1, moved)
+    monkeypatch.setattr(page, "_find_related", lambda *_: {"line": "Zero.", "cards": 0})
+    stayed = {}
+    page.run_queue_action(settings, action, {}, {}, 1, stayed)
+
+    assert moved["view"] == "queue" and moved["filter"].sort == "newest"
+    assert "view" not in stayed

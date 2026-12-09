@@ -127,6 +127,16 @@ needed no text change; `test_da_g11_find_actions.py` had a tree walker that skip
 now handles one (spec I9: the button is inside a span). Docs: `docs/build-work-test.md` line 208.
 Z4: batch 4 green (840 incl. R2 8, R3 3); ruff clean.
 
+Step 10 (I10, built): in `_run_queue_action` a Find run with at least 1 card sets `review["view"]` to the
+queue, so the redrawn tab opens on the Review queue; `on_queue_click` has a second output
+`CAT_VIEW_ID value` (allow_duplicate) that is VIEW_QUEUE for that run, so the existing address
+callback (`TABS_TO_ADDRESS_JS`, an Input on that value) writes `?tab=catalog&view=queue`. 0 cards: the
+view is untouched. `run_queue_action` now keeps the same dict it is given (`is None` check, not `or`)
+so the caller sees the view. The line stays under the button (step 8). New cards first: the run also
+sets the review filter to a clean one sorted "newest" (existing sort); no layout file change.
+1 new test; batch 4 green (841; R2 8, R3 3 inside); ruff clean. A browser test of the reload address was
+not added (the address path is the existing, tested manual-click one).
+
 ## Plan review
 
 Round 1: 2 Must fix, both fixed above (I9 hint is new work in step 9; I6 banner line gets its own id and a poll refresh in step 5). Round 2: APPROVE, 0 Must fix (pattern id for the banner line and `check_before_save` in step 6 taken). Round 1 Should fix items taken: stall check on every read of the report state and late finish (step 4), result slot and layout file (step 8), view switch and address (step 10).

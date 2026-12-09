@@ -837,7 +837,7 @@ def run_queue_action(
     `picks` is {unassigned_id: chosen capability}, `notes` {unassigned_id: change note}. `review`
     is the view, filter and selection to keep. Writes only on Resolve (and, with the pattern, one
     new catalog version)."""
-    review = review or {}
+    review = {} if review is None else review  # same dict back to the caller (I10 sets the view)
     token = _review_state.set(review)
     try:
         return _run_queue_action(settings, action, picks, notes, base_version, review)
@@ -870,6 +870,9 @@ def _run_queue_action(settings, action, picks, notes, base_version, review):
         found = _find_related(settings, action["cap"])
         # I7: the line shows under that capability's button
         token = FIND_RESULT.set({"capability": action["cap"], **found})
+        if found["cards"]:  # I10: go to the results; 0 cards stays where the Admin is
+            review["view"] = VIEW_QUEUE
+            review["filter"] = ReviewFilter(sort="newest")  # new cards first, none filtered out
         try:
             return _queue_tab(settings)
         finally:
@@ -1918,6 +1921,7 @@ def _register_queue(app) -> None:
             Output(tab_button_id(name), "disabled", allow_duplicate=True)
             for name, _, _ in ADMIN_TABS
         ],
+        Output(CAT_VIEW_ID, "value", allow_duplicate=True),
         Input(button, "n_clicks"),
         State({"type": QUEUE_PICK_TYPE, "uid": ALL}, "value"),
         State({"type": QUEUE_NOTE_TYPE, "uid": ALL}, "value"),
@@ -1935,9 +1939,12 @@ def _register_queue(app) -> None:
         picks, notes = queue_inputs_from_states(ctx.states_list)
         review = review_from_states(ctx.states_list)
         content = run_queue_action(settings, triggered, picks, notes, base_version, review)
+        # I10: a Find run with cards moves the view; the second output writes the address
+        moved = triggered["action"] == Q_FIND and review.get("view") == VIEW_QUEUE
+        view = VIEW_QUEUE if moved else no_update
         if triggered["action"] == Q_NEW:  # now editing: lock the other tabs (11-4)
-            return (content, *tabs_disabled(TAB_CAPABILITY))
-        return (content, *[no_update] * len(ADMIN_TABS))
+            return (content, *tabs_disabled(TAB_CAPABILITY), view)
+        return (content, *[no_update] * len(ADMIN_TABS), view)
 
 
 def _register_tab(app, tab: str) -> None:
