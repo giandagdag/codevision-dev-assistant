@@ -91,7 +91,7 @@ def draft_banner(
         banner_line({**draft, "report_state": report_state}, status or {}), size="sm",
         id={"type": BANNER_LINE_TYPE, "tab": tab},
     ))
-    if report_state in "waiting" and draft.get("report_reason"):
+    if report_state == "waiting" and draft.get("report_reason"):
         parts.append(dmc.Text(draft["report_reason"], size="sm"))
     if stale:
         parts.append(dmc.Text(out_of_date_text(draft, active_number), size="sm"))

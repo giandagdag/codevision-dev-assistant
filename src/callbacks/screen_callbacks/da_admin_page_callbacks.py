@@ -873,8 +873,10 @@ def _run_queue_action(settings, action, picks, notes, base_version, review):
         if found["cards"]:  # I10: go to the results; 0 cards stays where the Admin is
             review["view"] = VIEW_QUEUE
             review["filter"] = ReviewFilter(sort="newest")  # new cards first, none filtered out
+        # the Capabilities view is hidden when the queue opens, so the line also goes on top there
+        notice = [message_notice(found["line"], color="green")] if found["cards"] else None
         try:
-            return _queue_tab(settings)
+            return _queue_tab(settings, notice=notice) if notice else _queue_tab(settings)
         finally:
             FIND_RESULT.reset(token)
     if name == Q_RECHECK:
@@ -1848,8 +1850,7 @@ def _register_watcher(app) -> None:
         prevent_initial_call=True,
     )
     def on_banner_line(_ticks):  # Fix G14 I6: no banner on the page = empty list, no missing id
-        settings = get_admin_settings()
-        check_stall(settings.db_path)
+        settings = get_admin_settings()  # no check_stall here: on_bars does it (one audit, not two)
         line = banner_line(read_draft(settings.db_path), job.read_status())
         return [line] * len(ctx.outputs_list)
 

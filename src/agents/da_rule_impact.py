@@ -181,16 +181,21 @@ def open_requests_using(db_path: Path, rule_id: str) -> list[dict]:
 
 class _CountedModules(dict):
     """Fix G14 I4: tells `tick(done, total)` after each module a scan has gone through, so the
-    job status moves while the exact scan runs. Each scan counts from 0 again."""
+    job status moves while the exact scan runs. Only the first scan ticks, so the count climbs
+    once to the total and never restarts (G14 review)."""
 
     def __init__(self, data: dict, tick):
         super().__init__(data)
         self._tick = tick
+        self._passes = 0
 
     def items(self):
+        ticking = self._passes == 0
+        self._passes += 1
         for number, pair in enumerate(super().items(), start=1):
             yield pair
-            self._tick(number, len(self))
+            if ticking:
+                self._tick(number, len(self))
 
 
 def exact_report(

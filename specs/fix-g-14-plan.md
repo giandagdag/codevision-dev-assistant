@@ -155,4 +155,13 @@ None so far. Any question goes to `needs-gian` the moment it is known (Phase A f
 
 ## Code review
 
-Written after step 11.
+Round 1 (FAIL, 2 Must fix, all fixed): (1) with cards the line was left on the hidden Capabilities view:
+`_run_queue_action` now also gives the queue a green notice with the line; (2) Find cards had no
+fresh `tagged_at`, so "Newest first" did not put them on top: `write_find_cards` sets it. Should fix
+taken: banner poll no longer calls `check_stall` (one audit); the exact-scan counter ticks on the first
+scan only (no restart); a status stamp is written before `read_modules` and before `_try_index`;
+`in "waiting"` typo put back to `== "waiting"`; 2 new real tests (fresh `tagged_at`, line on top).
+FYI left: `find_job_text` double check; a brand colour change never reaches the AI stage (docs step 2
+says "then AI check" for rules without a find pattern only); Find with cards clears Review filters on
+purpose. Z5: reviewer found the lost notice (fixed). After round 1: 440 tests (g files, draft and
+catalog screens) green, ruff clean; the full 5 batches ran before this round at 5158 green.

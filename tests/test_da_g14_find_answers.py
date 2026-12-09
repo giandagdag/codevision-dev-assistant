@@ -105,3 +105,30 @@ def test_a_find_run_with_cards_moves_to_the_review_queue_and_zero_cards_stays(
 
     assert moved["view"] == "queue" and moved["filter"].sort == "newest"
     assert "view" not in stayed
+
+
+def test_find_cards_get_a_fresh_tagged_at_so_newest_first_puts_them_on_top(tmp_path):
+    """G14 review Must fix 2: a card that kept the AI scan's time would sort below the others."""
+    from agents.da_admin_tag_store import read_store
+
+    old = {**TAGS.get("agents/md_utils.py", {}), "tagged_at": "2020"}
+    tags = {**TAGS, "agents/md_utils.py": old}
+    result = _run(tmp_path, tags, "Markdown")
+
+    cards = [e for e in read_store(tmp_path)["modules"].values() if e.get("source")]
+    assert result["cards"] >= 1 and cards
+    assert all(c["tagged_at"] > "2025" for c in cards)
+
+
+def test_a_find_run_with_cards_also_shows_the_line_on_top_of_the_queue(
+    db_path, published_rulebook, make_settings, monkeypatch
+):
+    """G14 review Must fix 1: the line under the button sits on the hidden Capabilities view."""
+    monkeypatch.setattr(rebuild, "running_since", lambda: None)
+    monkeypatch.setattr(page, "_find_related", lambda *_: {"line": "Found two.", "cards": 2})
+    name = get_active_version(db_path).rulebook.policy.capabilities[0].name
+    action = {"type": "q", "action": "find_related", "uid": 0, "cap": name, "state": ""}
+
+    content = page.run_queue_action(make_settings(admin_ids=(ADMIN,)), action, {}, {}, 1, {})
+
+    assert all_text(content).count("Found two.") == 2  # on top, and under the button

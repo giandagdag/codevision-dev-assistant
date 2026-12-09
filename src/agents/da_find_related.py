@@ -7,6 +7,7 @@ AS400 picture: a "where used" list. You start from a few programs you know and f
 
 import json
 import re
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from agents.da_admin_index import index_dir
@@ -265,12 +266,13 @@ def write_find_cards(
             else:
                 del tags[path]
     chosen = result["candidates"][:FIND_MAX]
+    when = datetime.now().isoformat(timespec="seconds")  # I10: "Newest first" puts these on top
     for c in chosen:
         ai = tags.get(c["path"])
         tags[c["path"]] = {
             **(ai or {"summary": ""}), "proposed_capability": capability,
             "confidence": confidence(c), "reason": why(c), "state": "proposed", "source": SOURCE,
-            "steps": c["steps"], "seed": c["seed"], "words": c["words"],
+            "steps": c["steps"], "seed": c["seed"], "words": c["words"], "tagged_at": when,
             **({"ai": ai} if ai else {}),
         }
     save_store(store, directory)

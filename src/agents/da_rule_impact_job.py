@@ -155,6 +155,7 @@ def build_report(
     policy = get_active_version(db_path).rulebook.policy
     exclusions = [e.pattern for e in policy.index_exclusions]
     source = source_folder(policy, settings.llm_provider, settings)
+    job.progress(out, 0, 0, stage="exact")  # fresh stamp before the slow file read
     modules = read_modules(source, exclusions)
     job.progress(out, 0, len(modules), stage="exact")
     report = exact_report(
@@ -164,9 +165,9 @@ def build_report(
     job.progress(out, len(modules), len(modules), stage="exact")
     ai_results, total = [], len(report["needs_ai"]) * min(AI_SHORTLIST, len(modules))
     if report["needs_ai"]:
-        index = index or _try_index(settings)
-        done = 0
         job.progress(out, 0, total, step=2, stage="ai")  # starts the clock for "time left"
+        index = index or _try_index(settings)  # slow first load: the stall clock is already fresh
+        done = 0
         for item in report["needs_ai"]:
             rule = next(r for r in changed_all(old, new) if r["rule_id"] == item["rule_id"])
             before = done
