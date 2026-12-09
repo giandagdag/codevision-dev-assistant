@@ -9,9 +9,10 @@ the file and only attached inside it, so tests can call them directly.
 
 import json
 import uuid
-from functools import lru_cache
+from functools import lru_cache, partial
 from urllib.parse import parse_qs
 
+import dash_mantine_components as dmc
 from dash import ALL, Input, Output, State, ctx, dcc, no_update
 from dash.exceptions import PreventUpdate
 
@@ -38,6 +39,7 @@ from agents.da_enhance_checks import available_symbols
 from agents.da_enhance_flow import get_enhance_view, start_enhance_request
 from agents.da_handoff_screen import get_handoff_box
 from agents.da_inbox import pill_notes
+from agents.da_part_guard import guarded
 from agents.da_question_popup import popup_questions
 from agents.da_refine_actions import get_refine_bar
 from agents.da_refine_screen import (
@@ -567,15 +569,20 @@ def _draw_page(search: str | None, refresh: int | None):
                 build = tester_flow.get_build_view(settings, request_id) if has_build else None
                 if build is not None:
                     build = get_tagged_build(settings, request_id, build, approach.plan)
-                refine = get_refine_bar(settings, request_id) if build is not None else None
-                history = get_history(settings, request_id) if build is not None else None
+                notices: list[str] = []  # G15 L3: a part that throws is left out, with a DA-E line
+                guard = partial(
+                    guarded, notices=notices, let_through=(UnderstandError, DatabaseBusyError)
+                )
+                has = build is not None
+                refine = guard("Refine bar", get_refine_bar, settings, request_id) if has else None
+                history = guard("History", get_history, settings, request_id) if has else None
                 panel = (
-                    get_refine_build_panel(settings, request_id, build)
-                    if build is not None
+                    guard("Refine panel", get_refine_build_panel, settings, request_id, build)
+                    if has
                     else None
                 )
                 handoff = (
-                    get_handoff_box(settings, request_id, status, workspace.mode)
+                    guard("Handoff", get_handoff_box, settings, request_id, status, workspace.mode)
                     if workspace is not None
                     else None
                 )
@@ -584,6 +591,7 @@ def _draw_page(search: str | None, refresh: int | None):
                     enhance=approach_extras(settings, request_id, enhance),
                     handoff=handoff,
                 )
+                page = [*(dmc.Text(text, c="red", mb="sm") for text in notices), *page]
                 return _with_popup(page, settings, view)  # G13 K3: the package question
             # A requirement lane runs Discover again; the Refine bar replaces its buttons.
             lane_bar = get_refine_bar(settings, request_id)

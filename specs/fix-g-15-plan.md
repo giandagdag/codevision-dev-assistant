@@ -103,6 +103,18 @@ console error; probe: no null colour prop). No try/except. Batches run after thi
 (time). The loop itself was not reproduced from a stored state (see step 3), so G15-1's "one draw"
 half rests on step 7's standing guard; the Tests tab already shows the Must fix (step 2 pin).
 
+Step 5 (L3, Python part built; browser part WAITING #137): Dash 3.4.0's `ComponentErrorBoundary`
+(`dash_renderer.dev.js:80997`) on a browser throw dispatches `onError` and `revert` (undoes the last
+layout change) and draws its saved `oldChildren`. It cannot show our DA-E text and is not local, so it
+cannot satisfy the browser half of G15-2. Only a custom React wrapper can: opened `needs-gian` issue
+#137 (option A: hand-written asset component, option B: Python guard only). Built now:
+`src/agents/da_part_guard.py` (`guarded`) and `_draw_page` wraps the four data parts of the Approach
+and later pages (Refine bar, History, Refine panel, Handoff); a throw leaves that part out and puts a
+red DA-E line on top of the page; `UnderstandError`/`DatabaseBusyError` pass through as before. Test
+`tests/test_da_g15_part_guard.py` (3 pass, includes a throwing History on a real page). Files beyond
+the touch list: imports only in the callbacks file. Batch 4 (incl. R2 8, R3 3): 854 passed; ruff clean.
+Batches 1 to 3 and 5 not rerun (a callbacks-only change that the page tests in batch 4 cover).
+
 ## Code review
 
 (after step 16)
