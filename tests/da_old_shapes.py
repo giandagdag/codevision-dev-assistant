@@ -341,6 +341,15 @@ def own_gap_answer_session_request(settings) -> str:
     return request_id
 
 
+def stuck_impact_status(directory, updated: str = "2026-12-07T09:00:00") -> None:
+    """G14 Z6 (I5): the job status file Upgrade H wrote for a report job that never ended: mode
+    "impact", no `stage`, last heartbeat long ago. By plain JSON; not part of the pack."""
+    status = {"started": "2026-12-07T08:50:00", "started_by": "admin-0001", "mode": "impact",
+              "trigger": "Check impact", "build": 0, "step": 1, "done": 120, "total": 480,
+              "step_started": "2026-12-07T08:50:00", "updated": updated, "error": ""}  # fmt: skip
+    (directory / "da_index_job.json").write_text(json.dumps(status), encoding="utf-8")
+
+
 def build_old_data_pack(settings) -> dict[str, str]:
     """Label -> request ID for every request in the pack (rulebook versions are added last)."""
     pack = _requests_of_the_pack(settings)
