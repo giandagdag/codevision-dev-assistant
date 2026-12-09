@@ -89,16 +89,21 @@ def reason_for_writer(bad: dict[str, list[str]]) -> str:
 
 def same_failures(older, newer) -> dict[str, str]:
     """Fix G9 T4: test method -> actual message, for each test that failed with the very same
-    message in both runs (a different actual value is progress, not a stuck test)."""
+    message in both runs (a different actual value is progress, not a stuck test). G15 F1: an
+    Error also needs the same exception type (an empty type on an old row matches only itself)."""
     if older is None or newer is None:
         return {}
     before = {t.name.rsplit(".", 1)[-1]: t for t in older.tests if t.result in ("fail", "error")}
     stuck = {}
     for item in newer.tests:
         name = item.name.rsplit(".", 1)[-1]
-        if item.result in ("fail", "error") and item.message and name in before:
-            if before[name].message == item.message:
-                stuck[name] = item.message
+        shown = item.message or item.exception_type
+        if item.result in ("fail", "error") and shown and name in before:
+            old = before[name]
+            if (old.message or old.exception_type) == shown and old.exception_type == (
+                item.exception_type
+            ):
+                stuck[name] = shown
     return stuck
 
 

@@ -58,6 +58,7 @@ from agents.da_enhance_build_checks import (
     signature_problems,
 )
 from agents.da_error_contract_checks import find_error_contract_problems
+from agents.da_error_text import contract_note, same_place, stalled_text
 from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_triggers import (
     CAP_HIT_TWICE,
@@ -634,6 +635,9 @@ class _Run:
                 )
                 continue
             used = _rounds_used(done)
+            stalled = self._stalled()
+            if stalled:  # G15 F2: three identical rounds, so a fourth would only repeat them
+                return self._finish_failed(used, stalled)
             if used >= limit:
                 return self._finish_failed(used)
             self._one_round(len(done) + 1, contract, tests)
@@ -655,6 +659,30 @@ class _Run:
         )
         bad = expectations.invented_by_method(tests, wanted)
         return stuck, {name: texts for name, texts in bad.items() if name in stuck}
+
+    def _stalled(self) -> str:
+        """G15 F2: the stop text when the last three counted rounds ended with every failing test
+        failing the same way (type, message, frame) and the referee note did not change it ('' if
+        not). Free rows are skipped; a Layer A stop (no Layer B run) breaks the chain."""
+        counted = [r for r in self.inp.rounds if not _is_free_row(r)]
+        if len(counted) < 3 or counted[-1] is not self.inp.rounds[-1]:
+            return ""
+        runs = [r.layer_b for r in counted[-3:]]
+        if any(run is None for run in runs):
+            return ""
+        failing = [
+            {t.name.rsplit(".", 1)[-1]: t for t in run.tests if t.result in ("fail", "error")}
+            for run in runs
+        ]
+        names = sorted(failing[2])
+        if not names or any(sorted(group) != names for group in failing[:2]):
+            return ""
+        if not all(
+            same_place(failing[0][n], failing[1][n]) and same_place(failing[1][n], failing[2][n])
+            for n in names
+        ):
+            return ""
+        return stalled_text(names, failing[2][names[0]])
 
     def _referee_rewrite(
         self, unbacked: dict[str, list[str]], contract: Contract, tests: str
@@ -702,7 +730,15 @@ class _Run:
         """T4, backed: the requirement stands, so the code must change (no question asked)."""
         stuck, unbacked = self._stuck(tests)
         backed = {name for name in stuck if name not in unbacked}
-        return expectations.repair_note(tests, backed, self.inp.record) if backed else ""
+        note = expectations.repair_note(tests, backed, self.inp.record) if backed else ""
+        # G15 F1: an Error that repeats names the call the contract disagrees with
+        last = self.inp.rounds[-1].layer_b if self.inp.rounds else None
+        calls = [
+            contract_note(t, Contract.model_validate_json(self.inp.frozen["contract"].text))
+            for t in (last.tests if last is not None else [])
+            if t.result == "error" and t.name.rsplit(".", 1)[-1] in backed
+        ]
+        return "\n".join([line for line in [note, *calls] if line])
 
     def _swapped_package(self, last: RoundRecord, swapped: set[str]) -> str:
         """The missing package this stop is about when the developer has chosen "Use X instead of
@@ -1303,10 +1339,13 @@ class _Run:
 
     # --- the end (spec section 8) ---
 
-    def _finish_failed(self, rounds_used: int) -> str:
-        """The budget is used up with tests still failing (Layer C did not run in that round)."""
+    def _finish_failed(self, rounds_used: int, stalled: str = "") -> str:
+        """The budget is used up with tests still failing (Layer C did not run in that round), or
+        (G15 F2) the same failure came back unchanged and `stalled` is the stop text."""
         with self._turn() as tx:
             text = _finish_text(False, rounds_used, LABEL_NOT_PASSING, self.inp.rounds, self._cases)
+            if stalled:
+                text = f"{stalled} Result: {LABEL_NOT_PASSING}. I will still write the code files."
             self._close(tx, False, rounds_used, LABEL_NOT_PASSING, text)
         return "done"
 

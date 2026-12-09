@@ -227,6 +227,19 @@ Calls are matched to other files' functions by name only. Files beyond the touch
 (one call, one import). Tests: `tests/test_da_g15_error_checks.py` (6 pass); all build test files 255
 passed (402 s); ruff clean.
 
+Step 14 (F1 + F2, built): `same_failures` (`da_test_expectations.py`) now also needs the same exception
+type, so an Error with the same type and message twice is stuck (T4). `_referee_note` adds, for each
+stuck Error, `contract_note` (new in `da_error_text.py`): the test, the type, the frame, the line of
+code and the contract function on it, with its error contract. The rewrite path for an unbacked test
+is unchanged. F2: `_Run._stalled` (`da_build_loop.py`): the last three counted rounds ran Layer B and
+every failing test failed the same way (type, message, innermost code frame) each time, so the build
+stops before another round with "Not passing: the same N tests failed the same way after 2 rounds."
+plus the R2 words (`stalled_text`). T5 untouched (free rows are skipped). Old test edited:
+`tests/test_da_build_loop.py::test_6_21` (spec F2 and G15-8: three identical rounds end with the F2
+line, not "used all 3 rounds"). New tests: `tests/test_da_g15_referee.py` (6 pass); build, check, e2e,
+referee files 130 passed; ruff clean. Not covered: a loop-level test of `_stalled` beyond test_6_21
+(the always-fail fake). Full batches not rerun (only build files touched).
+
 ## Code review
 
 (after step 16)

@@ -59,6 +59,46 @@ def _code_frames(frames: list[ErrorFrame]) -> list[ErrorFrame]:
     return [f for f in frames if not _name(f).startswith("test_")]
 
 
+def same_place(older, newer) -> bool:
+    """G15 F2: two outcomes of one test ended in the same type, message and innermost code frame."""
+
+    def key(item):
+        code = _code_frames(item.frames) or item.frames
+        last = code[-1] if code else None
+        return item.exception_type, item.message, (_name(last), last.line) if last else None
+
+    return key(older) == key(newer)
+
+
+def contract_note(outcome, contract: Contract) -> str:
+    """G15 F1: for a test that raised the same Error twice, name the call and what the contract
+    says about it ('' when no contract function is on the failing line)."""
+    code = _code_frames(outcome.frames)
+    if not code or not outcome.exception_type:
+        return ""
+    line = code[-1].code
+    for entry in contract.files:
+        for item in entry.items:
+            if item.error_contract and f"{item.name}(" in line:
+                return hide_sandbox(
+                    f"- {outcome.name.rsplit('.', 1)[-1]} raised {outcome.exception_type} twice at "
+                    f"{_place(code[-1])}: `{line.strip()}` calls {item.name}, and the "
+                    f"contract says {item.name} {item.error_contract}. "
+                    "Call it the way the contract says."
+                )
+    return ""
+
+
+def stalled_text(names: list[str], outcome) -> str:
+    """G15 F2: the stop text, with the R2 details when the test ended in an exception."""
+    many = f"{len(names)} tests" if len(names) != 1 else "1 test"
+    text = f"Not passing: the same {many} failed the same way after 2 rounds."
+    if outcome is not None and outcome.exception_type:
+        text += f" {what_happened(outcome.exception_type, outcome.message)}."
+        text += " " + evidence_sentence(outcome.exception_type, outcome.frames) + "."
+    return text
+
+
 def evidence_sentence(exception_type: str, frames: list[ErrorFrame]) -> str:
     """'Test stopped before it could record evidence: ValueError raised in a.py line 15, called
     from b.py line 14'. With no frames only the type is named."""
