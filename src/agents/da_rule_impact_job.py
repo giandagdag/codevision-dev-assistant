@@ -156,18 +156,23 @@ def build_report(
     exclusions = [e.pattern for e in policy.index_exclusions]
     source = source_folder(policy, settings.llm_provider, settings)
     modules = read_modules(source, exclusions)
-    report = exact_report(db_path, old, new, source, exclusions, modules)
-    job.progress(out, len(modules), len(modules))
+    job.progress(out, 0, len(modules), stage="exact")
+    report = exact_report(
+        db_path, old, new, source, exclusions, modules,
+        progress=lambda n, t: job.progress(out, n, t, stage="exact"),  # I4: after every module
+    )
+    job.progress(out, len(modules), len(modules), stage="exact")
     ai_results, total = [], len(report["needs_ai"]) * min(AI_SHORTLIST, len(modules))
     if report["needs_ai"]:
         index = index or _try_index(settings)
         done = 0
+        job.progress(out, 0, total, step=2, stage="ai")  # starts the clock for "time left"
         for item in report["needs_ai"]:
             rule = next(r for r in changed_all(old, new) if r["rule_id"] == item["rule_id"])
             before = done
             result = ai_check_rule(
                 settings, rule, modules, index, policy.tester_model, client,
-                progress=lambda n, b=before: job.progress(out, b + n, total),
+                progress=lambda n, b=before: job.progress(out, b + n, total, 2, stage="ai"),
                 stop=stopped,
             )
             done += result["checked"]

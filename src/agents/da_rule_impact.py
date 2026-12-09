@@ -179,6 +179,20 @@ def open_requests_using(db_path: Path, rule_id: str) -> list[dict]:
     return found
 
 
+class _CountedModules(dict):
+    """Fix G14 I4: tells `tick(done, total)` after each module a scan has gone through, so the
+    job status moves while the exact scan runs. Each scan counts from 0 again."""
+
+    def __init__(self, data: dict, tick):
+        super().__init__(data)
+        self._tick = tick
+
+    def items(self):
+        for number, pair in enumerate(super().items(), start=1):
+            yield pair
+            self._tick(number, len(self))
+
+
 def exact_report(
     db_path: Path,
     old: Rulebook,
@@ -186,12 +200,15 @@ def exact_report(
     source: Path,
     exclusions: list[str] | None = None,
     modules: dict[str, str] | None = None,
+    progress=None,
 ) -> dict:
     """The exact part of the report: pattern scans (C2), brand constants (C4), libraries (C5),
     deleted rules (C6) and everything else changed (C7). Rules without a find pattern are listed in
-    "needs_ai" for the AI check. Reads code, never writes it."""
+    "needs_ai" for the AI check. Reads code, never writes it. `progress(done, total)`: optional."""
     items = changed_items(old, new)
     modules = modules if modules is not None else read_modules(source, exclusions)
+    if progress is not None:
+        modules = _CountedModules(modules, progress)
     report: dict = {
         "module_count": len(modules),
         "rule_scans": [], "needs_ai": [], "constant_scans": [], "library_scans": [],

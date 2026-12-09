@@ -63,6 +63,14 @@ it). Ruff and smoke check run at step 11.
 
 Written per step as built (files beyond the touch list, spec lines that change an old test).
 
+Step 3 (I4, built): `da_admin_job.progress` gained `stage` and keeps `slowest` (longest gap in one
+stage, for step 4); `_impact_line` writes the I4 wording, old status without `stage` keeps the old
+line. `da_rule_impact.exact_report` takes an optional `progress`; a small `_CountedModules` dict
+ticks after each module of each scan (each scan counts from 0 again, so the counter climbs per scan
+pass; no change to what is found). AI stage is step 2 of the status so its clock starts at 0 calls.
+Z4 after step 3: batches 687 + 780 + 1032 (+1 xpassed) + 809 + 1818 = 5126 passed, 0 failed
+(R2 8, R3 3 inside batch 4); ruff clean. 10 new tests (step 2: 5, step 3: 5).
+
 Step 2 (tests only, no source file touched): the Z4 full-batch run is done at step 3 and step 11; for
 this tests-only step the old-data tests (G12, G13) and the two new files were run (13 pass), ruff
 clean. Z2 mapping: H-1..H-23 -> `test_da_check_impact`, `test_da_rule_draft`, `test_da_rule_impact*`,

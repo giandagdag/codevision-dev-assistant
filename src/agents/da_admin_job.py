@@ -57,14 +57,24 @@ def begin(
 
 
 def progress(
-    directory: Path | None, done: int, total: int, step: int = 1, now: datetime | None = None
+    directory: Path | None, done: int, total: int, step: int = 1, now: datetime | None = None,
+    stage: str = "",
 ) -> None:
-    """Heartbeat plus the counters. A new step restarts the clock used for "time left"."""
+    """Heartbeat plus the counters. A new step restarts the clock used for "time left".
+    `stage` (Fix G14 I4, the report job: "exact" or "ai") is kept as given; `slowest` is the longest
+    gap in seconds between two writes inside one stage (the stale-job check, I5, reads it)."""
     status = read_status(directory)
     if not status:
         return
     if status.get("step") != step:
         status["step_started"] = _stamp(now)
+    if stage:
+        if status.get("stage") == stage:
+            gap = (now or datetime.now()) - datetime.fromisoformat(status["updated"])
+            status["slowest"] = max(status.get("slowest", 0), int(gap.total_seconds()))
+        else:
+            status["slowest"] = 0
+        status["stage"] = stage
     status.update(step=step, done=done, total=total, updated=_stamp(now))
     _write(directory, status)
 
@@ -148,12 +158,27 @@ def step_title(status: dict) -> str:
     return BAR_STEP_NAMES.get(int(status.get("step") or 1), "")
 
 
+STAGE_WORDS = {"exact": "exact scan", "ai": "AI check"}
+
+
+def _impact_line(status: dict, now: datetime | None) -> str:
+    """Fix G14 I4: "Checking rule impact: exact scan, 120 of 480 modules", then "AI check, 3 of 25
+    modules (about 6 min left)" (average of the AI calls done so far). A status written before G14
+    has no stage and keeps the old line."""
+    done, total = int(status.get("done") or 0), int(status.get("total") or 0)
+    stage = STAGE_WORDS.get(status.get("stage", ""), "")
+    line = f"Checking rule impact: {stage + ', ' if stage else ''}{done:,} of {total:,} modules"
+    if status.get("stage") == "ai" and 0 < done < total:
+        elapsed = (now or datetime.now()) - datetime.fromisoformat(status["step_started"])
+        line += f" (about {_duration_text(elapsed / done * (total - done))} left)"
+    return line
+
+
 def progress_line(status: dict, now: datetime | None = None) -> str:
     """"Build 7. Step 1 of 3: reading the code, 340 of 1,200 pieces (28%)" plus "About 2 h left"."""
     step = int(status.get("step") or 1)
     if status.get("mode") == "impact":  # P1: "Checking rule impact: 120 of 480 modules"
-        done, total = status.get("done", 0), status.get("total", 0)
-        return f"Checking rule impact: {done:,} of {total:,} modules"
+        return _impact_line(status, now)
     if status.get("mode") == "suggest":
         return f"Step {step} of 3: {str(status.get('step_name', '')).lower()}"
     build = f"Build {status['build']}. " if status.get("build") else ""
