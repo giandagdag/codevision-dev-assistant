@@ -209,6 +209,13 @@ Files beyond the touch list: `da_approach_flow.py`, `da_approach_models.py` (the
 `da_error_text.py`. Tests: `tests/test_da_g15_error_contract.py` (5 pass). Approach, build and G15
 test files: 475 passed (706 s); ruff clean. Other batches not rerun.
 
+Step 12 (E2, built): `error_contract_block(contract, path)` in `da_build_agent.py`: "Functions this
+file may call" (every other file's function that has an error contract; "Every caller must catch
+it." for a `raises`) and "Functions in this file". `build_code_prompt` adds it to every file prompt,
+and the repair note (the failure section of a fix round) repeats it. It lists all other-file
+functions, not only the ones this file calls: the call list needs the AST check of step 13.
+Tests: in `tests/test_da_g15_error_contract.py` (6 pass); build agent and loop files 63 passed.
+
 ## Code review
 
 (after step 16)
