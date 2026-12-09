@@ -34,13 +34,15 @@ Counts are written by step 1 (5 batches of the builder rule). Red before any G15
 
 | Batch | Command | Pass | Fail | Skip |
 |---|---|---|---|---|
-| 1 | `pytest tests/ops` | | | |
-| 2 | `pytest tests/test_da_a*.py` | | | |
-| 3 | `pytest tests/test_da_[b-f]*.py` | | | |
-| 4 | `pytest tests/test_da_[g-q]*.py` | | | |
-| 5 | `pytest tests/test_da_[r-z]*.py tests/test_[!d]*.py tests/test_d[!a]*.py tests/test_da[!_]*.py` | | | |
-| R2 | `tests/test_da_g12_every_page_opens.py` | | | |
-| R3 | `tests/test_da_g12_click_paths_browser.py` | | | |
+| 1 | `pytest tests/ops` | 687 | 0 | 0 |
+| 2 | `pytest tests/test_da_a*.py` | 780 | 0 | 0 |
+| 3 | `pytest tests/test_da_[b-f]*.py` | 1032 (+1 xpassed) | 0 | 0 |
+| 4 | `pytest tests/test_da_[g-q]*.py` | 843 | 0 | 0 |
+| 5 | `pytest tests/test_da_[r-z]*.py tests/test_db_tbl_*.py` (the builder's other patterns match no file and make pytest stop; these two cover every remaining file) | 1818 | 0 | 0 |
+| R2 | `tests/test_da_g12_every_page_opens.py` (inside batch 4) | 8 | 0 | 0 |
+| R3 | `tests/test_da_g12_click_paths_browser.py` (inside batch 4) | 3 | 0 | 0 |
+
+Total 5160 passed, 1 xpassed, 0 failed, 0 skipped on the merged, untouched branch.
 
 ## Steps
 
