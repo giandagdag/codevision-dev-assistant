@@ -98,6 +98,13 @@ line was undone (`da_admin_draft.py` waiting-only again). Z4 after step 5: batch
 (780, 819, 1818 passed, 0 failed; R2 8 and R3 3 inside batch 4); batches 1 and 3 untouched by this
 step's files, last green at step 4 (687, 1032 + 1 xpassed). 4 new tests; ruff clean.
 
+Step 6 (I2, built): new `src/agents/da_rule_publish_now.py` only; no existing source file changed, so
+Z4 for this step is the new tests (6) plus `test_da_safety_codebase`, `test_da_docs`,
+`test_da_rule_publish` (49 pass) and ruff clean; the full batches run again at step 7, which changes
+screen code. `publish_now` without `confirmed=True` does every check (incl. `check_before_save`) and
+returns kind `ask_publish_now` with the confirm text, so step 7's confirm box can be shown only for
+input that would save. Audit text "v<N> by Publish now, report none, <n> changes".
+
 ## Plan review
 
 Round 1: 2 Must fix, both fixed above (I9 hint is new work in step 9; I6 banner line gets its own id and a poll refresh in step 5). Round 2: APPROVE, 0 Must fix (pattern id for the banner line and `check_before_save` in step 6 taken). Round 1 Should fix items taken: stall check on every read of the report state and late finish (step 4), result slot and layout file (step 8), view switch and address (step 10).
