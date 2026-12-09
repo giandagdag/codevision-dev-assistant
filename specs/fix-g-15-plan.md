@@ -1,0 +1,73 @@
+# Fix G15 plan (spec `specs/fix-g-15.md` v1.0)
+
+Branch `phase-g-fix-15`, cut from `origin/auto/phases-7-10` after G14 (merged in PR #136; merged into
+the branch at the start of the run, SO-1, no conflict). Commit subjects "G15 step N". Runs of at most
+3 steps; each step is committed and pushed to `phase-g-fix-15`. Tests use the `fake` provider only. No
+new library, no new table. Part 0 (Z1 to Z5 of G13, word for word) applies.
+
+Screens and flows this touches: spec section of that name (request page, Build and Test, Refine
+restore bar). Admin: none.
+
+Touch-list rule (Z3): the "Touch" column names the files a step changes. Any other file needs one
+line of reason under the step in Notes. No renames, moves, tidy-ups or formatting of untouched lines.
+After every step (Z4): full pytest in the 5 batches plus R2 (`tests/test_da_g12_every_page_opens.py`)
+and R3 (`tests/test_da_g12_click_paths_browser.py`). An old test is edited only where the spec changes
+that exact behaviour, and Notes names the spec line.
+
+Build on what exists (reuse): `da_developer_assistant_page_callbacks.show_page/_draw_page`
+(G12 P2 already catches a Python throw and draws `DRAW_ERROR_TEXT` with a `DA-E-xxxx` code),
+`da_refine_actions._restore_buttons/_edit_buttons`, `da_refine_flow.has_untested_edits/undo_label`,
+`da_sandbox_runner.RecordingResult` (already keeps `message` and `traceback_tail` for an error; R1 adds
+the exception type and frames), `da_sandbox` (row parser), `da_build_models.TestOutcome/Contract/
+LayerAProblem`, `da_build_checks` (Layer A and the repair note), `da_build_loop` (rounds, referee T4/T5),
+`da_test_report` (PDF, `hide_sandbox`), `da_load_errors` (Fix NP clean-up of paths and secrets),
+`tests/da_old_shapes.py` (old-data rows), G12 `DRAW_ERROR_TEXT`.
+
+Known fact for Part 1: the Python `show_page` already has a catch (G12 P2), so a loop that rebuilds the
+app frame must come from the browser side (React drawing a prop it cannot take), not from a Python
+exception. Step 3 proves which.
+
+## Z1 baseline (untouched branch, after the merge)
+
+Counts are written by step 1 (5 batches of the builder rule). Red before any G15 code = stop, open
+`needs-gian`.
+
+| Batch | Command | Pass | Fail | Skip |
+|---|---|---|---|---|
+| 1 | `pytest tests/ops` | | | |
+| 2 | `pytest tests/test_da_a*.py` | | | |
+| 3 | `pytest tests/test_da_[b-f]*.py` | | | |
+| 4 | `pytest tests/test_da_[g-q]*.py` | | | |
+| 5 | `pytest tests/test_da_[r-z]*.py tests/test_[!d]*.py tests/test_d[!a]*.py tests/test_da[!_]*.py` | | | |
+| R2 | `tests/test_da_g12_every_page_opens.py` | | | |
+| R3 | `tests/test_da_g12_click_paths_browser.py` | | | |
+
+## Steps
+
+| # | Step | Touch | Proof |
+|---|---|---|---|
+| 0 | **Current phase.** CLAUDE.md "Current phase" names Fix G15 (spec, plan, branch, PR into `auto/phases-7-10`), G13 and G14 merged (G14 in PR #136; G13's number is checked in the git log before it is written); stays under 6,000 bytes | `CLAUDE.md` | size test |
+| 1 | **Z1 green baseline.** Full pytest in batches plus R2, R3 on the untouched merged branch; write the counts above. No code change | this plan | counts in plan |
+| 2 | **Z2 characterisation + old-data rows.** Map G9 Part 2 (T3 to T5, B1, B2), Fix NP (N1 to N6), Phase 8 fix 1 (F5, F10, Undo my edits), G5 N6, G9 S5/S6 ("Opening..." and the address rules), G12 P2/P3 to existing tests; for each gap write a test that passes on the untouched code, in one new file. Old-data rows by plain `INSERT`/file write in `tests/da_old_shapes.py`: an Error outcome with no exception type, a Refine restore picker open at `b_written` with untested edits, a passing check run with one open Must fix; checked by one new test file | `tests/test_da_g15_pinned.py`, `tests/da_old_shapes.py`, `tests/test_da_g15_old_shapes.py`, this plan | green on untouched source |
+| 3 | **L1 reproduce, name the cause (stop rule: no code change before the cause is written in Notes).** A Playwright test in demo mode with a fake browser folder builds the L1 state (CLI calls a raising util, NOT_PASSING, edit, Re-scan, Check my edits with 1 Must fix, Restore build 1, Re-scan with an untested edit), records `pageerror`, console errors and a `show_page` call counter (a module-level counter in the callbacks file, test only reads it) for 20 s. If it does not loop, the Restore-picker + untested-edits + passing-check-run state is written into the fake database directly. The test is marked as a known-red reproduction only until step 4 (not left red: it asserts the cause text, step 4 flips it) | `tests/test_da_g15_loop_browser.py`, `src/callbacks/screen_callbacks/da_developer_assistant_page_callbacks.py` (counter only) | cause named in Notes |
+| 4 | **L2 + L6 fix at the source.** The named part is fixed (leads: restore bar button list after Restore, Versions block, Tests tab findings table, a Mantine prop). No try/except that hides it. The L1 state opens in one draw and the Tests tab shows the Must fix | files named by step 3 (listed in Notes before the edit), tests. If step 3 shows the cause is saved state, not drawing code: a one-off repair `scripts/da_repair_g15.py` (dry run first, backup of `devassist.db`, prints what it changes) with its own test | G15-1 |
+| 5 | **L3 error boundary.** First read how Dash 3.4.0's own `ComponentErrorBoundary` (`dash_renderer.dev.js` around line 80997; it sends `onError` and `revert`) behaves and whether its revert feeds the loop; step 3's recording shows it. The request page content is drawn so that a part that throws (in the browser, for example a bad prop) shows the DA-E message (`DRAW_ERROR_TEXT`) in its place and logs it; home shell and `dcc.Location` stay mounted. Python-side per-part guard for Python throws (a new small `da_part_guard.py`); for the browser-side throw use Dash's boundary if it can be made to stay local. If only a custom React wrapper (a JS build) can do it, that is an open question: open a `needs-gian` issue at once, mark L3 browser part `WAITING #N`, and carry on. Proof of G15-2 with a part that throws in the browser | new `src/agents/da_part_guard.py`, the draw function in `da_developer_assistant_page_callbacks.py`, tests | G15-2 |
+| 6 | **L5 colour warnings.** A unit test walks the drawn component trees of the demo flows and fails on any Mantine `color`/`c` not a theme colour, CSS colour or `dimmed`; fix each finding | `tests/test_da_g15_colours.py`, the layout files it names (Notes) | G15-4 |
+| 7 | **L4 standing redraw guard.** Playwright: every old-data and demo request state (Understand to Handoff, Refine, Enhance) is opened and left alone 20 s; `show_page` at most once, "Opening..." never again | `tests/test_da_g15_redraw_browser.py` | G15-3 |
+| 8 | **R1 record the exception.** Runner row gains `exception_type`, `frames` (the last frames as file, line, code line); `da_sandbox` parser and `TestOutcome` take them with defaults (old rows load); paths become `<sandbox>` and secrets `[hidden]` with the Fix NP N3 function (`da_load_errors`). Standard library only in the runner | `src/agents/da_sandbox_runner.py`, `src/agents/da_sandbox.py`, `src/pydantic_classes/da_build_models.py`, `src/agents/da_load_errors.py` (`clean_result` must clean the new frame paths), tests incl. a frame path coming out as `<sandbox>` | R1 unit tests |
+| 9 | **R2 + R4 show it.** Build tab "What happened": `ValueError: INVALID INPUT (raised, not printed)` red, "Show details" toggle; Tests tab Result "Error: ValueError" and the evidence sentence; PDF error rows carry type, message, tail; an old error with no type shows "Error (type not recorded: built before 9 Dec)"; no server path anywhere | `src/layouts/da_build_panel.py` (Build tab "What happened", line ~376), the Tests tab layout file (named in Notes) and `src/agents/da_test_report.py`, tests | G15-7 |
+| 10 | **R3 repair note.** Each Error in the repair note: test ID, criterion, expected, type and message, two innermost frames in planned files, the one plain sentence | `src/agents/da_build_checks.py`, `src/pydantic_classes/da_build_models.py` (`FailureItem` gets type and frames), tests. The closing sentence is fixed text until step 11 gives it the contract | G15-7 |
+| 11 | **E1 contract.** `ContractItem` gains `error_contract` (`returns <value>` or `raises <Type>`, and `cli_output`/exit for a CLI entry); filled from criteria and decisions, else the planner picks; saved with the contract; Approach tab shows "How errors are reported" read only; old requests: "not agreed (request made before 9 Dec)" (E4) | `src/pydantic_classes/da_build_models.py`, `src/agents/da_build_agent.py` (`write_contract`, where "Function names agreed" is made), the contract prompt in `src/data/`, `src/layouts/da_approach_panel.py`, the fake contract script, tests. Open question (spec silent): what the Approach tab shows on a new request before its first build, when no contract exists yet. Plan: show "How errors are reported: agreed when the build starts" and ask Gian by issue when step 11 starts (`needs-gian`, option A this wording, option B nothing shown) | G15-5 |
+| 12 | **E2 prompt.** Builder prompt and repair note list the callee contracts per file | `src/agents/da_build_agent.py`, `src/data/` build prompt, tests | G15-5 |
+| 13 | **E3 Layer A check (AST).** Three findings (uncaught raising call, `None` test on a raising callee, raise of a type not in the contract); findings go in the repair note; no Layer B run until fixed; skipped with no contract. New finding codes (not A1 to A7 or E1, which exist) such as C1 to C3 | `src/agents/da_build_checks.py` (or a new `da_error_contract_checks.py`), tests | G15-6 |
+| 14 | **F1 + F2 referee.** T4 also fires on the same Error type and message in two rounds; contract mismatch gives a note naming the call; F2 stops with "Not passing: the same N tests failed the same way after 2 rounds" and the R2 details. T5 unchanged | `src/agents/da_build_loop.py`, tests | G15-8 |
+| 15 | **P1 + P2 restore.** P1 question when restoring a not-passing build after a passing check run (Keep my edits default; Restore build N); P2 line "Your edits pass all tests. Fix N Must fix to finish: see the Tests tab" and at most 5 buttons, restore list only from Restore an earlier version | `src/agents/da_refine_actions.py`, `src/agents/da_refine_flow.py`, `src/callbacks/screen_callbacks/da_workspace_callbacks.py` and `src/web/da_workspace.js` for the P1 question (Restore runs in the browser), tests. Phase 8 fix 1 F8 button order kept and pinned in step 2 | G15-9, G15-10 |
+| 16 | **Close-out.** `docs/build-work-test.md` work test (spec "Work test"); AF-2 label scan; screenshots; full pytest in batches, ruff, smoke check; code review (max 3 rounds, with the Z5 question) written below; PR into `auto/phases-7-10` with `--body-file` | `docs/build-work-test.md`, tests | G15-11, evidence pasted |
+
+## Notes
+
+Written per step as built (files beyond the touch list, spec lines that change an old test).
+
+## Code review
+
+(after step 16)
