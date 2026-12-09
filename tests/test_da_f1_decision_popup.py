@@ -61,7 +61,8 @@ def _decision_with_conflict_and_gaps(settings):
     request_id = view.request.request_id
     session = get_session(settings.db_path, request_id)
     criterion = view.record.acceptance_criteria[0].id
-    conflict = RuleConflict(criterion, "CV-PY-001", "Not plain", "it stores the file")
+    # CV-PY-003 is a Must fix rule, so the conflict blocks (a Should fix one is only a note)
+    conflict = RuleConflict(criterion, "CV-PY-003", "Not plain", "it stores the file")
     with flow._turn(settings.db_path, request_id, session.revision, datetime.now(UTC)) as turn:
         turn.session.rule_conflicts, turn.session.gaps = [conflict], list(GAPS)
         turn.session.rule_check_state = "ok"
@@ -97,7 +98,7 @@ def test_own_answer_for_a_decision_is_kept_as_the_choice(settings):
     view = da_play.to_decision(settings)
     request_id, client = view.request.request_id, CountingClient()
     (question,) = popup_questions(get_session(settings.db_path, request_id))
-    assert question.options[-1].label == "My own answer"
+    assert question.options[-2].label == "My own answer"  # "I need help" is last (spec Q4)
 
     done = popup_next(
         settings, request_id, "My own answer", "Only sheets named Data", view.revision, client
@@ -133,8 +134,9 @@ def test_the_purpose_question_is_answered_in_the_popup(settings):
         ]
     view = flow.get_understand_view(settings, request_id)
     (question,) = popup_questions(get_session(settings.db_path, request_id))
-    assert [o.label for o in question.options] == list(PURPOSE_CHOICES)  # no own answer here
-    chosen = question.options[-1].label
+    # no own answer here; "I need help" is added last on every question (spec Q4)
+    assert [o.label for o in question.options][:-1] == list(PURPOSE_CHOICES)
+    chosen = question.options[-2].label
 
     done = popup_next(settings, request_id, chosen, "", view.revision, client)
 

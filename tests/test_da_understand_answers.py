@@ -59,9 +59,11 @@ class ConflictAndGapsClient(GapsClient):
         if prompt.startswith("You are the design advisor"):
             return reply
         body = json.loads(reply.text)
+        # The fix has a new quoted text, so it is not a pure reword (G13 L7).
         body["conflicts"] = [
-            {"criterion": self.criterion, "rule": "CV-PY-001", "why": "Not plain", "fix": "x"}
-        ]
+            {"criterion": self.criterion, "rule": "CV-PY-003", "why": "Not plain",
+             "fix": "Print 'No input'"}
+        ]  # fmt: skip
         return LLMReply(text=json.dumps(body), provider="fake", model="fake")
 
 
@@ -143,17 +145,12 @@ def test_a_criterion_that_already_exists_is_not_added_twice(settings):
     assert f"AC-{before + 1} already covers this" in said
 
 
-def test_own_gap_answer_in_plain_words_is_refused_at_next_and_nothing_is_saved(settings):
+def test_own_gap_answer_in_given_when_then_is_accepted_and_applied(settings):
+    # G13 P7-1 replaced the old refusal of plain words; the Given/when/then shape still works.
     view, client = _refused(settings, GAP_ONE)
-
-    with pytest.raises(UnderstandError, match="Given"):
-        _answer(settings, view, client, "My own answer", "return an empty string")
-
-    session = get_session(settings.db_path, view.request.request_id)
-    assert session.revision == view.revision and session.question_answers == []
     own = "Given none, when it runs, then it prints NONE"
     done = _answer(settings, view, client, "My own answer", own)
-    assert done.open_questions == 0  # the right shape is accepted and applied
+    assert done.open_questions == 0
 
 
 def test_one_conflict_and_three_gaps_make_four_questions_asked_one_at_a_time(settings):

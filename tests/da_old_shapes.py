@@ -253,17 +253,108 @@ def add_old_rulebook_versions(settings) -> None:
             )
 
 
+def _save_old_session(settings, request_id: str, session: dict, status: str) -> None:
+    with open_db(settings.db_path) as conn:
+        ensure_understand_tables(conn)
+        conn.execute("UPDATE da_requests SET status = ? WHERE request_id = ?", (status, request_id))
+        conn.execute("DELETE FROM da_understand_sessions WHERE request_id = ?", (request_id,))
+        conn.execute(
+            "INSERT INTO da_understand_sessions (request_id, session, revision, updated_at)"
+            " VALUES (?, ?, 1, ?)",
+            (request_id, json.dumps(session), to_db_time(T0)),
+        )
+
+
+def old_conflict_session_request(settings) -> str:
+    """G13 Z6 (L5): a session saved with an open conflict that has no `kind` and no `severity`
+    (and no title or evidence), as G9 wrote it. Written by plain SQL."""
+    request_id = confirmed_id(settings)
+    record = {"request_id": request_id, "rulebook_version": 1, "output_consumer": "person"}
+    conflict = {"criterion": "SUMMARY", "rule": "CV-PY-001", "why": "Breaks the rule.",
+                "fix": "Change it."}  # fmt: skip
+    fingerprint = record_fingerprint(RequestRecord.model_validate(record))
+    session = {"request_id": request_id, "record": record, "step": "correction",
+               "rule_conflicts": [conflict], "rule_check_state": "ok",
+               "rule_check_for": fingerprint}  # fmt: skip
+    _save_old_session(settings, request_id, session, STATUS_CLARIFICATION)
+    return request_id
+
+
+def duplicate_advice_session_request(settings) -> str:
+    """G13 Z6 (A1): a session saved with the same advice item twice (same `asked` and `suggest`,
+    one written in capitals). Written by plain SQL; the database is never rewritten."""
+    request_id = confirmed_id(settings)
+    record = {"request_id": request_id, "rulebook_version": 1, "output_consumer": "person"}
+    item = {"about": "SUMMARY", "asked": "markdown", "suggest": "an Excel file", "why": "Easier.",
+            "trade_off": "", "rule": "ADV-1", "consumer": "person"}  # fmt: skip
+    twin = {**item, "asked": "Markdown", "suggest": "An Excel file"}
+    fingerprint = record_fingerprint(RequestRecord.model_validate(record))
+    session = {"request_id": request_id, "record": record, "step": "correction",
+               "advice_open": [item, twin], "advice_state": "ok",
+               "advice_for": fingerprint}  # fmt: skip
+    _save_old_session(settings, request_id, session, STATUS_CLARIFICATION)
+    return request_id
+
+
+def add_approved_libraries_version(settings) -> int:
+    """G13 Z6 (K2/K7): a rulebook version that still carries `policy.approved_libraries`, by plain
+    SQL, as saved before G13 stopped using it for checks. Returns the version number."""
+    with open_db(settings.db_path) as conn:
+        base = conn.execute("SELECT rulebook FROM da_rulebook_versions WHERE version_number = 1")
+        shape = json.loads(base.fetchone()["rulebook"])
+        shape["policy"]["approved_libraries"] = ["pydantic", "made_up_lib"]
+        number = conn.execute("SELECT MAX(version_number) FROM da_rulebook_versions").fetchone()[0]
+        number += 1
+        conn.execute(
+            "INSERT INTO da_rulebook_versions (version_number, rulebook, change_note,"
+            " saved_by, saved_at, restored_from) VALUES (?, ?, ?, 'admin-0001', ?, NULL)",
+            (number, json.dumps(shape), "Has approved_libraries", to_db_time(T0)),
+        )
+    return number
+
+
+def locked_for_nobody_request(settings) -> str:
+    """G13 Z6 (Q5): a request locked in ESCALATION by an open Inbox item whose senior is
+    "Unassigned" (nobody to read it). Built by the same helper as the Inbox rows above."""
+    request_id = confirmed_id(settings)
+    set_status(settings, request_id, STATUS_SEARCHING, STATUS_SIMILAR_FOUND)
+    open_escalation(settings, request_id)
+    return request_id
+
+
+OWN_GWT = "Given none, when it runs, then it prints NONE"
+
+
+def own_gap_answer_session_request(settings) -> str:
+    """G13 Z6 (P7-1): a session saved with one gap answered "My own answer" in Given/when/then
+    text, as G12 wrote it. Written by plain SQL; not part of the pack (its size is pinned)."""
+    request_id = confirmed_id(settings)
+    record = {"request_id": request_id, "rulebook_version": 1, "output_consumer": "person"}
+    gap = {"case": "no arguments", "question": "What with no arguments?",
+           "suggested_criterion": "Given none, when it runs, then it prints NOTHING"}  # fmt: skip
+    answer = {"key": "gap:no arguments", "option": "My own answer", "text": OWN_GWT}
+    fingerprint = record_fingerprint(RequestRecord.model_validate(record))
+    session = {"request_id": request_id, "record": record, "step": "correction", "gaps": [gap],
+               "rule_check_state": "ok", "rule_check_for": fingerprint,
+               "question_answers": [answer]}  # fmt: skip
+    _save_old_session(settings, request_id, session, STATUS_CLARIFICATION)
+    return request_id
+
+
 def build_old_data_pack(settings) -> dict[str, str]:
     """Label -> request ID for every request in the pack (rulebook versions are added last)."""
     pack = _requests_of_the_pack(settings)
     add_old_rulebook_versions(settings)
-    return pack
+    return pack  # add_approved_libraries_version is called by its own test: G12 pins 3 versions
 
 
 def _requests_of_the_pack(settings) -> dict[str, str]:
     return {
         "old_button_session": old_button_session_request(settings),
         "old_decision_session": old_decision_session_request(settings),
+        "old_conflict_session": old_conflict_session_request(settings),
+        "duplicate_advice_session": duplicate_advice_session_request(settings),
+        "locked_for_nobody": locked_for_nobody_request(settings),
         "plain_options": plain_option_approach_request(settings),
         "long_snippets": long_snippet_request(settings),
         "missing_kind": missing_kind_request(settings),

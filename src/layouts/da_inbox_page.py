@@ -59,6 +59,12 @@ MODE_TITLES |= {
     MODE_APPROVE: "Approve the rule exception (the note is kept in the record)",
     MODE_REJECT: "Reject the rule exception (the conflict stays open)",
 }
+MODE_INSTALLED, MODE_NOT_ALLOWED = "package_installed", "package_not_allowed"  # Fix G13 K4
+PACKAGE_ACTIONS = ((MODE_INSTALLED, "Installed, check again"), (MODE_NOT_ALLOWED, "Not allowed"))
+MODE_TITLES |= {
+    MODE_INSTALLED: "The package is installed (the server list is read again; add a note)",
+    MODE_NOT_ALLOWED: "Do not install the package (the developer is told why)",
+}
 OUTCOME_RETURN, OUTCOME_ABANDON = "returned", "abandoned"
 OUTCOME_MORE = "more_decisions"  # B2 S7f: return and allow more decision rounds
 OUTCOME_CHOICES = [
@@ -241,7 +247,11 @@ def action_bar(row: InboxRow, closed: bool) -> dmc.Paper:
                 radius="xl",
                 size="sm",
             )
-            for key, label in (*(EXCEPTION_ACTIONS if row.has_exception_ask else ()), *ACTIONS)
+            for key, label in (
+                *(EXCEPTION_ACTIONS if row.has_exception_ask else ()),
+                *(PACKAGE_ACTIONS if row.has_package_ask else ()),
+                *ACTIONS,
+            )
         ]
     )
     return dmc.Paper(

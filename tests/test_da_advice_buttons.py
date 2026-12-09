@@ -45,11 +45,12 @@ def _advised(settings):
     return _proceed(settings, view, RewordClient())  # ADV-1 advice: markdown -> json
 
 
-def test_g10_2_the_advice_shows_switch_and_keep_buttons(settings):
+def test_g10_2_the_advice_is_a_popup_question_not_chat_buttons(settings):
+    # G13 Q3 changes this exact behaviour: Switch and Keep moved from chat buttons to the popup.
     after = _advised(settings)
 
-    assert "Switch to json" in after.choices
-    assert "Keep markdown" in after.choices
+    assert "Switch to json" not in after.choices and "Keep markdown" not in after.choices
+    assert after.open_questions == 1 and after.popup_open
 
 
 def test_g10_4_switch_rewords_runs_the_rule_check_and_records_av_1(settings):
@@ -87,7 +88,7 @@ def test_a_failed_reword_call_keeps_the_advice_open_and_changes_nothing(settings
     assert failed.record.expected_behaviour == TEXT
     assert failed.record.advice_notes == []
     assert advice.SWITCH_FAILED in [m.text for m in failed.messages]
-    assert "Switch to json" in failed.choices
+    assert failed.open_questions == 1  # G13 Q3: still asked in the popup, not as a chat button
     assert "advice_switched" not in _events(settings, failed)
 
 

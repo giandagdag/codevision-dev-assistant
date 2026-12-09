@@ -87,6 +87,16 @@ prints each `FAILED <test id>: <message>` from the public CI annotations, or `no
   flaky: the builder may park it (`xfail`, strict=False, a row in `specs/parked-items.md`), never
   delete it.
 
+## Questions are asked early, and the team keeps working (Phase A fix 13, 9 Dec)
+- A builder opens its own `needs-gian` issue the moment a question appears (builder.md, "Ask Gian
+  early"), and keeps building what does not depend on it. A worker note that names a question with no
+  issue yet: open the issue at once, in this step.
+- When a run ends with an open `needs-gian` issue, set Next to "wait for Gian on #N" **only if** the
+  worker note says all remaining work waits on #N. Otherwise relaunch the builder on the rest
+  (prompt: "continue Phase N from step K, #N still open, build around it").
+- The tick pushes one phone alert per new `needs-gian` issue (ntfy, `ops/state/ntfy_topic.txt`). You
+  do nothing for it.
+
 ## How you open a question or pause a stage
 - `.venv/Scripts/python ops/chief_tick.py issue --label needs-gian --title "..." --body "..."`
 - `.venv/Scripts/python ops/chief_tick.py pause --stage "..." --issue "issue title or number"`

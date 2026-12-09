@@ -6,6 +6,7 @@ All words are constants, so the label scan can read them.
 """
 
 import dash_mantine_components as dmc
+from dash import dcc
 
 from agents.da_question_popup import Option, Question
 from pydantic_classes.da_request_record_models import QuestionAnswer
@@ -17,6 +18,7 @@ QUESTION_ERROR_ID = "da-question-error"
 QUESTION_BACK_ID = "da-question-back"
 QUESTION_NEXT_ID = "da-question-next"
 QUESTION_REOPEN_ID = "da-question-reopen"
+QUESTION_KEY_ID = "da-question-key"
 
 TITLE_TEXT = "Question {number} of {total}"
 BACK_LABEL = "Back"
@@ -24,6 +26,7 @@ NEXT_LABEL = "Next"
 FINISH_LABEL = "Finish"
 REASON_BOX_LABEL = "Your reason (at least 10 characters)"
 OWN_BOX_LABEL = "Your own answer"
+HELP_BOX_LABEL = "Note for the senior (optional)"
 DETAIL_LABEL = "Suggested wording"
 REOPEN_LABEL = "Answer the open questions ({count})"
 SEND_HINT = "Answer the {count} open questions first"
@@ -44,10 +47,18 @@ def _chosen(question: Question, answer: QuestionAnswer | None) -> Option | None:
     return next((o for o in question.options if o.label == answer.option), None)
 
 
-def _text_box(chosen: Option | None, answer: QuestionAnswer | None) -> dmc.Textarea:
-    """One box for a reason or an own answer; hidden until an option that needs it is chosen."""
+def box_for(chosen: Option | None) -> tuple[str, bool]:
+    """The text box under the options: its label, and whether it shows (an own answer, a reason
+    or a help note needs it)."""
+    if chosen is not None and chosen.help:
+        return HELP_BOX_LABEL, True
     label = OWN_BOX_LABEL if chosen is not None and chosen.own else REASON_BOX_LABEL
-    show = chosen is not None and (chosen.own or chosen.needs_reason)
+    return label, chosen is not None and (chosen.own or chosen.needs_reason)
+
+
+def _text_box(chosen: Option | None, answer: QuestionAnswer | None) -> dmc.Textarea:
+    """One box for a reason, an own answer or a help note; hidden until an option that needs it."""
+    label, show = box_for(chosen)
     return dmc.Textarea(
         id=QUESTION_TEXT_ID,
         label=label,
@@ -71,15 +82,19 @@ def question_modal(
     question = questions[index]
     answer = answers.get(question.key)
     chosen = _chosen(question, answer)
+    # G13 Q2: with no answer yet the recommended option is already selected, and Next or Finish
+    # takes it as it stands.
+    shown = chosen or next((o for o in question.options if o.recommended), None)
     last = index == len(questions) - 1
     body = [
+        dcc.Store(id=QUESTION_KEY_ID, data=question.key),  # G13 Q1: answers go to this question
         dmc.Text(question.text, id="da-question-body", size="sm", fw=600, mb="xs"),
         dmc.Text(f"{DETAIL_LABEL}: {question.detail}", size="sm", mb="xs")
         if question.detail.strip()
         else None,
         dmc.RadioGroup(
             id=QUESTION_OPTIONS_ID,
-            value=chosen.label if chosen is not None else None,
+            value=shown.label if shown is not None else None,
             children=dmc.Stack(
                 [dmc.Radio(label=o.shown, value=o.label) for o in question.options], gap="xs"
             ),

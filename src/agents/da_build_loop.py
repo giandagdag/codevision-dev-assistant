@@ -32,6 +32,7 @@ from agents.da_build_checks import (
     choose_files_to_fix,
     find_test_methods,
     list_codevision_modules,
+    refused_packages,
     report_for_generator,
     result_for,
 )
@@ -42,7 +43,7 @@ from agents.da_build_flow import (
     _require_request,
     _write,
 )
-from agents.da_check_words import is_system_message, testing_files_line
+from agents.da_check_words import MISSING_LIBRARY_TEXT, is_system_message, testing_files_line
 from agents.da_code_judge import WRONG_TEST, failing_code_tests, judge_code_tests
 from agents.da_code_tests import keep_code_tests, write_code_tests
 from agents.da_enhance_build_checks import (
@@ -69,12 +70,14 @@ from agents.da_load_errors import (
     clean_result,
     is_system_pause,
     load_failed_text,
+    missing_module,
     pause_text,
 )
 from agents.da_model_label import model_label
+from agents.da_package_question import ask_about_package, session_or_none
 from agents.da_refine_merge import his_lines, marker_text, plan_merge
 from agents.da_sandbox import run_tests
-from agents.da_sandbox_python import approved_not_installed, test_python
+from agents.da_sandbox_python import test_python
 from agents.da_workspace_checks import fingerprint
 from configs.da_config import PROJECT_ROOT, Settings
 from da_logging import get_logger
@@ -170,10 +173,11 @@ RERUN_STEPS = ("b_done", "b_written", "b_write_stopped")
 class _Paused(Exception):
     """The build cannot go on for a reason that is not the code's fault (no round is used)."""
 
-    def __init__(self, kind: str, message: str):
+    def __init__(self, kind: str, message: str, package: str = ""):
         super().__init__(message)
         self.kind = kind  # "interrupted" or "unable"
         self.message = message
+        self.package = package  # G13 K3: the package this stop is about, so the question is asked
 
 
 class _Cancelled(Exception):
@@ -291,7 +295,10 @@ class _Run:
         except _Cancelled:
             return "cancelled"
         except _Paused as paused:
-            return self._pause(paused.kind, paused.message)
+            kind = self._pause(paused.kind, paused.message)
+            if paused.package:
+                ask_about_package(self.settings, self.request_id, paused.package)
+            return kind
         except Exception as error:  # noqa: BLE001 - a thread must never die silently
             logger.exception("The build stopped on an unexpected error.")
             if not hasattr(self, "inp"):
@@ -394,6 +401,11 @@ class _Run:
             plans = {p.plan_version: p for p in read_test_plans(conn, self.request_id)}
             approach = versions[state.approach_version]
             record = read_confirmed_record(conn, self.request_id, request.version)
+            session = session_or_none(conn, self.request_id)
+            if record is not None and session is not None and session.package_choices:
+                # G13 K3: "Use X instead of Y" travels like a rule note (the record is append-only)
+                notes = [*record.rule_notes, *session.package_choices]
+                record = record.model_copy(update={"rule_notes": notes})
             number = state.build_number
             starts = {}
             for item in approach.plan.files:
@@ -598,6 +610,7 @@ class _Run:
         by the independent Tester (Layer C, Phase 7). A Must fix there uses a round like a failing
         test does: one shared budget (spec section 7)."""
         limit = self.inp.policy.build_max_rounds
+        swapped: set[str] = set()  # packages already swapped in this run, so it cannot loop
         while True:
             done = self.inp.rounds
             last = done[-1] if done else None
@@ -606,8 +619,11 @@ class _Run:
                     return "done"
                 continue
             if is_system_pause(last.layer_b if last is not None else None):
-                self._retry_unproven(last, contract, tests)  # Run again: no round is used
-                continue
+                package = self._swapped_package(last, swapped)
+                if not package:
+                    self._retry_unproven(last, contract, tests)  # Run again: no round is used
+                    continue
+                swapped.add(package)  # K3: he chose an alternative, so the code is written again
             _, unbacked = self._stuck(tests)
             if unbacked and not any(item.referee_only for item in done):
                 tests = self._referee_rewrite(unbacked, contract, tests)
@@ -687,6 +703,16 @@ class _Run:
         backed = {name for name in stuck if name not in unbacked}
         return expectations.repair_note(tests, backed, self.inp.record) if backed else ""
 
+    def _swapped_package(self, last: RoundRecord, swapped: set[str]) -> str:
+        """The missing package this stop is about when the developer has chosen "Use X instead of
+        it" and the code was not yet written again for it ("" when a plain re-run is right)."""
+        error = last.layer_b.load_error if last.layer_b is not None else None
+        if error is None or error.fault != "missing_library":
+            return ""
+        name = missing_module(error)
+        chosen = any(f" instead of {name}:" in note for note in self.inp.record.rule_notes)
+        return name if chosen and name not in swapped else ""
+
     def _retry_unproven(self, last: RoundRecord, contract: Contract, tests: str) -> None:
         """Run only Layer B again on the saved code, as a new row (rounds are append-only, so the
         unproven row stays as the record). That row does not count against the budget (F3).
@@ -746,11 +772,26 @@ class _Run:
             wrong = self._required_problems()
             layer_a = LayerAResult(problems=wrong) if wrong else layer_a
         if not layer_a.ok:
+            again = self._refused_twice(layer_a)
+            if again:  # G13 K5: the same package refused twice: stop, no round is used
+                self._record_round(number, layer_a, None, contract, tests, referee_only=True)
+                owner = test_python(self.settings).owner
+                text = MISSING_LIBRARY_TEXT.format(module=again, who=owner)
+                raise _Paused("interrupted", text, again)
             return self._record_round(number, layer_a, None, contract, tests)
         layer_b = self._layer_b(tests)
         # Fix D1 (D1-4): code tests only once the requirement tests pass.
         code_tests, dropped = self._code_tests(contract) if layer_b.ok else (None, [])
         return self._record_round(number, layer_a, layer_b, contract, tests, code_tests, dropped)
+
+    def _refused_twice(self, layer_a: LayerAResult) -> str:
+        """The package Layer A refused now and in the round before ("" when there is none)."""
+        if not self.inp.rounds:
+            return ""
+        both = refused_packages(layer_a.problems) & refused_packages(
+            self.inp.rounds[-1].layer_a.problems
+        )
+        return sorted(both)[0] if both else ""
 
     def _required_problems(self) -> list[LayerAProblem]:
         """Each required `function(literals) -> value` pair is run once in the sandbox. A
@@ -1023,9 +1064,6 @@ class _Run:
             policy=self.inp.policy,
             contract=contract,
             codevision_modules=list_codevision_modules(self.reference / "src"),
-            not_installed=approved_not_installed(
-                self.settings, self.inp.policy.approved_libraries
-            ),
             python_where=test_python(self.settings).where,
         )
         found = check_layer_a(generated, context)
@@ -1169,7 +1207,11 @@ class _Run:
                     )
         self.inp.rounds.append(record)
         if unproven:
-            raise _Paused("interrupted", pause_text(layer_b, test_python(self.settings).owner))
+            error = layer_b.load_error if layer_b is not None else None
+            package = missing_module(error) if error and error.fault == "missing_library" else ""
+            raise _Paused(
+                "interrupted", pause_text(layer_b, test_python(self.settings).owner), package
+            )
         return passed
 
     # --- a check run: Check my edits (Phase 8 spec section 3) ---

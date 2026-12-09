@@ -35,6 +35,7 @@ from agents.da_escalation_flow import request_triggers
 from agents.da_escalation_triggers import get_help
 from agents.da_evidence_helper import hide_secret
 from agents.da_load_errors import load_failed_text, reason_lines
+from agents.da_package_question import session_or_none
 from agents.da_sandbox_python import test_python
 from agents.da_test_report import case_id_of, newest_tested_round, report_summary_line
 from agents.da_workspace_checks import (
@@ -279,6 +280,7 @@ def try_again(
         return start_build(settings, request_id, base_revision, now)
     with _turn(settings.db_path, request_id, base_revision, now) as tx:
         _require_step(tx.state, "b_interrupted")
+        _require_no_package_question(tx.conn, request_id)
         tx.say("developer", TRY_AGAIN_LABEL)
         tx.audit("developer", "build_resumed", {"build": tx.state.build_number})
         tx.say("assistant", "Resuming the build from where I stopped.")
@@ -1012,7 +1014,21 @@ def _run_is_open(tx: BuildTx) -> bool:
     return run is not None and run.ended_at is None
 
 
+PACKAGE_OPEN_MESSAGE = (
+    "Answer the package question first. The build waits for it. If the question is closed, "
+    "reload the page to see it again."
+)
+
+
+def _require_no_package_question(conn: sqlite3.Connection, request_id: str) -> None:
+    """G13 K3: the build cannot start or resume while a package question is open."""
+    session = session_or_none(conn, request_id)
+    if session is not None and session.package_issues:
+        raise BuildError(PACKAGE_OPEN_MESSAGE)
+
+
 def _require_can_start(conn: sqlite3.Connection, request: Request, state: BuildState) -> None:
+    _require_no_package_question(conn, request.request_id)
     if request.status != STATUS_READY_TO_BUILD:
         raise BuildError(_wrong_status_message(request.status))
     workspace = read_workspace_state(conn, request.request_id)

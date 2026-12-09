@@ -5,30 +5,38 @@ questions (conflicts, gaps, open decisions), the options per kind (recommended f
 last), and checks and keeps the answers on the session. The popup screen only draws it.
 """
 
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, replace
 
+from agents import da_understand_advice as advice
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION, consumer_from_text
+from agents.da_rule_conflicts import LOGIC, TWO_RESULTS_LINE, is_either_or, same_result
 from agents.da_understand_rules import (
     EXCEPTION_MIN_CHARS,
-    is_given_when_then,
     open_conflicts,
     open_gaps,
 )
+from da_logging import get_logger
 from pydantic_classes.da_request_record_models import QuestionAnswer, UnderstandSession
+
+logger = get_logger(__name__)
 
 RECOMMENDED_TAG = " (Recommended)"
 USE_WORDING = "Use the suggested wording"
 ASK_SENIOR = "Ask a senior for an exception"
 ADD_CRITERION = "Add the suggested criterion"
+ASK_INSTALL_PREFIX = "Ask to install "
+USE_ALTERNATIVE_PREFIX = "Use an installed alternative: "
+PACKAGE = "package"
 NOT_NEEDED = "Not needed"
 OWN_ANSWER = "My own answer"
 REASON_TOO_SHORT = f"Please type a reason of at least {EXCEPTION_MIN_CHARS} characters."
 OWN_ANSWER_EMPTY = "Please type your own answer."
 NO_OPTION = "Please choose one of the options."
-OWN_GAP_FORMAT = "Please write your answer as: Given ..., when ..., then ..."
 
-CONFLICT, GAP, DECISION = "conflict", "gap", "decision"
+CONFLICT, GAP, DECISION, ADVICE = "conflict", "gap", "decision", "advice"
 HELP_CHOICE = "I need help deciding"
+NEED_HELP = "I need help"  # G13 Q4: on every question
 
 
 @dataclass(frozen=True)
@@ -37,6 +45,7 @@ class Option:
     recommended: bool = False
     needs_reason: bool = False  # a reason box of 10+ characters
     own: bool = False  # a free text box
+    help: bool = False  # G13 Q4: not an answer; an optional note, the question stays open
 
     @property
     def shown(self) -> str:
@@ -54,26 +63,117 @@ class Question:
 
 
 def open_questions(session: UnderstandSession) -> list[Question]:
-    """Conflicts first, then gaps, then open decisions (the purpose question is a decision)."""
-    questions = [_conflict_question(c) for c in open_conflicts(session)]
+    """Design advice first (the rule check waits for it), then conflicts, gaps and open decisions
+    (the purpose question is a decision)."""
+    questions = [_advice_question(g) for g in advice.groups(session)]
+    questions += [_conflict_question(c, session) for c in open_conflicts(session)]
     questions += [_gap_question(g) for g in open_gaps(session)]
     questions += [_decision_question(session, d) for d in session.pending_decisions]
-    return questions
+    return _finish(session, questions)
+
+
+def _finish(session: UnderstandSession, questions: list[Question]) -> list[Question]:
+    questions = [_with_fallback(session, q) for q in questions]
+    return [replace(q, options=(*q.options, Option(NEED_HELP, help=True))) for q in questions]
+
+
+def package_question(issue) -> Question:
+    """G13 K3: a package that is not installed, asked after the build stopped on it. The installed
+    alternative is offered only when the design-advice check named one (never made up here)."""
+    options = [Option(f"{ASK_INSTALL_PREFIX}{issue.name} on the server", needs_reason=True)]
+    if issue.alternative:
+        options.insert(0, Option(f"{USE_ALTERNATIVE_PREFIX}{issue.alternative}", recommended=True))
+    text = (
+        f"The package {issue.name} is needed but not installed on the server. The build waits "
+        "until you answer."
+    )
+    return Question(f"{PACKAGE}:{issue.name}", PACKAGE, text, tuple(options))
+
+
+def _with_fallback(session: UnderstandSession, question: Question) -> Question:
+    """G13 P7-4: a question is never drawn without answers to pick. If its kind gave none, offer
+    My own answer (I need help is added after) and log one line: IDs and kind only, no AI text."""
+    if question.options:
+        return question
+    code = f"DA-E-{uuid.uuid4().hex[:4].upper()}"
+    logger.warning(
+        "question with no options: request=%s kind=%s code=%s",
+        session.request_id, question.kind, code,
+    )  # fmt: skip
+    return replace(question, options=(Option(OWN_ANSWER, own=True),))
+
+
+def asked_help(session: UnderstandSession, question: Question) -> bool:
+    """G13 Q4: the developer picked "I need help" here. That is not an answer."""
+    answer = answer_for(session, question)
+    return answer is not None and answer.option == NEED_HELP
 
 
 def popup_questions(session: UnderstandSession) -> list[Question]:
     """What the popup asks: everything open at the correction step (conflicts, gaps) and at the
     decision step (decisions, and any conflict or gap still open). F1: one popup, one AI call."""
+    if session.package_issues:  # K3: after the build stopped; nothing else is open then
+        return _finish(session, [package_question(i) for i in session.package_issues])
     if session.step not in ("correction", "decision"):
         return []
     return open_questions(session)
 
 
-def _conflict_question(conflict) -> Question:
-    options = [Option(ASK_SENIOR, needs_reason=True), Option(OWN_ANSWER, own=True)]
-    if conflict.fix.strip():  # a plain conflict may have advice only, nothing to paste
-        options.insert(0, Option(USE_WORDING, recommended=True))
+def _advice_question(group) -> Question:
+    """G13 Q3: design advice as a question: Switch (recommended) or Keep with a reason. A1: one
+    question for the items of a group; its key is the first item's, as before."""
+    item = group[0]
+    options = (
+        Option(f"{advice.SWITCH_PREFIX}{item.suggest}", recommended=True),
+        Option(f"{advice.KEEP_PREFIX}{item.asked}", needs_reason=True),
+    )
+    return Question(advice.question_key(item), ADVICE, advice.advice_line(item, group), options)
+
+
+def recommended_label(question: Question) -> str:
+    """G13 Q2: the label of the recommended option, or "" when the question has none."""
+    return next((o.label for o in question.options if o.recommended), "")
+
+
+def find_question(questions: list[Question], key: str, fallback: int) -> int:
+    """G13 Q1: the position of the question the screen drew, found by its key and not by its place
+    in the list. No key (an old screen) uses `fallback`; a key that is gone gives -1."""
+    if not key:
+        return min(fallback, len(questions) - 1)
+    return next((i for i, q in enumerate(questions) if q.key == key), -1)
+
+
+def is_install_conflict(conflict) -> bool:
+    """G13 K3: a library that is simply not installed (a blocked import is not this)."""
+    return conflict.rule.startswith("LIB:") and "not installed" in conflict.why
+
+
+def install_label(conflict) -> str:
+    return f"{ASK_INSTALL_PREFIX}{conflict.rule.removeprefix('LIB:')} on the server"
+
+
+def _conflict_question(conflict, session: UnderstandSession) -> Question:
+    # K3/K4: a package that is not installed is asked of an Admin, not of a senior
+    ask = Option(install_label(conflict), needs_reason=True) if is_install_conflict(conflict) \
+        else Option(ASK_SENIOR, needs_reason=True)  # fmt: skip
+    options = [ask, Option(OWN_ANSWER, own=True)]
     text = f"{conflict.criterion} conflicts with rule {conflict.rule}: {conflict.why}"
+    if conflict.rule == LOGIC:
+        text = f"{conflict.criterion} may expect the wrong result: {conflict.why}"
+    current = next((c.then for c in session.record.acceptance_criteria
+                    if c.id == conflict.criterion), "")  # fmt: skip
+    back = any(same_result(conflict.fix, old)
+               for old in session.replaced_results.get(conflict.criterion, []))  # fmt: skip
+    if back:  # G13 L2: the check wants a value he replaced; two checks disagree, so he decides
+        options = [Option(OWN_ANSWER, own=True)]  # I need help is added later
+        text = (
+            f"Two checks disagree about {conflict.criterion}: one suggests {current}, the other "
+            f"{conflict.fix}. Please write the correct result."
+        )
+    elif conflict.fix.strip():  # a plain conflict may have advice only, nothing to paste
+        open_ended = is_either_or(conflict.fix)  # P7-2: no Recommended on an either/or wording
+        options.insert(0, Option(USE_WORDING, recommended=not open_ended))
+        text += f" {TWO_RESULTS_LINE}" if open_ended else ""
     return Question(
         f"{CONFLICT}:{conflict.criterion}:{conflict.rule}", CONFLICT, text, tuple(options),
         conflict.fix,
@@ -82,9 +182,11 @@ def _conflict_question(conflict) -> Question:
 
 def _gap_question(gap) -> Question:
     options = [Option(NOT_NEEDED, needs_reason=True), Option(OWN_ANSWER, own=True)]
-    if gap.suggested_criterion.strip():
-        options.insert(0, Option(ADD_CRITERION, recommended=True))
     text = f"{gap.case}: {gap.question}"
+    if gap.suggested_criterion.strip():
+        open_ended = is_either_or(gap.suggested_criterion)  # P7-2
+        options.insert(0, Option(ADD_CRITERION, recommended=not open_ended))
+        text += f" {TWO_RESULTS_LINE}" if open_ended else ""
     return Question(
         f"{GAP}:{gap.case}", GAP, text, tuple(options), gap.suggested_criterion, gap.case
     )  # fmt: skip
@@ -121,8 +223,6 @@ def answer_problem(question: Question, option: str, text: str) -> str:
         return REASON_TOO_SHORT
     if chosen.own and not text.strip():
         return OWN_ANSWER_EMPTY
-    if chosen.own and question.kind == GAP and not is_given_when_then(text):
-        return OWN_GAP_FORMAT  # checked now, not at Finish, so the developer fixes it right here
     return ""
 
 
@@ -135,7 +235,9 @@ def save_answer(session: UnderstandSession, question: Question, option: str, tex
     kept = [a for a in session.question_answers if a.key != question.key]
     new = QuestionAnswer(key=question.key, option=option, text=text.strip())
     session.question_answers = [*kept, new]
-    if question.kind == GAP and question.case and question.case not in session.answered_gaps:
+    helped = option == NEED_HELP  # help leaves the question open, so the gap is not answered
+    new_gap = question.kind == GAP and question.case and question.case not in session.answered_gaps
+    if new_gap and not helped:
         session.answered_gaps = [*session.answered_gaps, question.case]
     return ""
 
@@ -145,4 +247,7 @@ def answer_for(session: UnderstandSession, question: Question) -> QuestionAnswer
 
 
 def unanswered(session: UnderstandSession) -> list[Question]:
-    return [q for q in open_questions(session) if answer_for(session, q) is None]
+    return [
+        q for q in open_questions(session)
+        if answer_for(session, q) is None or asked_help(session, q)
+    ]  # fmt: skip

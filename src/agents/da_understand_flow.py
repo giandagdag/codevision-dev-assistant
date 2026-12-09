@@ -34,7 +34,12 @@ from agents.da_enhance_checks import (
 from agents.da_enhance_flow import baseline_texts, maybe_offer_switch
 from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_flow import request_triggers
-from agents.da_escalation_triggers import get_help, out_of_scope_understand, rule_exception
+from agents.da_escalation_triggers import (
+    get_help,
+    out_of_scope_understand,
+    package_install,
+    rule_exception,
+)
 from agents.da_llm_client import LLMClient, LLMClientError
 from agents.da_purpose import (
     PURPOSE_CHOICES,
@@ -645,6 +650,8 @@ def choose_option(
         raise UnderstandError(rules.EXCEPTION_NEEDS_REASON)
     if option.startswith(rules.NOT_NEEDED_PREFIX):
         raise UnderstandError(rules.NOT_NEEDED_NEEDS_REASON)
+    if option in rules.undo_buttons(session):
+        return _undo_reword(settings, session, option, base_revision, now)
     if session.step == "correction" and option in advice.keep_buttons(session):
         raise UnderstandError(advice.KEEP_NEEDS_REASON)  # the reason lives in the box
     if session.step == "correction" and option in advice.switch_buttons(session):
@@ -669,9 +676,13 @@ def choose_option(
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         if advised is not None:
             _store_advice(turn, *advised)
+        reworded = len(turn.session.auto_rewords)
         if checked is not None:
             _store_rule_check(turn, *checked)
-        if turn.session.step == "checkpoint":
+        if len(turn.session.auto_rewords) > reworded:
+            # G13 L7: stop at the checkpoint so he can read the new wording and Undo it
+            _run_gate(turn)
+        elif turn.session.step == "checkpoint":
             _choose_checkpoint(turn, option)
         elif turn.session.step == "senior":
             _choose_at_limit(turn, option)
@@ -991,7 +1002,28 @@ def _check_rules(
 
 def _store_rule_check(turn: _Turn, result: RuleCheckResult, fingerprint: str) -> None:
     session = turn.session
-    session.rule_conflicts = result.conflicts
+    conflicts = result.conflicts
+    if result.ran:
+        record, conflicts, applied = rules.apply_rewords(session.record, conflicts)
+        if applied:  # G13 L7: the check read the old wording, so it now counts as reading this one
+            session.record = record
+            session.auto_rewords = [*session.auto_rewords, *applied]
+            session.last_changed_fields = ["acceptance_criteria"]
+            fingerprint = record_fingerprint(record)
+        for item in applied:
+            new = item.conflict.fix.strip()
+            turn.say(
+                "assistant",
+                f"I reworded {item.criterion} to follow {item.conflict.rule}: {new} "
+                f"(press \"{rules.UNDO_REWORD_PREFIX}{item.criterion}\" to put the old text back)",
+            )
+            turn.audit(
+                "system", "auto_reword", {"criterion": item.criterion, "rule": item.conflict.rule}
+            )
+    session.rule_conflicts = conflicts
+    if result.ran:  # a failed check keeps the old notes
+        notes = rules.rule_note_lines(rules.without_excepted(session.record, conflicts))
+        session.record = session.record.model_copy(update={"rule_notes": notes})
     session.gaps = result.gaps
     session.rule_check_state = "ok" if result.ran else "failed"
     session.rule_check_for = fingerprint
@@ -1119,6 +1151,26 @@ def is_keep_button(settings: Settings, request_id: str, option: str, revision: i
     """True when this option is a Keep button of the open advice (it needs the box text)."""
     session = _load_session(settings.db_path, request_id, revision)
     return session.step == "correction" and option in advice.keep_buttons(session)
+
+
+def _undo_reword(
+    settings: Settings, session: UnderstandSession, option: str, base_revision: int, now: datetime
+) -> UnderstandView:
+    """G13 L7: put the old text back; the conflict is a normal question again."""
+    restored = rules.undo_reword(session, option)
+    with _turn(settings.db_path, session.request_id, base_revision, now) as turn:
+        turn.say("developer", option)
+        if restored is not None:
+            turn.session.record = restored.record
+            turn.session.auto_rewords = restored.auto_rewords
+            turn.session.rule_conflicts = restored.rule_conflicts
+            turn.session.rule_check_state = restored.rule_check_state
+            turn.session.rule_check_for = restored.rule_check_for
+            turn.session.last_changed_fields = ["acceptance_criteria"]
+            turn.audit("developer", "auto_reword_undone", {"criterion": option.rsplit(" ", 1)[-1]})
+            turn.session.step = "correction"  # the gate below lists the conflict again
+            _run_gate(turn)
+    return get_understand_view(settings, session.request_id)
 
 
 def _rule_button(
@@ -1778,6 +1830,41 @@ def open_exception(turn: _Turn, conflict: RuleConflict, text: str) -> None:
         turn.say("assistant", EXCEPTION_OFF_MESSAGE)
 
 
+def open_install(turn: _Turn, conflict: RuleConflict, text: str) -> None:
+    """G13 K4: one Inbox item to the Admin users: the package, the place that needs it, why. The
+    request waits (the escalation locks it). Nobody to ask: nothing is sent, the chat says so."""
+    name = conflict.rule.removeprefix("LIB:")
+    line = f"Please install {name} on the server. Needed by {conflict.criterion}: {text}"
+    result = open_escalation(
+        turn.conn, turn.request.request_id, package_install(line), turn.now, line
+    )
+    if result.opened or result.reason_added:
+        row = read_open_escalation(turn.conn, turn.request.request_id)
+        ask = ExceptionAsk(criterion=conflict.criterion, rule=conflict.rule, reason=text)
+        asks = [*row.package_asks, ask]
+        update_escalation(
+            turn.conn, row.model_copy(update={"package_asks": asks}), row.revision, turn.now
+        )
+        details = {"package": name, "for": conflict.criterion}
+        turn.audit("developer", "package_install_asked", details)
+    if result.opened:
+        turn.move_to(STATUS_ESCALATION)
+        turn.say("assistant", "An Admin will look at your request to install the package.")
+
+
+def open_help(turn: _Turn, question_text: str, note: str) -> None:
+    """G13 Q4: "I need help" on a popup question. Opens (or joins) the one Inbox item of this
+    request, so all help asks and exceptions from one popup travel together."""
+    line = f"Help with: {question_text}" + (f" (note: {note})" if note else "")
+    decision = get_help(request_triggers(turn.conn, turn.request.request_id), "Understand", line)
+    result = open_escalation(turn.conn, turn.request.request_id, decision, turn.now, line)
+    if result.opened or result.reason_added:
+        turn.audit("developer", "help_requested", {"question": question_text})
+    if result.opened:
+        turn.move_to(STATUS_ESCALATION)
+        turn.say("assistant", "A senior developer will pick this up.")
+
+
 def gap_not_needed(
     settings: Settings,
     request_id: str,
@@ -1864,9 +1951,13 @@ def edit_assumption(
 
 
 def _choices_for(session: UnderstandSession) -> list[str]:
+    if session.step in ("correction", "checkpoint"):
+        undo = rules.undo_buttons(session)
+    else:
+        undo = []
     if session.step == "correction":
         no_negative = [NO_NEGATIVE_OPTION] if _no_negative_offered(session.record) else []
-        return [*advice.buttons(session), *rules.retry_buttons(session), *no_negative]
+        return [*advice.buttons(session), *rules.retry_buttons(session), *no_negative, *undo]
     if session.step == "decision":
         return _decision_choices(session.pending_decisions[0])
     if session.step == "checkpoint":
@@ -1874,7 +1965,7 @@ def _choices_for(session: UnderstandSession) -> list[str]:
             f"{EDIT_ASSUMPTION_PREFIX}{n}"
             for n in range(1, len(_proceed_assumption_slots(session)) + 1)
         ]
-        return [*CHECKPOINT_OPTIONS, *edits]
+        return [*CHECKPOINT_OPTIONS, *edits, *undo]
     if session.step == "senior":
         return _limit_choices(session)
     return []

@@ -7,11 +7,18 @@ reads that result: the lines that block Confirm, the buttons, and what a button 
 import re
 
 from agents.da_rule_check_agent import COULD_NOT_RUN
-from agents.da_rule_conflicts import SUMMARY, record_fingerprint, same_criterion
+from agents.da_rule_conflicts import (
+    LOGIC,
+    SUMMARY,
+    is_pure_reword,
+    record_fingerprint,
+    same_criterion,
+)
 from pydantic_classes.da_request_record_models import (
     LIST_ITEM_LIMIT,
     LIST_LENGTH_LIMIT,
     AcceptanceCriterion,
+    AutoReword,
     RequestRecord,
     UnderstandSession,
 )
@@ -41,6 +48,9 @@ EXCEPTION_PROMPT_HEAD = (
     "A senior allowed these exceptions to the rulebook. They beat the rule they name, "
     "for that criterion only:\n"
 )
+RULE_NOTES_HEAD = (
+    "Rule notes (advice from the rule check, not blocking; follow them where you can):\n"
+)
 CHANGE_MYSELF_MESSAGE = (
     "Type the new wording in the box and press Send. The rule check runs again when you confirm."
 )
@@ -50,8 +60,18 @@ NO_WORDING_MESSAGE = "This conflict has no suggested wording. Please change it y
 def open_conflicts(session: UnderstandSession) -> list[RuleConflict]:
     """The conflicts that still count: only when the check read the text as it is now."""
     if session.rule_check_state == "ok" and _current(session):
-        return without_excepted(session.record, session.rule_conflicts)
+        found = without_excepted(session.record, session.rule_conflicts)
+        return [c for c in found if c.blocks]  # G13 L5: Should fix and FYI are notes
     return []
+
+
+def rule_note_lines(conflicts: list[RuleConflict]) -> list[str]:
+    """G13 L5: the non-blocking conflicts as short lines for the Summary tab and the prompts."""
+    return [
+        f"{c.criterion}: {c.title or c.rule}: {c.why.rstrip('. ')}."
+        for c in conflicts
+        if not c.blocks
+    ]
 
 
 def without_excepted(record: RequestRecord, conflicts: list[RuleConflict]) -> list[RuleConflict]:
@@ -76,9 +96,12 @@ def excepted_pairs(record: RequestRecord) -> set[tuple[str, str]]:
 
 def exception_prompt_lines(record: RequestRecord) -> str:
     """The RX-n lines for the Approach, Build and Tester prompts ("" when there are none)."""
-    if not record.exceptions:
-        return ""
-    return EXCEPTION_PROMPT_HEAD + "\n".join(f"- {line}" for line in record.exceptions) + "\n"
+    text = ""
+    if record.exceptions:
+        text = EXCEPTION_PROMPT_HEAD + "\n".join(f"- {line}" for line in record.exceptions) + "\n"
+    if record.rule_notes:  # G13 L5: the notes travel with the exceptions to every prompt
+        text += RULE_NOTES_HEAD + "\n".join(f"- {line}" for line in record.rule_notes) + "\n"
+    return text
 
 
 def exception_line(record: RequestRecord, rule: str, criterion: str, who: str, why: str) -> str:
@@ -203,11 +226,71 @@ def with_wording(record: RequestRecord, conflict: RuleConflict) -> tuple[Request
     return record.model_copy(update={"acceptance_criteria": criteria}), "acceptance_criteria"
 
 
+UNDO_REWORD_PREFIX = "Undo reword "  # then the criterion's ID
+
+
+def apply_rewords(
+    record: RequestRecord, conflicts: list[RuleConflict]
+) -> tuple[RequestRecord, list[RuleConflict], list[AutoReword]]:
+    """G13 L7: a blocking rule-ID conflict on one criterion whose suggested wording keeps every
+    number, quote, error type, file, format and library is applied at once. Returns the new record,
+    the conflicts still to ask, and what was applied (so Undo can restore it)."""
+    asked: list[RuleConflict] = []
+    applied: list[AutoReword] = []
+    for conflict in conflicts:
+        old = next((c.then for c in record.acceptance_criteria if c.id == conflict.criterion), "")
+        # Rule IDs have no ":"; CHARTER, LIB, ZONE and CONSISTENCY always stay questions.
+        plain = conflict.blocks and ":" not in conflict.rule and conflict.rule != LOGIC
+        done = {a.criterion for a in applied}
+        if not (plain and old and conflict.fix.strip()) or conflict.criterion in done:
+            asked.append(conflict)
+        elif not is_pure_reword(old, conflict.fix.strip()[:LIST_ITEM_LIMIT]):
+            asked.append(conflict)
+        else:
+            record, _ = with_wording(record, conflict)
+            applied.append(
+                AutoReword(criterion=conflict.criterion, old_then=old, conflict=conflict)
+            )
+    return record, asked, applied
+
+
+def undo_buttons(session: UnderstandSession) -> list[str]:
+    return [f"{UNDO_REWORD_PREFIX}{a.criterion}" for a in session.auto_rewords]
+
+
+def undo_reword(session: UnderstandSession, option: str) -> UnderstandSession | None:
+    """G13 L7 Undo: the old text goes back and the conflict becomes a normal open question again
+    (the check is marked as having read this text, so it counts at once)."""
+    found = next(
+        (a for a in session.auto_rewords if option == f"{UNDO_REWORD_PREFIX}{a.criterion}"), None
+    )
+    if found is None:
+        return None
+    criteria = [
+        c.model_copy(update={"then": found.old_then}) if c.id == found.criterion else c
+        for c in session.record.acceptance_criteria
+    ]
+    record = session.record.model_copy(update={"acceptance_criteria": criteria})
+    return session.model_copy(
+        update={
+            "record": record,
+            "auto_rewords": [a for a in session.auto_rewords if a is not found],
+            "rule_conflicts": [*session.rule_conflicts, found.conflict],
+            "rule_check_state": "ok",
+            "rule_check_for": record_fingerprint(record),
+        }
+    )
+
+
 def _current(session: UnderstandSession) -> bool:
     return session.rule_check_for == record_fingerprint(session.record)
 
 
 def _conflict_line(number: int, conflict: RuleConflict) -> str:
+    if conflict.rule == LOGIC:  # G13 L3: no coding rule is named
+        line = f"{number}. {conflict.criterion} may expect the wrong result: "
+        line += conflict.why.rstrip(". ") + "."
+        return f"{line} Suggested: {conflict.fix}" if conflict.fix.strip() else line
     title = f" ({conflict.title})" if conflict.title else ""
     line = f"{number}. {conflict.criterion} conflicts with rule {conflict.rule}{title}: "
     line += conflict.why.rstrip(". ") + "."

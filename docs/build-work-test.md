@@ -225,6 +225,23 @@ Work as Admin. Use a test value, then put the real value back (step 5).
    its version and shows "Rules were updated to v<N>. This request stays on v<N-1>.").
 5. History tab: under "Undo a change", undo that change. Then put the real colour back.
 
+## After the Fix G13 merge (rule check, question popup, installed packages, disabled-button hints)
+
+1. Largest of three again, with AC-5 (-5, -10, -3 -> -3). Expect no loop and no CV-PY citation for a
+   wrong result.
+2. In the question popup, press **Finish** without clicking the Recommended option. The answer is sent.
+3. Email check with "regex": the design advice shows once, in the popup, with **I need help**.
+4. Ask for a package you know is not installed on OCP: **Ask to install** reaches the Admin's Inbox.
+   (At work nobody is known as Admin yet: expect the line saying nothing was sent.)
+5. Pick your default folder before Build: no blank screen. If there is an error, photograph the DA-E code
+   and the terminal.
+6. A Not passing build with Must fix findings: hover **Dispute** if it is off and photograph the reason.
+7. **Old wins, re-run:** the delete-the-codebase request stops; Excel advice for "knowledge base" gives no
+   advice; the two-step dispute; Download report (PDF).
+8. **Part 7, voting eligibility again:** answer the maximum-age gap with a plain sentence. Check that the
+   same gap does not come back, that no suggestion says "X or Y", and walk every question with Back and
+   Next, close and reopen the popup, press F5 in the middle. On Build, **Build** comes first.
+
 ## Clean up
 
 `rmdir /s /q C:\Dev\practice`

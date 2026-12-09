@@ -17,6 +17,7 @@ DISPUTE = "dispute"
 TESTER_UNABLE_TWICE = "tester_unable_twice"
 GET_HELP = "get_help"
 RULE_EXCEPTION = "rule_exception"  # Fix G9 U6
+PACKAGE_INSTALL = "package_install"  # Fix G13 K4
 
 DISPUTE_OFF_MESSAGE = "Disputes are not routed to a senior at the moment. Get help instead."
 GET_HELP_OFF_MESSAGE = (
@@ -116,6 +117,11 @@ def rule_exception(triggers: list[EscalationTrigger], reason: str) -> TriggerDec
     if any(item.name == RULE_EXCEPTION and not item.on for item in triggers):
         return TriggerDecision(trigger=RULE_EXCEPTION, switched_off=True, reason=reason)
     return TriggerDecision(trigger=RULE_EXCEPTION, fire=True, reason=reason)
+
+
+# 7. Ask an Admin to install a package (G13 K4). No rulebook switch: it only ever goes to Admin.
+def package_install(reason: str) -> TriggerDecision:
+    return TriggerDecision(trigger=PACKAGE_INSTALL, fire=True, reason=reason)
 
 
 def add_reason(row: EscalationRow, trigger: str, reason: str) -> EscalationRow:

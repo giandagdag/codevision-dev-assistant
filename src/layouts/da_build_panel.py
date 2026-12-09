@@ -8,7 +8,9 @@ import dash_mantine_components as dmc
 from dash import dcc, html
 
 from agents.da_check_words import CHECK_BOX_TITLE, CHECK_KIND
+from agents.da_disabled_reasons import off_line, tests_reason
 from agents.da_load_errors import load_failed_text, reason_lines
+from layouts.da_lock_buttons import explain_disabled
 from layouts.da_test_report_page import NO_REPORT_TEXT
 from layouts.da_tester_panel import layer_c_state, tester_lines, tester_report
 from pydantic_classes.da_build_models import (
@@ -121,6 +123,12 @@ def build_tab(view: BuildView, edit_hint: str = "", refine_blocks: list | None =
     return [dmc.Stack(blocks, gap="sm")]
 
 
+def _label_of(button) -> str:
+    """The button's words for the hint ("Send 2 disputes to my senior" reads as Send disputes)."""
+    text = str(button.children)
+    return "Send disputes" if text.startswith("Send ") and text.endswith("my senior") else text
+
+
 def tests_tab(view: BuildView | None) -> list:
     """The Tests tab: the only place the tests live (spec section 12)."""
     if view is None or not view.tests:
@@ -140,6 +148,12 @@ def tests_tab(view: BuildView | None) -> list:
     # Fix it and Add a test case work on the code in his folder: only at b_written (Phase 8).
     at_written = view.state.step == "b_written" and view.request_status in ACT_STATUSES
     report = tester_report(view.tester, can_act, can_act and at_written)
+    why = tests_reason(  # G13 U1: every off button in the findings says why
+        view.state.step in ACT_STEPS, view.request_status, view.request_status in ACT_STATUSES,
+        bool(view.tester and view.tester.layer_c_ran),
+    )  # fmt: skip
+    if why:
+        explain_disabled(report, lambda b: off_line(_label_of(b), why))
     rows = [_group_row("Requirement tests"), *[_test_row(item) for item in view.tests]]
     if view.code_tests:
         rows += [_group_row("Code tests"), *[_test_row(item) for item in view.code_tests]]

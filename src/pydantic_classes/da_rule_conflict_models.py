@@ -15,11 +15,18 @@ class RuleConflict:
     title: str = ""  # the rule's title, filled in by the app for the chat line
     # G12 Q9: the request's own words that break the rule. Default empty so saved conflicts read.
     evidence: str = ""
+    # G13 L5: the cited rule's severity ("must_fix", "should_fix", "fyi"), filled in by the app.
+    # Empty (old saved conflicts, and CHARTER, LIB, ZONE, CONSISTENCY, LOGIC) means it blocks.
+    severity: str = ""
+
+    @property
+    def blocks(self) -> bool:
+        return self.severity in ("", "must_fix")
 
     def cut(self) -> RuleConflict:
         return RuleConflict(
             self.criterion, self.rule, self.why[:TEXT_MAX], self.fix[:TEXT_MAX], self.title,
-            self.evidence[:EVIDENCE_MAX],
+            self.evidence[:EVIDENCE_MAX], self.severity,
         )  # fmt: skip
 
 

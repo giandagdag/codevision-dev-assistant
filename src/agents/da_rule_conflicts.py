@@ -6,10 +6,11 @@ conflicts that cite a real rule and a real place in the record.
 
 import hashlib
 import re
-import sys
+from decimal import Decimal, InvalidOperation
 
 from agents.da_approach_checks import library_name
 from agents.da_destructive import DESTRUCTIVE_ZONE, missing_questions, zone_key
+from agents.da_installed_packages import allowed
 from da_logging import get_logger
 from pydantic_classes.da_request_record_models import RequestRecord
 from pydantic_classes.da_rule_conflict_models import (
@@ -24,6 +25,7 @@ from pydantic_classes.da_rulebook_models import Rulebook
 logger = get_logger(__name__)
 
 SUMMARY = "SUMMARY"
+LOGIC = "LOGIC"  # G13 L3: the expected result does not follow from the given input
 
 # A library named on purpose: "import X" written like code (line start or after a backtick) or
 # "the X library". Mid-sentence "import daily rates" and "loan package" are ordinary bank words, so
@@ -33,7 +35,6 @@ _LOOSE_IMPORT = re.compile(r"\bimport\s+([A-Za-z_][\w.-]*)", re.I)
 _LIBRARY_BEFORE = re.compile(r"\b([A-Za-z_][\w-]*)\s+library\b", re.I)
 _PACKAGE_BEFORE = re.compile(r"\b([A-Za-z_][\w-]*)\s+package\b", re.I)
 _MODULE_BEFORE = re.compile(r"\b([A-Za-z_][\w-]*)\s+module\b", re.I)
-_STDLIB = frozenset(name.lower() for name in sys.stdlib_module_names)
 _FILLER = frozenset({"the", "a", "an", "this", "that", "new", "python", "standard", "of"})
 
 
@@ -48,7 +49,7 @@ def rulebook_text(rulebook: Rulebook) -> str:
         "Constraints": charter.constraints,
         "Architecture principles": charter.architecture_principles,
         "Judgement rules": [f"{r.rule_id} {r.title}: {r.why}" for r in judgement],
-        "Approved libraries": policy.approved_libraries,
+        "Libraries": ["any installed package or the standard library is allowed"],
         "Blocked imports": policy.build_blocked_imports,
         "Flag-for-review zones": [f"{z.name}: {z.description}" for z in policy.flag_review_zones],
     }
@@ -80,7 +81,6 @@ def plain_conflicts(record: RequestRecord, rulebook: Rulebook) -> list[RuleConfl
     found: list[RuleConflict] = []
     policy = rulebook.policy
     blocked = {library_name(name) for name in policy.build_blocked_imports}
-    approved = {library_name(name) for name in policy.approved_libraries}
     out_of_scope = [_bag(item) for item in rulebook.charter.out_of_scope]
     for place, text in texts_of(record).items():
         named = _named_libraries(text)
@@ -91,11 +91,10 @@ def plain_conflicts(record: RequestRecord, rulebook: Rulebook) -> list[RuleConfl
             why = f"'{name}' is a blocked import. Describe the need without it."
             found.append(RuleConflict(place, f"LIB:{name}", why, ""))
         for name in sorted(named - blocked):
-            top = name.split(".")[0]
-            if top not in approved and top not in _STDLIB:
+            if not allowed(name, policy):
                 why = (
-                    f"'{name}' is not on the approved library list. "
-                    "Use only approved libraries or the standard library."
+                    f"'{name}' is not installed on the server. "
+                    "Use only installed packages or the standard library."
                 )
                 found.append(RuleConflict(place, f"LIB:{name}", why, ""))
         bag = _bag(text)
@@ -117,6 +116,13 @@ def plain_conflicts(record: RequestRecord, rulebook: Rulebook) -> list[RuleConfl
 
 _EITHER_OR = re.compile(r"\bor (?:return|raise)s?\b", re.I)
 OUTCOME_RULE = "CONSISTENCY:outcome"
+_TWO_QUOTED = re.compile(r"""(['"])[^'"]+\1\s+or\s+(['"])""", re.I)
+TWO_RESULTS_LINE = "This suggestion gives two possible results. Pick one, or write your own."
+
+
+def is_either_or(text: str) -> bool:
+    """G13 P7-2: a result left open, "return X or raise Y" or two quoted outputs ('A' or 'B')."""
+    return bool(_EITHER_OR.search(text) or _TWO_QUOTED.search(text))
 
 
 def _outcome_conflicts(record: RequestRecord) -> list[RuleConflict]:
@@ -133,19 +139,41 @@ def _outcome_conflicts(record: RequestRecord) -> list[RuleConflict]:
             if not same_start or _norm(first.then) == _norm(second.then):
                 continue
             # Blame the open-ended one when there is one, else the later criterion.
-            late, early = (first, second) if _EITHER_OR.search(first.then) else (second, first)
+            late, early = (first, second) if is_either_or(first.then) else (second, first)
             why = f"{late.id} and {early.id} start the same way but expect different results."
             found.setdefault(late.id, RuleConflict(late.id, OUTCOME_RULE, why, early.then))
     for item in items:
-        if item.id not in found and _EITHER_OR.search(item.then):
+        if item.id not in found and is_either_or(item.then):
             why = "The outcome is either/or. Say which one happens."
             found[item.id] = RuleConflict(item.id, OUTCOME_RULE, why, "")
     return list(found.values())
 
 
+# G13 L1: a sign, dot or exponent that is part of a number stays (-5 is not 5).
+_TOKEN = re.compile(r"(?<![\w.])[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?(?!\w)|\w+")
+
+
+def _token(word: str) -> str:
+    try:
+        return str(Decimal(word).normalize())  # 10.0 = 10, 1e100 = 1E100
+    except (InvalidOperation, ValueError):
+        return word
+
+
 def _norm(text: str) -> str:
-    """Case, spacing and punctuation do not make two criteria different (G12 Q5)."""
+    """Case, spacing and punctuation do not make two criteria different (G12 Q5), but numbers
+    are compared as numbers and keep their sign (G13 L1)."""
+    return " ".join(_token(word) for word in _TOKEN.findall(text.lower()))
+
+
+def _norm_text(text: str) -> str:
+    """The old compare for the evidence quote: words only, no number reading."""
     return " ".join(re.findall(r"\w+", text.lower()))
+
+
+def same_result(first: str, second: str) -> bool:
+    """G13 L2: two result texts are the same after _norm (numbers keep their sign)."""
+    return _norm(first) == _norm(second)
 
 
 def same_criterion(first, second) -> bool:
@@ -178,10 +206,40 @@ def record_fingerprint(record: RequestRecord) -> str:
 def titled(conflicts: list[RuleConflict], rulebook: Rulebook) -> list[RuleConflict]:
     """Add the rule's title (for a rule ID) so the chat line can name the rule in words."""
     titles = {rule.rule_id: rule.title for rule in rulebook.rules}
+    severities = {rule.rule_id: rule.severity for rule in rulebook.rules}
     return [
-        RuleConflict(c.criterion, c.rule, c.why, c.fix, titles.get(c.rule, c.title), c.evidence)
+        RuleConflict(
+            c.criterion, c.rule, c.why, c.fix, titles.get(c.rule, c.title), c.evidence,
+            severities.get(c.rule, c.severity),
+        )  # fmt: skip
         for c in conflicts
     ]
+
+
+def merge_same_fix(conflicts: list[RuleConflict]) -> list[RuleConflict]:
+    """G13 L4: conflicts on one item with the same suggested wording become one, naming every rule.
+    One that blocks makes the merged one block."""
+    merged: list[RuleConflict] = []
+    for conflict in conflicts:
+        twin = None
+        for index, other in enumerate(merged):
+            if (
+                conflict.fix.strip()
+                and other.criterion == conflict.criterion
+                and same_result(other.fix, conflict.fix)
+            ):
+                twin = index
+        if twin is None:
+            merged.append(conflict)
+            continue
+        first = merged[twin]
+        titles = ", ".join(t for t in (first.title, conflict.title) if t)
+        severity = "" if first.blocks or conflict.blocks else first.severity
+        rules = ", ".join(sorted({*first.rule.split(", "), conflict.rule}))  # stable key
+        merged[twin] = RuleConflict(
+            first.criterion, rules, first.why, first.fix, titles, first.evidence, severity
+        )
+    return merged
 
 
 def keep_real_conflicts(
@@ -189,6 +247,8 @@ def keep_real_conflicts(
 ) -> list[RuleConflict]:
     """Keep a conflict only when the cited rule and the place exist (U4). Others are dropped and
     only their count and kind are logged, never the AI's text."""
+    from agents.da_tester_review import says_complies  # here: da_tester_review imports this module
+
     places = set(texts_of(record))
     kept: list[RuleConflict] = []
     dropped: list[str] = []
@@ -199,6 +259,10 @@ def keep_real_conflicts(
             dropped.append("unknown rule")
         elif not _evidence_ok(conflict, record, rulebook):
             dropped.append("no evidence")
+        elif says_complies(conflict.why):  # G13 L6: "the request complies" is not a conflict
+            dropped.append("says it complies")
+        elif _only_rewords(conflict, record):
+            dropped.append("same wording")
         else:
             kept.append(conflict.cut())
     if dropped:
@@ -206,7 +270,87 @@ def keep_real_conflicts(
     return kept
 
 
-REWORD_OVERLAP = 0.6  # G12 Q6: this share of an answered case's words means "only a rewording"
+_QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"|`[^`]*`")
+_ERROR_NAME = re.compile(r"\b\w*(?:Error|Exception)\b")
+_FILE_NAME = re.compile(r"\b[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,5}\b")
+_FORMATS = frozenset(  # a format or library word: changing one is never "only wording"
+    {"json", "csv", "xml", "yaml", "pdf", "html", "excel", "xlsx", "sql", "txt", "pickle", "toml"}
+)
+
+
+def _facts(text: str) -> frozenset[str]:
+    """G13 L7: what a rewording must not change: numbers, quoted text, error types, file names,
+    formats and libraries."""
+    words = set(_norm(text).split())
+    found = {w for w in words if any(ch.isdigit() for ch in w)} | (words & _FORMATS)
+    found |= {q.lower() for q in _QUOTED.findall(text)}
+    found |= set(_ERROR_NAME.findall(text)) | {f.lower() for f in _FILE_NAME.findall(text)}
+    for pattern in (_LIBRARY_BEFORE, _MODULE_BEFORE, _PACKAGE_BEFORE):
+        found |= {name.lower() for name in pattern.findall(text)} - _FILLER
+    return frozenset(found)
+
+
+def is_pure_reword(old: str, new: str) -> bool:
+    """G13 L7: plain code says the new wording is a different text that keeps every fact."""
+    return _norm(old) != _norm(new) and _facts(old) == _facts(new) and not is_either_or(new)
+
+
+SAME_WORDING_OVERLAP = 0.8  # G13 L6: this share of the fix's words already in the criterion
+
+
+def _only_rewords(conflict: RuleConflict, record: RequestRecord) -> bool:
+    """G13 L6: the suggested wording keeps the criterion's own words (numbers keep their sign), so
+    it adds nothing new."""
+    words = _norm(conflict.fix).split()
+    current = next(  # a criterion's fix replaces its Then, so only the Then is compared
+        (c.then for c in record.acceptance_criteria if c.id == conflict.criterion),
+        texts_of(record).get(conflict.criterion, ""),
+    )
+    have = set(_norm(current).split())
+    if not words or conflict.criterion == SUMMARY:
+        return False
+    if any(w not in have for w in words if any(ch.isdigit() for ch in w)):
+        return False  # a new or changed value is never "only a rewording"
+    if not _facts(conflict.fix) <= _facts(current):
+        return False  # a new quote, error type, file, format or library is a real change
+    return sum(w in have for w in words) / len(words) >= SAME_WORDING_OVERLAP
+
+
+REWORD_OVERLAP = 0.6 # G12 Q6: this share of an answered case's words means "only a rewording"
+
+
+_BIG_WORDS = frozenset(
+    {"large", "huge", "big", "high", "higher", "larger", "maximum", "max", "limit", "limits",
+     "exceed", "above", "over"}
+)  # fmt: skip
+_NUMBER_KIND = frozenset({"number", "numeric", "age", "value", "amount", "integer"})
+_BIG_DEFAULT = 100  # a gap about a "very large number" with no example: this or more is large
+_NUMBER_IN_TEXT = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?")
+
+
+def _stems(text: str) -> set[str]:
+    found = re.findall(r"[a-z]+", text.lower())
+    return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in found}
+
+
+def value_covered(gap: Gap, record: RequestRecord, rulebook: Rulebook) -> bool:
+    """G13 P7-3: a gap about a big number is covered when a criterion's Given holds a number as
+    big as the gap's example (100 when it names none), or an out-of-scope line names the same kind
+    of thing (a shared key word such as "age") and a big word. Plain code, no AI."""
+    words = _stems(f"{gap.case} {gap.question} {gap.suggested_criterion}")
+    if not (words & _BIG_WORDS and words & _NUMBER_KIND):
+        return False
+    examples = [float(n) for n in _NUMBER_IN_TEXT.findall(f"{gap.case} {gap.question}")]
+    need = min(examples, default=_BIG_DEFAULT)
+    if any(float(n) >= need for c in record.acceptance_criteria
+           for n in _NUMBER_IN_TEXT.findall(c.given)):  # fmt: skip
+        return True
+    shared = (words & _NUMBER_KIND) - {"number", "numeric", "value", "amount", "integer"}
+    for line in [*record.out_of_scope, *rulebook.charter.out_of_scope]:
+        line_words = _stems(line)
+        if line_words & _BIG_WORDS and (line_words & words & (shared | {"number", "value"})):
+            return True
+    return False
 
 
 def keep_real_gaps(
@@ -232,6 +376,7 @@ def keep_real_gaps(
             or any(bag <= other for other in bags)
             or gap.case in {g.case for g in kept}
             or _norm(gap.suggested_criterion) in existing
+            or value_covered(gap, record, rulebook)
             or any(o and len(bag & o) / len(o) >= REWORD_OVERLAP for o in answered_bags)
         ):
             dropped += 1
@@ -251,8 +396,8 @@ def _evidence_ok(conflict: RuleConflict, record: RequestRecord, rulebook: Rulebo
     _, _, rest = conflict.rule.partition("CHARTER:out_of_scope:")
     if not rest.isdigit():
         return True
-    quote = _norm(conflict.evidence[:EVIDENCE_MAX])
-    request = _norm("\n".join(texts_of(record).values()))
+    quote = _norm_text(conflict.evidence[:EVIDENCE_MAX])
+    request = _norm_text("\n".join(texts_of(record).values()))
     if not quote or quote not in request:
         return False
     item = rulebook.charter.out_of_scope[int(rest) - 1]
@@ -261,19 +406,18 @@ def _evidence_ok(conflict: RuleConflict, record: RequestRecord, rulebook: Rulebo
 
 
 def _library_refused(name: str, rulebook: Rulebook) -> bool:
-    """True when the rulebook refuses this library: blocked, or neither approved nor standard."""
+    """True when this library is refused: blocked, or neither standard nor installed (K2)."""
     policy = rulebook.policy
-    name = library_name(name)
-    if name in {library_name(item) for item in policy.build_blocked_imports}:
+    if library_name(name) in {library_name(item) for item in policy.build_blocked_imports}:
         return True
-    top = name.split(".")[0]
-    approved = {library_name(item) for item in policy.approved_libraries}
-    return bool(name) and top not in approved and top not in _STDLIB
+    return bool(library_name(name)) and not allowed(name, policy)
 
 
 def _rule_exists(rule: str, rulebook: Rulebook) -> bool:
     if len(rule) > TEXT_MAX:  # the cite is stored and audited: a long one is not a rule ID
         return False
+    if rule == LOGIC:  # G13 L3: "the expected result is wrong" cites no coding rule
+        return True
     kind, _, rest = rule.partition(":")
     if not rest:
         return rule in {item.rule_id for item in rulebook.rules}

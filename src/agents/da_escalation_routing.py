@@ -4,9 +4,54 @@ The catalog is the ACTIVE rulebook's (a senior who left should not keep getting 
 D-J), so callers pass `active.rulebook.policy.capabilities`, not the request's pinned copy.
 """
 
+from agents.da_admin_access import is_admin
 from agents.da_enhance_checks import lookup_capability
-from pydantic_classes.da_escalation_models import UNASSIGNED, Route
+from configs.da_config import Settings
+from pydantic_classes.da_escalation_models import ADMIN_LABEL, NOBODY, UNASSIGNED, Route
 from pydantic_classes.da_rulebook_models import Capability
+
+NO_ADMIN_LINE = (
+    "No Admin is known, so the request to install the package was not sent. "
+    "Use an installed package or the standard library instead."
+)
+NOBODY_LINE = (
+    "Nobody can answer this yet: name a senior for {capability} in Admin -> Capability catalog."
+)
+
+# G13 Q5: the escalation helper has no settings in hand, so the app hands them over once at start.
+# Unset (as in most tests) keeps "Unassigned" as it was.
+_settings: Settings | None = None
+
+
+def configure_admins(settings: Settings | None) -> None:
+    global _settings
+    _settings = settings
+
+
+def is_configured() -> bool:
+    return _settings is not None
+
+
+def admins_available() -> bool:
+    return _settings is not None and bool(_settings.admin_ids)
+
+
+def is_admin_user(user_id: str) -> bool:
+    return _settings is not None and is_admin(_settings, user_id)
+
+
+def with_admin_fallback(route: Route) -> Route:
+    """No senior or backup: every Admin user, else nobody (G13 Q5). Not configured: unchanged."""
+    if route.senior_label != UNASSIGNED or _settings is None:
+        return route
+    return route.model_copy(
+        update={"senior_label": ADMIN_LABEL if admins_available() else NOBODY}
+    )
+
+
+def admin_route() -> Route:
+    """G13 K4: the Q5 route without the senior step. Not configured (most tests): Unassigned."""
+    return with_admin_fallback(Route())
 
 
 def route_for(

@@ -43,13 +43,17 @@ def test_options_per_kind_recommended_first_own_answer_last():
     session = make_session(rule_conflicts=[CONFLICT], gaps=[GAP], pending_decisions=[decision])
     conflict, gap, pick = qp.open_questions(session)
 
+    # G13 Q4: "I need help" is the last option on every question
     assert [o.shown for o in conflict.options] == [
-        "Use the suggested wording (Recommended)", "Ask a senior for an exception", "My own answer"
-    ]
+        "Use the suggested wording (Recommended)", "Ask a senior for an exception",
+        "My own answer", "I need help",
+    ]  # fmt: skip
     assert [o.shown for o in gap.options] == [
-        "Add the suggested criterion (Recommended)", "Not needed", "My own answer"
+        "Add the suggested criterion (Recommended)", "Not needed", "My own answer", "I need help"
     ]
-    assert [o.shown for o in pick.options] == ["File (Recommended)", "Table", "My own answer"]
+    assert [o.shown for o in pick.options] == [
+        "File (Recommended)", "Table", "My own answer", "I need help"
+    ]
 
 
 def test_no_suggestion_means_no_recommended_option():

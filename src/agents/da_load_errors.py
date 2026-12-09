@@ -13,6 +13,8 @@ from pydantic_classes.da_build_models import LayerBResult, LoadError
 
 _MISSING = re.compile(r"No module named '([^']+)'")
 _FROM = re.compile(r"cannot import name '[^']+' from '([^']+)'")
+# G13 K6: pydantic says "email-validator is not installed, run ..." (no "No module named")
+_NOT_INSTALLED = re.compile(r"(?:^|[\s'\"`])([A-Za-z0-9_][\w.\-]*) is not installed\b")
 SYSTEM_FAULTS = ("missing_library", "frozen_test")  # the Developer Assistant / server's problem
 
 
@@ -33,6 +35,9 @@ def classify_load_error(
         return ("planned_code" if in_planned else "frozen_test"), ""
     wanted = _MISSING.search(error.message)
     wrong_name = _FROM.search(error.message)
+    unlisted = _NOT_INSTALLED.search(error.message)
+    if unlisted and not (wanted or wrong_name):  # a package the library itself needs (K6)
+        return "missing_library", unlisted.group(1)
     name = (wanted or wrong_name).group(1) if (wanted or wrong_name) else ""
     if name:
         known = name.rsplit(".", 1)[-1] in stems or _in_source(name, reference_src)
@@ -135,7 +140,10 @@ def pause_text(result: LayerBResult, who: str = "The Developer Assistant's Pytho
 
 def missing_module(error: LoadError) -> str:
     match = _MISSING.search(error.message) or _FROM.search(error.message)
-    return match.group(1).split(".")[0] if match else "a library"
+    if match:
+        return match.group(1).split(".")[0]
+    unlisted = _NOT_INSTALLED.search(error.message)
+    return unlisted.group(1) if unlisted else "a library"
 
 
 def _first_line(text: str) -> str:

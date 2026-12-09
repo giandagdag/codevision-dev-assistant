@@ -182,6 +182,9 @@ class RequestRecord(_Shape):
     # Fix G9 U6: "RX-n: <rule> allowed for <criterion>, approved by <senior>, <reason>". Written by
     # the app when a senior approves an exception; old records read as none.
     exceptions: list[str] = Field(default_factory=list)
+    # Fix G13 L5: advice from the rule check that never blocks (Should fix and FYI rules). Written
+    # by the app after each rule check; old records read as none.
+    rule_notes: list[str] = Field(default_factory=list)
     # Fix G10 P1: what reads the output. Empty = not known yet (old records read as empty).
     output_consumer: OutputConsumer = ""
     # Fix G10 A3: the design advice given for this request (old records read as none).
@@ -245,6 +248,23 @@ class QuestionAnswer(_Shape):
     text: str = ""
 
 
+class AutoReword(_Shape):
+    """G13 L7: a pure-wording fix applied without a question. Kept so Undo can put `old_then` back
+    and turn `conflict` into a normal question."""
+
+    criterion: str
+    old_then: str
+    conflict: RuleConflict
+
+
+class PackageIssue(_Shape):
+    """G13 K3: a package the plan or the build needs that the server does not have. `alternative`
+    is an installed package the design-advice check already named ("" when it named none)."""
+
+    name: str
+    alternative: str = ""
+
+
 class UnderstandSession(_Shape):
     """The working state of one unfinished conversation, like a work file between screens."""
 
@@ -288,6 +308,15 @@ class UnderstandSession(_Shape):
     # button-style session that waits at the correction step opens with the popup showing (Q12).
     popup_open: bool = True
     answered_gaps: list[str] = Field(default_factory=list)
+    # Fix G13 L2: per criterion, the "then" values the developer replaced in this request, so a
+    # later check cannot suggest one back (loop breaker). Old sessions read as empty.
+    replaced_results: dict[str, list[str]] = Field(default_factory=dict)
+    # Fix G13 L7: rewordings applied without a question that can still be undone (old = none).
+    auto_rewords: list[AutoReword] = Field(default_factory=list)
+    # Fix G13 K3: packages the build could not use, asked about in the popup (old = none).
+    package_issues: list[PackageIssue] = Field(default_factory=list)
+    # The notes "Use X instead of Y" he chose; the Build reads them with the rule notes.
+    package_choices: list[str] = Field(default_factory=list)
     # Stored in its own column; goes up by 1 with every save (stale-save protection, rule R7).
     revision: int = Field(default=1, ge=1)
 

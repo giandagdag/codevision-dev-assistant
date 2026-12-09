@@ -13,6 +13,7 @@ from agents.da_reply_reader import read_json_object
 from agents.da_rule_conflicts import (
     keep_real_conflicts,
     keep_real_gaps,
+    merge_same_fix,
     plain_conflicts,
     rulebook_text,
     texts_of,
@@ -92,7 +93,7 @@ def run_rule_check(
     ) else []
     return RuleCheckResult(
         ran=True,
-        conflicts=titled(_merge(plain, found), rulebook),
+        conflicts=merge_same_fix(titled(_merge(plain, found), rulebook)),
         gaps=keep_real_gaps([g for g in gaps if g], record, rulebook, answered_gaps),
     )
 
