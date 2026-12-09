@@ -179,13 +179,11 @@ def test_decision_locks_the_text_box_and_shows_the_choices(settings):
     view = da_play.to_decision(settings)
     tree = page.render_workspace(view)
     assert view.input_mode == "choices"
-    # The buttons stay and the text box opens for "Other, type here" (W3).
-    assert by_id(tree, page.TEXT_ID).disabled is False
-    assert by_id(tree, page.TEXT_ID).placeholder == "Other, type here"
-    assert by_id(tree, page.SEND_ID).disabled is False
-    options = [b.children for b in choice_buttons(tree)]
-    assert options == view.choices and flow.HELP_OPTION == options[-1]
-    assert [b.id["index"] for b in choice_buttons(tree)] == list(range(len(options)))
+    # G12 F1: the popup asks the decision; its old buttons are not drawn and Send waits.
+    assert view.choices and view.open_questions == 1  # the engine still knows its choices
+    assert [b.children for b in choice_buttons(tree)] == [flow.HELP_OPTION]  # help stays
+    assert by_id(tree, page.SEND_ID).disabled is True
+    assert by_id(tree, page.TEXT_ID).placeholder == "Answer the open question first"
     assert "Clarification required: 1 open item" in all_text(tree)
 
 
@@ -242,6 +240,7 @@ def test_senior_stop_is_locked_and_shows_why(settings):
             "choices": [],
             "prompt": flow.SENIOR_MESSAGE,
             "custom_choice_allowed": False,
+            "open_questions": 0,  # a senior stop has no popup
         }
     )
     tree = page.render_workspace(waiting)

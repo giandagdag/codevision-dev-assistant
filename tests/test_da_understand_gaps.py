@@ -10,7 +10,6 @@ from agents.da_rule_check_agent import COULD_NOT_RUN
 from agents.da_rule_conflicts import keep_real_gaps
 from agents.da_understand_rules import (
     ADD_CRITERION_PREFIX,
-    CHANGE_MYSELF_PREFIX,
     NOT_NEEDED_PREFIX,
 )
 from db_table_functions.db_tbl_da_audit import list_audit_events
@@ -68,9 +67,8 @@ def test_g9_9_an_open_gap_refuses_confirm_and_the_chat_shows_it(settings):
 
     assert after.request.status != "CONFIRMED_FOR_DISCOVERY"
     assert "Gap: no arguments. What should it do with no arguments?" in after.messages[-1].text
-    assert after.choices[:3] == [
-        f"{ADD_CRITERION_PREFIX}1", f"{CHANGE_MYSELF_PREFIX}1", f"{NOT_NEEDED_PREFIX}1"
-    ]  # fmt: skip
+    # G12 Q4: the popup asks; the numbered rows of buttons are gone.
+    assert after.choices == [] and after.open_questions == 1
 
 
 def test_g9_9b_add_this_criterion_runs_the_check_again_then_confirm_works(settings):

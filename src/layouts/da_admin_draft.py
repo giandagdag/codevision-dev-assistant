@@ -9,6 +9,7 @@ from datetime import datetime
 
 import dash_mantine_components as dmc
 
+from agents.da_admin_job import progress_line, stalled_line
 from agents.da_admin_scheduler import sgt
 from agents.da_rule_draft import is_out_of_date, out_of_date_text
 from layouts.da_admin_common import act_id
@@ -19,12 +20,16 @@ ACTION_DISCARD = "discard"
 ACTION_REPLACE = "replace-draft"
 
 CHECK_IMPACT_LABEL = "Check impact"
+ACTION_PUBLISH_NOW = "publish-now"
+ACTION_PUBLISH_NOW_YES = "publish-now-yes"  # the answer to the confirm question
+PUBLISH_NOW_LABEL = "Publish now"
 EDIT_BAR_DRAFT_TEXT = "Nothing changes for developers until you publish."
 FIND_PATTERN_HINT = (
     "Find pattern (optional): exact text that breaks the rule, one per line, "
     "for example #FF0000. Start a line with re: for a regular expression."
 )
 DRAFT_MARK = "(draft)"
+BANNER_LINE_TYPE = "adm-draft-line"  # one per tab; the poll writes to all that are on the page
 ACTION_RUN_REPORT = "run-report"
 RUN_REPORT_LABEL = "Run report"
 DOWNLOAD_LABEL = "Download report"
@@ -58,8 +63,20 @@ def download_button(report_id: str, label: str = DOWNLOAD_LABEL):
     )
 
 
+def banner_line(draft: dict, status: dict, now: datetime | None = None) -> str:
+    """Fix G14 I6: the job panel's line while the report runs; once the stall check has marked it
+    failed, the line it wrote (I5)."""
+    state = draft.get("report_state", "none")
+    if state == "failed":
+        return draft.get("report_reason", "")
+    if state != "running" or status.get("mode") != "impact":
+        return ""
+    return stalled_line(status, now) or progress_line(status, now)
+
+
 def draft_banner(
-    tab: str, draft: dict, active_number: int, report_state: str = "none", pdf_ready: bool = False
+    tab: str, draft: dict, active_number: int, report_state: str = "none", pdf_ready: bool = False,
+    status: dict | None = None,
 ):
     """D4: who and when, the impact report state, and Publish and Discard. Out of date (D3):
     the words of a stale save and no Publish. `pdf_ready`: the report's PDF can be downloaded."""
@@ -69,6 +86,11 @@ def draft_banner(
         f"Impact report: {REPORT_WORDS.get(report_state, report_state)}."
     )
     parts: list = [dmc.Text(line, size="sm", fw=600)]
+    # always drawn (empty when no report runs) so the poll has somewhere to write when one starts
+    parts.append(dmc.Text(
+        banner_line({**draft, "report_state": report_state}, status or {}), size="sm",
+        id={"type": BANNER_LINE_TYPE, "tab": tab},
+    ))
     if report_state == "waiting" and draft.get("report_reason"):
         parts.append(dmc.Text(draft["report_reason"], size="sm"))
     if stale:

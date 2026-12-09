@@ -13,6 +13,8 @@ da-ws-pack. Every rule lives in da_workspace_flow and da_workspace_checks (rule 
 only moves data. Like the page callbacks, the functions are at the top so tests can call them.
 """
 
+import uuid
+
 from dash import ALL, Input, Output, State, no_update
 from dash.exceptions import PreventUpdate
 from pydantic import ValidationError
@@ -23,6 +25,7 @@ from agents import da_enhance_flow as enhance_flow
 from agents import da_refine_flow as refine_flow
 from agents import da_workspace_flow as flow
 from callbacks.screen_callbacks.da_handoff_callbacks import final_check_from_facts
+from da_logging import get_logger
 from db_table_functions.da_db import DatabaseBusyError
 from db_table_functions.db_tbl_da_build import BuildError
 from db_table_functions.db_tbl_da_understand import UnderstandError
@@ -107,6 +110,20 @@ def handle_workspace_event(settings, event, ctx, refresh):
     except SHOWN_ERRORS as error:
         # Nothing was written. The message says why.
         return no_update, no_update, no_update, str(error)
+    except PreventUpdate:
+        raise
+    except Exception:  # G13 U3 (as G12 P2): a code and a log line, never a stuck blank screen
+        return no_update, no_update, no_update, _unexpected_failure("folder event", ctx)
+
+
+def _unexpected_failure(where: str, ctx) -> str:
+    code = f"DA-E-{uuid.uuid4().hex[:4].upper()}"
+    request_id = (ctx or {}).get("request_id")
+    get_logger(__name__).exception("Workspace %s failed (%s) for %r", where, code, request_id)
+    return (
+        f"Something went wrong with your folder ({code}). Nothing was lost. Send this code and "
+        "the terminal lines to the Developer Assistant team."
+    )
 
 
 def _dispatch(settings, event: dict, request_id: str, revision: int, refresh: int, ctx=None):
@@ -250,6 +267,10 @@ def finish_workspace_write(settings, report, event, ctx, refresh):
         return no_update, UNEXPECTED
     except SHOWN_ERRORS as error:
         return no_update, str(error)
+    except PreventUpdate:
+        raise
+    except Exception:  # G13 U3
+        return no_update, _unexpected_failure("folder write", ctx)
     return (refresh or 0) + 1, ""
 
 

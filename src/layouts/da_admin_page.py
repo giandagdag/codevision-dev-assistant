@@ -21,6 +21,7 @@ from agents.da_admin_forms import rule_counter_text
 from agents.da_admin_modules import module_paths
 from agents.da_admin_sonar import SAMPLE_BANNER, load_snapshot, sample_with_mapping, source_pill
 from agents.da_admin_watch import IDLE_MS, START_STATE
+from agents.da_installed_packages import installed_packages
 from agents.da_sonar_client import NOT_CONNECTED, sonar_configured
 from configs.da_config import load_settings
 from layouts.da_admin_build_tab import (  # noqa: F401 (callbacks and tests import these)
@@ -71,7 +72,13 @@ from layouts.da_admin_catalog_tab import (  # noqa: F401 (callbacks and tests im
     queue_block,
     queue_button_id,
 )
-from layouts.da_admin_coding_tab import golden_cards, library_chips, rule_panel_div
+from layouts.da_admin_coding_tab import (
+    NOTES_TITLE,
+    golden_cards,
+    installed_card,
+    library_chips,
+    rule_panel_div,
+)
 from layouts.da_admin_common import (  # noqa: F401 (some are re-exported for the callbacks)
     ADMIN_TABS,
     CODE_COLUMNS,
@@ -105,11 +112,13 @@ from layouts.da_admin_common import (  # noqa: F401 (some are re-exported for th
     word_chips,
 )
 from layouts.da_admin_draft import (  # noqa: F401 (callbacks and tests import these)
+    ACTION_PUBLISH_NOW,
     CHECK_IMPACT_LABEL,
     DRAFT_MARK,
     EDIT_BAR_DRAFT_TEXT,
     FIND_PATTERN_HINT,
     IMPACT_FILE_ID,
+    PUBLISH_NOW_LABEL,
 )
 from layouts.da_admin_history_tab import (  # noqa: F401 (callbacks import these)
     HIST_CANCEL,
@@ -120,6 +129,7 @@ from layouts.da_admin_history_tab import (  # noqa: F401 (callbacks import these
     HIST_UNDO,
     HIST_UNDO_OK,
     HIST_VIEW,
+    SUMMARY_DOWNLOAD_TYPE,
     hist_id,
     history_view,
     pick_id,
@@ -380,6 +390,13 @@ def _buttons(tab: str, version: RulebookVersion, editable: bool):
                 dmc.Group(
                     [
                         dmc.Button(save_label, id=act_id(tab, ACTION_SAVE)),
+                        *(
+                            [dmc.Button(
+                                PUBLISH_NOW_LABEL, id=act_id(tab, ACTION_PUBLISH_NOW),
+                                variant="light",
+                            )]
+                            if is_draft_tab else []
+                        ),
                         dmc.Button("Cancel", id=act_id(tab, ACTION_CANCEL), variant="default"),
                     ]
                 ),
@@ -669,7 +686,7 @@ def _coding_extras(
     # The picker lists the index plus each example's own path (it may have left the index).
     picks = sorted({*(modules or []), *(g.get("module_path", "") for g in golden)} - {""})
     libraries = admin_card(
-        "Approved libraries",
+        NOTES_TITLE,
         list_table(TAB_CODING, "approved_libraries", (TEXT_COLUMN,), _text_rows(approved), True)
         if editable
         else library_chips(approved),
@@ -760,7 +777,7 @@ def _coding_extras(
         "Libraries",
         dmc.Stack(
             [
-                dmc.Text("Approved libraries", fw=600, size="sm"),
+                dmc.Text(NOTES_TITLE, fw=600, size="sm"),
                 library_chips(approved),
                 dmc.Text("Blocked imports", fw=600, size="sm", mt="xs"),
                 library_chips(blocked, blocked=True),
@@ -771,7 +788,8 @@ def _coding_extras(
     )
     # Libraries and the severity map are short, so they share the right column next to the tall
     # golden examples; the SonarQube table is wide, so it gets the full width underneath.
-    return [card_grid([golden_window], [library_window, severity]), advice, checks]
+    installed = installed_card(installed_packages(load_settings()))
+    return [card_grid([golden_window], [library_window, installed, severity]), advice, checks]
 
 
 def _sonar_map(policy: Policy, editable: bool, draft: dict | None):

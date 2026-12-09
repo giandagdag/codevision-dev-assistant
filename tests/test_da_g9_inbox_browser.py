@@ -44,7 +44,11 @@ class ConflictClient:
     def complete(self, prompt, system=None):
         if prompt.startswith("You are the design advisor"):  # G10: the Excel demo names a "how"
             return LLMReply(text='{"advice": []}', provider="fake", model="fake")
-        found = [{"criterion": self.criterion, "rule": "CV-PY-001", "why": "Not plain", "fix": "x"}]
+        # The fix has a new quoted text, so it is not a pure reword (G13 L7).
+        found = [
+            {"criterion": self.criterion, "rule": "CV-PY-003", "why": "Not plain",
+             "fix": "Print 'No input'"}
+        ]  # fmt: skip
         return LLMReply(text=json.dumps({"conflicts": found}), provider="fake", model="fake")
 
 
@@ -126,7 +130,7 @@ def test_g9_3_the_senior_approves_an_exception_on_the_inbox_screen(
     _senior_decides(make_live_page, url, "Approve exception", "Fine for this screen")
 
     record = get_session(settings.db_path, request_id).record
-    assert (criterion, "CV-PY-001") in excepted_pairs(record)
+    assert (criterion, "CV-PY-003") in excepted_pairs(record)
     assert "approved by ann" in record.exceptions[0]
 
 
@@ -150,7 +154,11 @@ def test_f1_the_gap_buttons_work_on_the_screen(make_live_page, settings, serve, 
 
     page.get_by_role("button", name=flow.PROCEED_OPTION, exact=True).click(timeout=WAIT_MS)
     page.get_by_text("Gap: no arguments").first.wait_for(timeout=WAIT_MS)
-    page.get_by_role("button", name="Add this criterion 1", exact=True).click()
+    # G12 Q1: the question popup asks, one question at a time; one gap is one question.
+    page.get_by_text("Question 1 of 1").wait_for(timeout=WAIT_MS)
+    page.get_by_text("Add the suggested criterion (Recommended)").click()
+    page.get_by_role("button", name="Finish", exact=True).click()
+    page.get_by_text("Your answers:").first.wait_for(timeout=WAIT_MS)
     page.get_by_role("button", name=flow.PROCEED_OPTION, exact=True).click(timeout=WAIT_MS)
 
     deadline = time.time() + 15

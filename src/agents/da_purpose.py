@@ -31,6 +31,14 @@ OUTPUT_VERBS = ("create", "creates", "generate", "generates", "produce", "produc
 # P2: the open decision. Button label -> field value (the "none" answer is for requests that
 # produce no output, which are never asked).
 PURPOSE_QUESTION = "Who or what reads the output of this request?"
+PURPOSE_REASON = (
+    "This decides the file's format, for example JSON for another program "
+    "or markdown for a person."
+)
+FILE_WORDS = (
+    "file", "files", "folder", "document", "documents", "format", "markdown", "json", "csv",
+    "excel", "xlsx", "pdf", "txt", "report file",
+)  # fmt: skip
 PURPOSE_CHOICES = {
     "An AI search or the knowledge base": "ai_search",
     "Another program": "program",
@@ -75,9 +83,17 @@ def produces_output(record: RequestRecord) -> bool:
     return bool(record.outputs.strip()) or any(_has_word(_text(record), v) for v in OUTPUT_VERBS)
 
 
+def writes_file(record: RequestRecord) -> bool:
+    """G12 Q8: the request writes a file or document, not just a value a function returns."""
+    # File words count in Outputs; whole text only if Outputs is empty ("read a file" is input).
+    text = record.outputs.lower() if record.outputs.strip() else _text(record)
+    return produces_output(record) and any(_has_word(text, word) for word in FILE_WORDS)
+
+
 def needs_purpose_question(record: RequestRecord) -> bool:
-    """P2: the request writes output and nothing says who reads it."""
-    return not record.output_consumer and produces_output(record)
+    """P2: the request writes a file and nothing says who reads it. An answer already given stays
+    (output_consumer is set), so old answered requests are never asked again."""
+    return not record.output_consumer and writes_file(record)
 
 
 def with_consumer(record: RequestRecord) -> RequestRecord:

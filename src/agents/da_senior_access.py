@@ -34,3 +34,13 @@ def is_senior(settings: Settings, user_id: str) -> bool:
     if not who:
         return False
     return who in settings.senior_ids or who in catalog_senior_labels(settings)
+
+
+def is_inbox_admin(settings: Settings, user_id: str) -> bool:
+    """G13 K4: an Admin who is no senior may open the Inbox and answer package install asks only."""
+    who = (user_id or "").strip()
+    return bool(who) and who in settings.admin_ids
+
+
+def can_open_inbox(settings: Settings, user_id: str) -> bool:
+    return is_senior(settings, user_id) or is_inbox_admin(settings, user_id)

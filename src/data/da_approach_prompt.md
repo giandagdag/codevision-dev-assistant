@@ -68,5 +68,5 @@ Rules:
 - A design choice is a real either-or question only the developer can answer, with 2 or 3 options.
   Never recommend an option. Do not ask a question that was already answered. An option label is
   the short button text (under 60 characters); the detail says what it means.
-- libraries: standard library names, or names from the approved list only. List libraries by their
+- libraries: standard library names, or names of installed packages only. List libraries by their
   top-level import name (for example xml, not xml.etree.ElementTree).

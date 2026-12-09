@@ -111,19 +111,42 @@ def blocks(session: UnderstandSession, result: AdvisorResult | None) -> bool:
     return bool(gate_lines(session))
 
 
-def advice_line(item: AdviceItem) -> str:
-    """The A6 line, from constants: the AI's words fill only why and trade-off."""
-    who = READERS.get(item.consumer, NO_READER)
+def groups(session: UnderstandSession) -> list[list[AdviceItem]]:
+    """G13 A1: open advice, with items that have the same asked and suggest (ignoring case) in one
+    group, in the order they first appear. Nothing stored is changed: old saved duplicates merge
+    only when drawn, and each item is still applied to its own place."""
+    found: dict[tuple[str, str], list[AdviceItem]] = {}
+    for item in open_advice(session):
+        found.setdefault((item.asked.lower(), item.suggest.lower()), []).append(item)
+    return list(found.values())
+
+
+def places_text(places: list[str]) -> str:
+    """"SUMMARY", "SUMMARY and DD-1", "SUMMARY, DD-1 and AC-2"."""
+    return places[0] if len(places) == 1 else f"{', '.join(places[:-1])} and {places[-1]}"
+
+
+def advice_line(item: AdviceItem, group: list[AdviceItem] | None = None) -> str:
+    """The A6 line, from constants: the AI's words fill only why and trade-off. A2: with no known
+    reader there is no "Since" part."""
+    about = places_text([i.about for i in group or [item]])
+    who = READERS.get(item.consumer)
+    since = f"Since {who}, I" if who else "I"
     tag = RULE_TAG.format(rule=item.rule) if item.rule != "none" else AI_TAG
     return (
-        f"You asked for {item.asked} ({item.about}). Since {who}, I suggest {item.suggest}: "
+        f"You asked for {item.asked} ({about}). {since} suggest {item.suggest}: "
         f"{item.why.rstrip('. ')}. Trade-off: {item.trade_off.rstrip('. ')}. {tag}"
     )
 
 
+def group_by_key(session: UnderstandSession, key: str) -> list[AdviceItem]:
+    """Every open item the popup question with this key stands for (empty when it is gone)."""
+    return next((g for g in groups(session) if question_key(g[0]) == key), [])
+
+
 def gate_lines(session: UnderstandSession) -> list[str]:
     """The lines that stop Confirm: each open advice, or the could-not-run line."""
-    lines = [advice_line(item) for item in open_advice(session)]
+    lines = [advice_line(g[0], g) for g in groups(session)]
     if check_failed(session):
         lines.append(COULD_NOT_RUN)
     return lines
@@ -138,11 +161,13 @@ def keep_buttons(session: UnderstandSession) -> list[str]:
 
 
 def buttons(session: UnderstandSession) -> list[str]:
-    """Per open advice: Switch or Keep. After a failure: try again or skip (advice never blocks a
-    request for good)."""
-    pairs = zip(switch_buttons(session), keep_buttons(session), strict=True)
-    out = [button for pair in pairs for button in pair]
-    return out + [TRY_AGAIN_ADVICE, SKIP_ADVICE] if check_failed(session) else out
+    """G13 Q3: Switch and Keep live in the question popup, so no chat buttons for open advice.
+    After a failure: try again or skip (advice never blocks a request for good)."""
+    return [TRY_AGAIN_ADVICE, SKIP_ADVICE] if check_failed(session) else []
+
+
+def question_key(item: AdviceItem) -> str:
+    return f"advice:{item.about}:{item.asked}"
 
 
 def item_for(session: UnderstandSession, option: str, prefix: str) -> AdviceItem | None:

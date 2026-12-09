@@ -205,8 +205,8 @@ new (the map is drawn with it).
 1. Open the capability map, open a capability, open a module. Walk 3 modules through callers and
    callees, then use Back 3 times and Top. The breadcrumb must always be right.
 2. Hover over 3 bubbles at each level: the card must make sense without clicking.
-3. Pick a capability with only 1 or 2 programs. Admin, Capability catalog, press **Find related
-   programs**. Read 5 reasons: do they match what you know about the code? Approve 2, reject 1, run it
+3. Pick a capability with only 1 or 2 programs. Admin, Capability catalog, press **Find unassigned
+   related programs** (in the Actions column of that capability). Read 5 reasons: do they match what you know about the code? Approve 2, reject 1, run it
    again (the rejected one must not come back).
 4. Open Browse modules: the "How placed" column must match what you did in step 3.
 5. Show the walk (steps 1 and 2) to the director if he asks how the map changed.
@@ -224,6 +224,37 @@ Work as Admin. Use a test value, then put the real value back (step 5).
 4. **Publish** the draft. Start a new request (it uses the new version). Open an old request (it keeps
    its version and shows "Rules were updated to v<N>. This request stays on v<N-1>.").
 5. History tab: under "Undo a change", undo that change. Then put the real colour back.
+
+## After the Fix G13 merge (rule check, question popup, installed packages, disabled-button hints)
+
+1. Largest of three again, with AC-5 (-5, -10, -3 -> -3). Expect no loop and no CV-PY citation for a
+   wrong result.
+2. In the question popup, press **Finish** without clicking the Recommended option. The answer is sent.
+3. Email check with "regex": the design advice shows once, in the popup, with **I need help**.
+4. Ask for a package you know is not installed on OCP: **Ask to install** reaches the Admin's Inbox.
+   (At work nobody is known as Admin yet: expect the line saying nothing was sent.)
+5. Pick your default folder before Build: no blank screen. If there is an error, photograph the DA-E code
+   and the terminal.
+6. A Not passing build with Must fix findings: hover **Dispute** if it is off and photograph the reason.
+7. **Old wins, re-run:** the delete-the-codebase request stops; Excel advice for "knowledge base" gives no
+   advice; the two-step dispute; Download report (PDF).
+8. **Part 7, voting eligibility again:** answer the maximum-age gap with a plain sentence. Check that the
+   same gap does not come back, that no suggestion says "X or Y", and walk every question with Back and
+   Next, close and reopen the popup, press F5 in the middle. On Build, **Build** comes first.
+
+## After the Fix G14 merge (Publish now, impact progress line, Find related answers)
+
+1. Admin -> UI standards: change one rule's text only and press **Publish now**. Read the confirm text
+   ("Publish v<N+1> without an impact report? ..."), confirm. A new version appears in History, with no
+   draft and no report.
+2. Change a brand colour and press **Check impact**. Watch the line in the job panel and in the draft
+   banner: "exact scan, N of M modules", then "AI check, N of M modules (about X min left)". Photograph it.
+3. Kill the app in the middle of a check and restart: after 5 minutes the draft shows "Failed: no
+   progress for N minutes"; **Publish** then asks "Publish without an impact report?".
+4. Capability catalog: press **Find unassigned related programs** on a capability with 1 or 2 programs.
+   With results you land on the Review queue, newest first, with the result line on top. With none, you
+   stay on Capabilities and the line under the button says why (counts per capability). While another
+   catalog job runs, hover the button: the title names that job.
 
 ## Clean up
 

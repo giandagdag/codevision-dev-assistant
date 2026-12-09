@@ -1,6 +1,8 @@
 """Coding standards, read view (fix 11-1, L3): rule list on the left 2/3, the rule card of the
 selected row on the right 1/3. Click a row to see its card. Imports da_admin_common only."""
 
+from datetime import UTC, datetime
+
 import dash_mantine_components as dmc
 from dash import html
 
@@ -12,6 +14,7 @@ from layouts.da_admin_common import word_chips
 from layouts.da_admin_ui_standards import fires_text, severity_pill
 from styles import da_admin_styles as pal
 from styles import da_styles
+from web.da_web_components import format_singapore_time
 
 GOLDEN_CHANGE_TYPE = "adm-golden-change"
 RULE_PICK_TYPE = "adm-rule-pick"
@@ -115,6 +118,51 @@ def rule_panel(rules: list[dict], fires: dict[str, int], selected: str | None = 
 def library_chips(words: list[str], blocked: bool = False):
     """Approved libraries as grey chips, blocked imports as red chips (read view)."""
     return word_chips(words, pal.pill_style("red") if blocked else None)
+
+
+INSTALLED_SEARCH_ID = "adm-installed-search"
+INSTALLED_AGAIN_BTN = "adm-installed-again"
+INSTALLED_LIST_ID = "adm-installed-list"
+NOTES_TITLE = "Notes (no longer used for checks)"
+
+
+def installed_view(found, query: str = ""):
+    """K7: the packages the test Python has (name, version) and when they were read. Read only."""
+    if found.error:
+        return dmc.Text(found.error, size="xs", c=da_styles.MUTED)
+    words = (query or "").strip().lower()
+    shown = [p for p in found.packages if words in p.name.lower() or words in p.import_name.lower()]
+    stamp = format_singapore_time(datetime.fromtimestamp(found.read_at, UTC))
+    # Package names are data, drawn in Code boxes like other code (the AF-2 label scan skips them).
+    rows = [dmc.Code(f"{p.name} {p.version}".strip()) for p in shown]
+    return dmc.Stack(
+        [
+            dmc.Text(f"{len(shown)} of {len(found.packages)} shown. Read at {stamp}.", size="xs"),
+            dmc.ScrollArea(dmc.Stack(rows or [dmc.Text("No match.", size="xs")], gap=0), h=200),
+        ],
+        gap=4,
+    )
+
+
+def installed_card(found):
+    """The card with the search box, Check again and the list (the callback redraws the list)."""
+    return admin_card(
+        "Installed on the server",
+        html.Div(
+            [
+                dmc.Group(
+                    [
+                        dmc.TextInput(
+                            id=INSTALLED_SEARCH_ID, placeholder="Search", size="xs", debounce=300
+                        ),
+                        dmc.Button("Check again", id=INSTALLED_AGAIN_BTN, size="xs"),
+                    ]
+                ),
+                html.Div(installed_view(found), id=INSTALLED_LIST_ID),
+            ]
+        ),
+        "📦",
+    )
 
 
 def golden_cards(examples: list[dict]):

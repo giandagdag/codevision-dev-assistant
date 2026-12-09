@@ -37,7 +37,9 @@ def _check_header(page, view):
     assert page.locator("#da-home-link").count() == 1
     assert page.get_by_text(view.request.title).count() >= 1
     assert page.get_by_text(HOME_SUBTITLE).count() == 0
-    assert view.choices and page.get_by_role("button", name=view.choices[0]).count() >= 1
+    # G12 F1: the decision is asked in the popup (the first option is the recommended one)
+    page.get_by_text("Question 1 of 1").wait_for(timeout=5000)
+    assert page.get_by_text(f"{view.choices[0]} (Recommended)").count() >= 1
 
 
 def test_direct_address(make_live_page, live):
@@ -57,6 +59,7 @@ def test_home_then_reopen(make_live_page, live):
     base, view = live
     page = make_live_page(f"{base}?request={view.request.request_id}")
     _check_header(page, view)
+    page.keyboard.press("Escape")  # close the question popup; its overlay covers the page
     page.locator("#da-home-link").click()
     page.locator(f"a[href='?request={view.request.request_id}']").first.click()
     _check_header(page, view)

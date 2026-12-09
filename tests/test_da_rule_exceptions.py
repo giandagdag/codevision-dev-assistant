@@ -6,6 +6,7 @@ import pytest
 
 from agents import da_understand_flow as flow
 from agents.da_llm_client import LLMReply
+from agents.da_question_popup import ASK_SENIOR, open_questions
 from agents.da_rule_exception_actions import approve_exception, reject_exception
 from agents.da_senior_actions import SeniorActionError
 from agents.da_understand_rules import ASK_EXCEPTION_PREFIX, excepted_pairs
@@ -14,6 +15,11 @@ from db_table_functions.db_tbl_da_audit import list_audit_events
 from db_table_functions.db_tbl_da_escalation import ensure_escalation_tables, read_escalations
 from db_table_functions.db_tbl_da_understand import UnderstandError, get_session
 from tests import da_play
+
+
+def _asks_a_senior(settings, view) -> bool:
+    session = get_session(settings.db_path, view.request.request_id)
+    return any(o.label == ASK_SENIOR for q in open_questions(session) for o in q.options)
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
 
@@ -31,7 +37,11 @@ class ConflictClient:
     def complete(self, prompt, system=None):
         if prompt.startswith("You are the design advisor"):  # G10: the Excel demo names a "how"
             return LLMReply(text='{"advice": []}', provider="fake", model="fake")
-        found = [{"criterion": self.criterion, "rule": "CV-PY-001", "why": "Not plain", "fix": "x"}]
+        # The fix has a new quoted text, so it is not a pure reword (G13 L7).
+        found = [
+            {"criterion": self.criterion, "rule": "CV-PY-003", "why": "Not plain",
+             "fix": "Print 'No input'"}
+        ]  # fmt: skip
         return LLMReply(text=json.dumps({"conflicts": found}), provider="fake", model="fake")
 
 
@@ -65,7 +75,7 @@ def _ask(settings, view, text=REASON):
 def test_the_third_button_is_offered(settings):
     view, _ = _at_conflict(settings)
 
-    assert f"{ASK_EXCEPTION_PREFIX}1" in view.choices
+    assert _asks_a_senior(settings, view)  # G12: the popup offers it, not a numbered button
 
 
 def test_a_short_reason_is_refused_and_nothing_is_written(settings):
@@ -84,7 +94,7 @@ def test_asking_opens_one_inbox_item_and_the_request_waits(settings):
 
     row = _rows(settings, view.request.request_id)[0]
     assert row.triggers == ["rule_exception"] and row.outcome == "open"
-    assert (row.exception_asks[0].criterion, row.exception_asks[0].rule) == (criterion, "CV-PY-001")
+    assert (row.exception_asks[0].criterion, row.exception_asks[0].rule) == (criterion, "CV-PY-003")
     assert after.request.status == "ESCALATION_REQUIRED"
     events = [e.event_type for e in list_audit_events(settings.db_path, view.request.request_id)]
     assert "rule_exception_asked" in events
@@ -98,9 +108,9 @@ def test_approve_writes_an_rx_line_and_the_conflict_stops_blocking(settings):
     approve_exception(settings, row.escalation_id, row.revision, "senior1", "Fine for this screen")
 
     session = get_session(settings.db_path, view.request.request_id)
-    assert session.record.exceptions[0].startswith("RX-1: CV-PY-001 allowed for " + criterion)
+    assert session.record.exceptions[0].startswith("RX-1: CV-PY-003 allowed for " + criterion)
     assert "approved by senior1" in session.record.exceptions[0]
-    assert (criterion, "CV-PY-001") in excepted_pairs(session.record)
+    assert (criterion, "CV-PY-003") in excepted_pairs(session.record)
     done = flow.choose_option(
         settings, view.request.request_id, flow.PROCEED_OPTION, session.revision,
         client=ConflictClient(criterion),
@@ -121,7 +131,7 @@ def test_reject_returns_the_request_with_the_conflict_still_open(settings):
     assert session.record.exceptions == []
     after = flow.get_understand_view(settings, view.request.request_id)
     assert after.request.status != "ESCALATION_REQUIRED"
-    assert f"{ASK_EXCEPTION_PREFIX}1" in after.choices
+    assert _asks_a_senior(settings, after)
 
 
 def _add_get_help(settings, request_id):
@@ -176,7 +186,7 @@ def test_the_inbox_shows_approve_and_reject_and_the_action_runs(make_settings):
 
     assert line == f"Exception approved on {view.request.request_id}"
     session = get_session(settings.db_path, view.request.request_id)
-    assert (criterion, "CV-PY-001") in excepted_pairs(session.record)
+    assert (criterion, "CV-PY-003") in excepted_pairs(session.record)
 
 
 def test_a_note_is_required(settings):

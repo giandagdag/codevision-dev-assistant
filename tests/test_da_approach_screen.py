@@ -99,7 +99,7 @@ def test_the_approach_tab_shows_each_section_in_order(settings, request_id):
         by_id(tree, "da-design-decisions")
     )
     libraries = all_text(by_id(tree, "da-libraries"))
-    assert "openpyxl" in libraries and "Not found in Discover" in libraries
+    assert "csv" in libraries and "Not found in Discover" in libraries
     assert "9 cases cover 7 of 7 criteria" in all_text(by_id(tree, "da-test-cover"))
     gate = all_text(by_id(tree, "da-gate"))
     for name in ("Request confirmed", "Discover done", "Approach confirmed", "Test plan accepted"):

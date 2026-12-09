@@ -12,7 +12,13 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 
-from agents.da_escalation_routing import route_for
+from agents.da_escalation_routing import (
+    NO_ADMIN_LINE,
+    NOBODY_LINE,
+    admin_route,
+    route_for,
+    with_admin_fallback,
+)
 from agents.da_escalation_triggers import (
     DISPUTE_OFF_MESSAGE,
     GET_HELP_OFF_MESSAGE,
@@ -29,7 +35,14 @@ from db_table_functions.db_tbl_da_escalation import (
 from db_table_functions.db_tbl_da_requests import read_request
 from db_table_functions.db_tbl_da_rulebook import active_version_on, version_on
 from db_table_functions.db_tbl_da_understand import add_message
-from pydantic_classes.da_escalation_models import UNASSIGNED, EscalationRow, Route, TriggerDecision
+from pydantic_classes.da_escalation_models import (
+    ADMIN_LABEL,
+    NOBODY,
+    UNASSIGNED,
+    EscalationRow,
+    Route,
+    TriggerDecision,
+)
 from pydantic_classes.da_models import STATUS_HANDED_OFF
 from pydantic_classes.da_rulebook_models import EscalationTrigger
 
@@ -83,7 +96,11 @@ def escalate(
         return _add_reason(conn, open_row, decision, now)
     if status_blocks_triggers(request.status):
         return EscalationResult()
-    row = _new_row(conn, request_id, request.status, decision, open_item, now)
+    package = decision.trigger == "package_install"  # K4: Admin only, no senior step
+    route = admin_route() if package else route_request(conn, request_id)
+    if route.senior_label == NOBODY:  # G13 Q5: nothing is sent and nothing is locked
+        return _nobody(conn, request_id, decision, route, now)
+    row = _new_row(request_id, request.status, decision, open_item, route)
     saved = insert_escalation(conn, row, now)
     insert_audit_event(
         conn, request_id, "system", "escalation_opened",
@@ -120,8 +137,20 @@ def _add_reason(conn, open_row: EscalationRow, decision: TriggerDecision, now: d
     return EscalationResult(reason_added=True, row=saved)
 
 
-def _new_row(conn, request_id, from_status, decision, open_item, now) -> EscalationRow:
-    route = route_request(conn, request_id)
+def _nobody(conn, request_id: str, decision: TriggerDecision, route: Route, now: datetime):
+    """Reported as `switched_off` so every caller leaves the request unlocked, as for a switch."""
+    insert_audit_event(
+        conn, request_id, "system", "escalation_nobody",
+        {"trigger": decision.trigger, "capability": route.capability}, now,
+    )  # fmt: skip
+    line = NOBODY_LINE.format(capability=route.capability or "this capability")
+    if decision.trigger == "package_install":
+        line = NO_ADMIN_LINE
+    add_message(conn, request_id, "assistant", line, now)
+    return EscalationResult(switched_off=True)
+
+
+def _new_row(request_id, from_status, decision, open_item, route: Route) -> EscalationRow:
     return EscalationRow(
         request_id=request_id,
         triggers=[decision.trigger],
@@ -141,9 +170,10 @@ def route_request(conn: sqlite3.Connection, request_id: str) -> Route:
     senior from the ACTIVE rulebook (a senior who left should not keep getting escalations)."""
     active = active_version_on(conn)
     if active is None:
-        return Route()
+        return with_admin_fallback(Route())
     capabilities = active.rulebook.policy.capabilities
-    return route_for(capabilities, _target_capability(conn, request_id), _planned(conn, request_id))
+    target, planned = _target_capability(conn, request_id), _planned(conn, request_id)
+    return with_admin_fallback(route_for(capabilities, target, planned))
 
 
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
@@ -174,7 +204,12 @@ def _planned(conn: sqlite3.Connection, request_id: str) -> list[str]:
 
 
 def _senior_line(trigger: str, row: EscalationRow) -> str:
-    who = "nobody is named yet" if row.senior_label == UNASSIGNED else row.senior_label
-    asked = f"Your senior ({who}) has been asked to look at this request."
+    if trigger == "package_install":
+        asked = "An Admin has been asked to install the package on the server."
+    elif row.senior_label == ADMIN_LABEL:  # no senior or backup named: the Admin users
+        asked = "No senior is named for this capability, so the Admin users have been asked."
+    else:
+        who = "nobody is named yet" if row.senior_label == UNASSIGNED else row.senior_label
+        asked = f"Your senior ({who}) has been asked to look at this request."
     lead = AUTOMATIC_LINES.get(trigger, "")
     return f"{lead} {asked}".strip()

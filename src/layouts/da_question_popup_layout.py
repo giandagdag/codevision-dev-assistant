@@ -1,0 +1,123 @@
+"""Fix G12 Q1: the question popup. One question at a time, recommended answer first.
+
+Like a 5250 prompt panel that walks through its fields: "Question 2 of 4", Back and Next, and an
+answer can be changed before the end. This file only draws; the callbacks come in step 14c.
+All words are constants, so the label scan can read them.
+"""
+
+import dash_mantine_components as dmc
+from dash import dcc
+
+from agents.da_question_popup import Option, Question
+from pydantic_classes.da_request_record_models import QuestionAnswer
+
+QUESTION_MODAL_ID = "da-question-modal"
+QUESTION_OPTIONS_ID = "da-question-options"
+QUESTION_TEXT_ID = "da-question-text"
+QUESTION_ERROR_ID = "da-question-error"
+QUESTION_BACK_ID = "da-question-back"
+QUESTION_NEXT_ID = "da-question-next"
+QUESTION_REOPEN_ID = "da-question-reopen"
+QUESTION_KEY_ID = "da-question-key"
+
+TITLE_TEXT = "Question {number} of {total}"
+BACK_LABEL = "Back"
+NEXT_LABEL = "Next"
+FINISH_LABEL = "Finish"
+REASON_BOX_LABEL = "Your reason (at least 10 characters)"
+OWN_BOX_LABEL = "Your own answer"
+HELP_BOX_LABEL = "Note for the senior (optional)"
+DETAIL_LABEL = "Suggested wording"
+REOPEN_LABEL = "Answer the open questions ({count})"
+SEND_HINT = "Answer the {count} open questions first"
+SEND_HINT_ONE = "Answer the open question first"
+
+
+def reopen_label(count: int) -> str:
+    return REOPEN_LABEL.format(count=count)
+
+
+def send_hint(count: int) -> str:
+    return SEND_HINT_ONE if count == 1 else SEND_HINT.format(count=count)
+
+
+def _chosen(question: Question, answer: QuestionAnswer | None) -> Option | None:
+    if answer is None:
+        return None
+    return next((o for o in question.options if o.label == answer.option), None)
+
+
+def box_for(chosen: Option | None) -> tuple[str, bool]:
+    """The text box under the options: its label, and whether it shows (an own answer, a reason
+    or a help note needs it)."""
+    if chosen is not None and chosen.help:
+        return HELP_BOX_LABEL, True
+    label = OWN_BOX_LABEL if chosen is not None and chosen.own else REASON_BOX_LABEL
+    return label, chosen is not None and (chosen.own or chosen.needs_reason)
+
+
+def _text_box(chosen: Option | None, answer: QuestionAnswer | None) -> dmc.Textarea:
+    """One box for a reason, an own answer or a help note; hidden until an option that needs it."""
+    label, show = box_for(chosen)
+    return dmc.Textarea(
+        id=QUESTION_TEXT_ID,
+        label=label,
+        value=answer.text if answer is not None else "",
+        autosize=True,
+        minRows=2,
+        mt="sm",
+        style={} if show else {"display": "none"},
+    )
+
+
+def question_modal(
+    questions: list[Question],
+    index: int,
+    answers: dict[str, QuestionAnswer],
+    opened: bool = True,
+    error: str = "",
+) -> dmc.Modal:
+    """The popup for question `index` (0-based) of `questions`. Recommended option is already
+    first in `question.options`; "My own answer" is last."""
+    question = questions[index]
+    answer = answers.get(question.key)
+    chosen = _chosen(question, answer)
+    # G13 Q2: with no answer yet the recommended option is already selected, and Next or Finish
+    # takes it as it stands.
+    shown = chosen or next((o for o in question.options if o.recommended), None)
+    last = index == len(questions) - 1
+    body = [
+        dcc.Store(id=QUESTION_KEY_ID, data=question.key),  # G13 Q1: answers go to this question
+        dmc.Text(question.text, id="da-question-body", size="sm", fw=600, mb="xs"),
+        dmc.Text(f"{DETAIL_LABEL}: {question.detail}", size="sm", mb="xs")
+        if question.detail.strip()
+        else None,
+        dmc.RadioGroup(
+            id=QUESTION_OPTIONS_ID,
+            value=shown.label if shown is not None else None,
+            children=dmc.Stack(
+                [dmc.Radio(label=o.shown, value=o.label) for o in question.options], gap="xs"
+            ),
+        ),
+        _text_box(chosen, answer),
+        dmc.Text(error, id=QUESTION_ERROR_ID, c="red", size="sm", mt="xs"),
+        dmc.Group(
+            [
+                dmc.Button(BACK_LABEL, id=QUESTION_BACK_ID, variant="default", disabled=index == 0),
+                dmc.Button(FINISH_LABEL if last else NEXT_LABEL, id=QUESTION_NEXT_ID),
+            ],
+            justify="flex-end",
+            mt="sm",
+        ),
+    ]
+    return dmc.Modal(
+        id=QUESTION_MODAL_ID,
+        opened=opened,
+        title=TITLE_TEXT.format(number=index + 1, total=len(questions)),
+        children=[part for part in body if part is not None],
+    )
+
+
+def reopen_button(count: int) -> dmc.Button:
+    """Shown under the chat while questions are open and the popup is closed (Q4)."""
+    return dmc.Button(reopen_label(count), id=QUESTION_REOPEN_ID, variant="light")

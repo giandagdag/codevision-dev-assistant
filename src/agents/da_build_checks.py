@@ -13,7 +13,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from agents.da_approach_checks import library_name, matches_any, normalise_path
+from agents.da_approach_checks import matches_any, normalise_path
+from agents.da_installed_packages import allowed
 from agents.da_understand_agent import strip_think_block
 from agents.da_workspace_checks import (
     apply_line_ending,
@@ -63,6 +64,47 @@ def module_of_path(path: str) -> str:
     if parts and parts[0] == "src":
         parts = parts[1:]
     return ".".join(parts)
+
+
+_SRC_IMPORT = re.compile(r"^([ \t]*from[ \t]+)src\.([\w.]+)([ \t]+import\b)", re.M)
+
+
+def strip_src_prefix(text: str, contract: Contract) -> tuple[str, int]:
+    """G12 Q11a: `from src.x.y import n` becomes `from x.y import n` when x.y is a contract module
+    (CodeVision runs with src on the path). Returns the new text and how many lines were changed."""
+    modules = {module_of_path(entry.path) for entry in contract.files}
+    changed = 0
+
+    def fix(match: re.Match) -> str:
+        nonlocal changed
+        if match.group(2) not in modules:
+            return match.group(0)
+        changed += 1
+        return f"{match.group(1)}{match.group(2)}{match.group(3)}"
+
+    return _SRC_IMPORT.sub(fix, text), changed
+
+
+def exact_import_lines(contract: Contract) -> str:
+    """G12 Q11b: the exact import line per contract file, one per line."""
+    lines = []
+    for entry in contract.files:
+        names = ", ".join(item.name for item in entry.items)
+        if names:
+            lines.append(f"from {module_of_path(entry.path)} import {names}")
+    return "\n".join(lines)
+
+
+WRONG_IMPORT_REASON = (
+    "The tests imported the code the wrong way: {name}. Import from the folder under src, "
+    "for example `from agents.x import name`, never from `src.`."
+)
+
+
+def plain_load_reason(message: str) -> str:
+    """G12 Q11c: a test file that cannot load because of a `src.` import says so in plain words."""
+    found = re.search(r"No module named '(src(?:\.[\w.]+)?)'", message)
+    return WRONG_IMPORT_REASON.format(name=found.group(1)) if found else message
 
 
 def is_valid_name(name: str) -> bool:
@@ -432,9 +474,7 @@ class LayerAContext:
     contract: Contract
     # Top-level module names of the CodeVision source (list_codevision_modules).
     codevision_modules: set[str]
-    # Fix G3: approved libraries (import names) the test Python cannot find, and where it lives
-    # in words ("CodeVision .venv"). Asked once per build by the build loop; this file stays plain.
-    not_installed: frozenset[str] = frozenset()
+    # Where the test Python lives in words ("CodeVision .venv"), for the not-installed message.
     python_where: str = ""
 
 
@@ -478,10 +518,18 @@ def _placement_problems(path: str, context: LayerAContext) -> list[tuple[str, st
     return []
 
 
+_NOT_INSTALLED_PROBLEM = re.compile(r"'([^']+)' is not installed on the server")
+
+
+def refused_packages(problems: list[LayerAProblem]) -> set[str]:
+    """G13 K5: the packages the import check (A4) refused as not installed."""
+    found = (_NOT_INSTALLED_PROBLEM.search(p.text) for p in problems if p.code == "A4")
+    return {m.group(1) for m in found if m}
+
+
 def _code_import_problems(tree: ast.AST, context: LayerAContext) -> list[str]:
     policy = context.policy
     blocked = {name.lower() for name in policy.build_blocked_imports}
-    approved = {library_name(name) for name in policy.approved_libraries}
     planned_tops = {module_of_path(p).split(".")[0] for p in context.planned_paths}
     problems = []
     for module, _names, line in imported_modules(tree):
@@ -492,17 +540,13 @@ def _code_import_problems(tree: ast.AST, context: LayerAContext) -> list[str]:
             problems.append(f"Line {line}: '{module}' is blocked and may never be imported.")
         elif top in sys.stdlib_module_names:
             continue
-        elif library_name(top) in approved:
-            if library_name(top) in context.not_installed:  # Fix G3: approved, but not in the venv
-                problems.append(
-                    f"Line {line}: '{top}' is approved but not installed in CodeVision's Python "
-                    f"({context.python_where or 'CodeVision .venv'}). Pick an installed library "
-                    "or ask the CodeVision team."
-                )
+        elif allowed(top, policy):
+            continue
         elif top not in context.codevision_modules | planned_tops:
             problems.append(
-                f"Line {line}: '{module}' is not the standard library, an approved library or "
-                "a CodeVision module."
+                f"Line {line}: '{top}' is not installed on the server "
+                f"({context.python_where or 'CodeVision .venv'}); use the standard library or "
+                "an installed package."
             )
     return problems
 
@@ -685,7 +729,7 @@ def build_failure_report(
                 test_id="(test file)",
                 criterion_id="",
                 expected="The test file must load.",
-                message=f"{error.error_type}: {error.message}".strip(": "),
+                message=plain_load_reason(f"{error.error_type}: {error.message}".strip(": ")),
                 traceback_tail=error.traceback_tail,
             )
         )

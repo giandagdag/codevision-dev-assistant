@@ -20,11 +20,16 @@ Out of scope (item numbers are for your reply):
 
 Reply with one JSON object only, no other words:
 
-{"conflicts": [{"criterion": "AC-2 or SUMMARY or DD-1", "rule": "<rule ID like CV-PY-001, or CHARTER:out_of_scope:1, or LIB:name, or ZONE:name>", "why": "<max 200 characters>", "fix": "<suggested new wording, max 200 characters>"}], "uncovered": [{"case": "<input or situation, max 120 characters>", "question": "<what should happen?, max 200 characters>", "suggested_criterion": "<Given ..., when ..., then ..., max 250 characters>"}]}
+{"conflicts": [{"criterion": "AC-2 or SUMMARY or DD-1", "rule": "<rule ID like CV-PY-001, or CHARTER:out_of_scope:1, or LIB:name, or ZONE:name, or LOGIC>", "why": "<max 200 characters>", "fix": "<suggested new wording, max 200 characters>", "evidence": "<the request's own words that break the rule, copied exactly, max 120 characters>"}], "uncovered": [{"case": "<input or situation, max 120 characters>", "question": "<what should happen?, max 200 characters>", "suggested_criterion": "<Given ..., when ..., then ..., max 250 characters>"}]}
 
 - criterion names where the problem is: SUMMARY for the summary, AC-n for a criterion, DD-n for a decision.
+- Use "rule": "LOGIC" when an expected result is wrong (it does not follow from the given input).
+  Never cite a coding rule for a wrong result. Cite a rule only when the problem is what that rule
+  is about.
 - Only cite a rule that is listed above. If nothing breaks a rule, reply {"conflicts": []}.
+- Only cite an out-of-scope item when the request itself names that thing; "evidence" must quote it.
 - The fix is the new wording of that criterion's "then" (or the summary or decision), not advice.
+- Suggest one exact result. Never 'X or Y'. This goes for every suggested criterion in "uncovered" too.
 - "uncovered" lists inputs and situations that a developer of this change should decide and that no
   criterion covers: no input or no arguments, empty values, wrong type, too long, missing file, the
   error path of each step. At most 5, most important first. If every case is covered, reply "uncovered": [].
