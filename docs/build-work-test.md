@@ -256,6 +256,19 @@ Work as Admin. Use a test value, then put the real value back (step 5).
    stay on Capabilities and the line under the button says why (counts per capability). While another
    catalog job runs, hover the button: the title names that job.
 
+## After the Fix G15 merge (page stays still, real errors, error contract)
+
+1. Open CVDA-2026-0019: it opens once and stays still (no "Opening..." again). Read the Must fix on the
+   Tests tab. With a passing check run and Restore build 1, the question "Build 1 did not pass ...
+   Restore build 1 anyway?" shows; **Keep my edits** changes nothing. The bar shows at most 5 buttons.
+2. New request "Word count CLI" with the same criteria: the Approach tab shows "How errors are
+   reported", and the build passes without a hand edit.
+3. Take a passing build, break the CLI by removing the `try`, press **Check my edits**: the Build tab
+   names `ValueError: ... (raised, not printed)` with a "Show details" toggle, the Tests tab Result says
+   "Error: ValueError", and the fix round fixes the call, not both files.
+4. Download the report (PDF): the error rows show type, message and tail, with no server path.
+5. Photograph any red "DA-E-" line you see; it means one part of a page failed and the rest stayed up.
+
 ## Clean up
 
 `rmdir /s /q C:\Dev\practice`

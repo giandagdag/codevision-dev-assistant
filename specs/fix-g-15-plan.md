@@ -255,6 +255,12 @@ newest review, not their open/accepted state. Tests: `tests/test_da_g15_restore_
 pinned and old-shape files 8 pass; 8 refine/restore/callback/e2e files 72 passed (228 s); ruff clean.
 Full batches not rerun (refine files only).
 
+Step 16 (close-out, built): `docs/build-work-test.md` got "After the Fix G15 merge" (5 items from the
+spec work test). AF-2: `tests/test_da_g15_label_scan.py` (1 pass) scans the new G15 words. Full run
+after the last source change, 5 batches (batch 3 split b-c / d-f, as noted in step 8): 1: 687 pass; 2:
+780 pass; 3: 428 pass + 1 xpassed and 604 pass; 4: 893 pass (R2 8, R3 3 inside); 5: 1818 pass. Total
+5210 passed, 1 xpassed, 0 failed, 0 skipped. ruff clean. Smoke check passed (41 lines).
+
 ## Code review
 
 (after step 16)
