@@ -247,5 +247,16 @@ at work, and the smoke check gets a line for the route. Key choices now:
   - FYI taken: the fake approach reply is left as is (demo mode shows "Not set" until the AI picks); noted.
 - Not in step 8 (step 9 and later): the builder prompt using the choice (B2).
 
+## Run log, 11 Dec (third run: step 8)
+- Step 8 built: `agents/da_approach_placement.py`, `PlannedFile.component/component_reason`,
+  `ApproachState.placements`, `ApproachView.arch_components/placements/where_line`,
+  `da_approach_flow.choose_placement`, the prompt lines, `clean_components` in `parse_reply`, the
+  dropdown column in `da_approach_panel`, and callback `handle_where` (registered last, so the pinned
+  order tests hold). 16 tests in `tests/test_da_approach_placement.py`; approach, screen, agent, cut,
+  models, characterisation and developer-page callback tests pass (about 260).
+- Not tested: `handle_where` itself (needs a Dash context); the engine call it makes is tested.
+- Step 8 note: `rules_text` lists layers, calls and gateway rules but not components, so
+  `placement_prompt_lines` adds a "Components:" line with the names.
+
 ## Review results
 (plan review and code review results are written here)

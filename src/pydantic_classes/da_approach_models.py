@@ -79,6 +79,10 @@ class PlannedFile(_Shape):
     purpose: str = Field(min_length=1, max_length=TEXT_LIMIT)
     # Discover hit numbers this file reuses.
     reuses: list[int] = Field(default_factory=list, max_length=REUSE_COUNT_LIMIT)
+    # Upgrade I B1: the planner's pick from the architecture rules, and one line why. Empty with
+    # no rules and in plans saved before Upgrade I.
+    component: str = Field(default="", max_length=TEXT_LIMIT)
+    component_reason: str = Field(default="", max_length=TEXT_LIMIT)
 
 
 class NeedsPerson(_Shape):
@@ -235,6 +239,8 @@ class ApproachState(_Shape):
     # True when "Change the approach" was pressed on the tests step (G4: not counted in G9).
     change_from_tests: bool = False
     revision: int = Field(default=1, ge=1)
+    # Upgrade I B1: the developer's component choice per planned file path.
+    placements: dict[str, str] = Field(default_factory=dict)
 
 
 class GateCheck(_Shape):
@@ -284,3 +290,8 @@ class ApproachView(BaseModel):
     # sentence (`error_note`) when there is no agreement to show.
     error_lines: list[str] = Field(default_factory=list)
     error_note: str = ""
+    # Upgrade I B1/B5: component names of the pinned rules, the resolved choice per file path, and
+    # the line above the file table. All empty-ish when no rules are set.
+    arch_components: list[str] = Field(default_factory=list)
+    placements: dict[str, str] = Field(default_factory=dict)
+    where_line: str = ""

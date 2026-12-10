@@ -21,6 +21,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from agents.da_admin_modules import modules_by_capability
 from agents.da_approach_agent import (
     ApproachContext,
     ApproachResult,
@@ -42,6 +43,7 @@ from agents.da_approach_checks import (
     limit_reason_problem,
     scope_problem_paths,
 )
+from agents.da_approach_placement import chosen_component, where_line
 from agents.da_approach_reasons import REJECTED_FOOTER, kept_problems
 from agents.da_discover_flow import INDEX_NOW_AVAILABLE_LINE, search_again_offered
 from agents.da_error_text import how_errors_are_reported
@@ -88,7 +90,7 @@ from db_table_functions.db_tbl_da_requests import (
     read_request,
     update_request,
 )
-from db_table_functions.db_tbl_da_rulebook import ensure_rulebook_tables
+from db_table_functions.db_tbl_da_rulebook import ensure_rulebook_tables, get_active_version
 from db_table_functions.db_tbl_da_understand import (
     STALE_MESSAGE,
     StaleRevisionError,
@@ -120,7 +122,7 @@ from pydantic_classes.da_models import (
     display_status,
 )
 from pydantic_classes.da_request_record_models import RequestRecord, Speaker
-from pydantic_classes.da_rulebook_models import RulebookVersion
+from pydantic_classes.da_rulebook_models import ArchRules, RulebookVersion
 
 logger = get_logger(__name__)
 
@@ -387,6 +389,68 @@ def accept_approach(
     return get_approach_view(settings, request_id)
 
 
+def choose_placement(
+    settings: Settings,
+    request_id: str,
+    path: str,
+    component: str,
+    base_revision: int,
+    now: datetime | None = None,
+) -> ApproachView:
+    """Upgrade I B1: the developer picks the component for one planned file ("" goes back to the
+    planner's pick). Only at the review step, only a planned file, only a component of the rules
+    the request is pinned to."""
+    now = now or datetime.now(UTC)
+    snap = _snapshot(settings, request_id, base_revision)
+    _require_step(snap, "review")
+    if path not in {item.path for item in snap.approach.plan.files}:
+        raise ApproachError("That file is not in the plan.")
+    rules = _pinned_rules(settings, request_id)
+    if component and component not in {c.name for c in rules.components}:
+        raise ApproachError("That component is not in the architecture rules.")
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        if component:
+            turn.state.placements[path] = component
+        else:
+            turn.state.placements.pop(path, None)
+        turn.audit("developer", "placement_chosen", {"path": path, "component": component})
+    return get_approach_view(settings, request_id)
+
+
+def _pinned_rules(settings: Settings, request_id: str) -> ArchRules:
+    return get_rulebook_for_request(settings.db_path, request_id).rulebook.charter.arch_rules
+
+
+def _placement_view(
+    settings: Settings,
+    request_id: str,
+    approach: ApproachVersion | None,
+    state: ApproachState | None,
+    record: RequestRecord,
+) -> dict:
+    """The "Where this goes" fields of the view, read from the pinned rulebook."""
+    pinned = get_rulebook_for_request(settings.db_path, request_id).rulebook
+    rules = pinned.charter.arch_rules
+    active = get_active_version(settings.db_path)
+    active_rules = active.rulebook.charter.arch_rules if active else ArchRules()
+    line = where_line(rules, active_rules)
+    if approach is None or not rules.components:
+        return {"where_line": line}
+    paths = [item.path for item in approach.plan.files]
+    by_capability = modules_by_capability(pinned.policy.capabilities, paths)
+    placements = {
+        item.path: chosen_component(
+            item, state.placements if state else {}, rules, by_capability, record.kind == "new"
+        )
+        for item in approach.plan.files
+    }
+    return {
+        "where_line": line,
+        "arch_components": [c.name for c in rules.components],
+        "placements": placements,
+    }
+
+
 def request_change(
     settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
 ) -> ApproachView:
@@ -622,6 +686,7 @@ def get_approach_view(settings: Settings, request_id: str) -> ApproachView:
         safety_net_cases=net.net.cases if net else [],
         error_lines=error_lines,
         error_note=error_note,
+        **_placement_view(settings, request_id, approach, state, record),
     )
 
 
