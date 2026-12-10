@@ -366,5 +366,11 @@ at work, and the smoke check gets a line for the route. Key choices now:
   kept. The design checks every planned file each round (`only` = all planned paths), and the UI-8 build
   rewrites the file over 3 rounds, but there is no test for the two-file case.
 
+- Step 11 built (11 Dec): `tests/test_da_arch_denylist.py` (UI-10). Reads `logs/arch_denylist.txt`
+  (one word per line, `#` comments ignored), searches every `git ls-files` text file case blind. Two
+  tests prove a hit is found and a missing or empty file gives no words; the real check skips with a
+  plain message when the file is missing or empty. No denylist file exists here, so the real check was
+  skipped (2 pass, 1 skip). Ruff clean.
+
 ## Review results
 (plan review and code review results are written here)
