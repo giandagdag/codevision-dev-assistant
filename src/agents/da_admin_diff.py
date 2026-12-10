@@ -7,6 +7,7 @@ shows as one removed and one added.
 """
 
 import difflib
+import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -84,6 +85,11 @@ class TimelineRow:
 def flatten_rulebook(rulebook: Rulebook) -> dict[str, Any]:
     flat: dict[str, Any] = {}
     _flatten(rulebook.model_dump(mode="json"), "", flat)
+    # Upgrade I: a map is up to 5 MB; compare it by a short fingerprint, never as text lines.
+    if flat.get("charter.arch_map"):
+        svg = flat["charter.arch_map"]
+        fingerprint = hashlib.sha256(svg.encode("utf-8")).hexdigest()[:10]
+        flat["charter.arch_map"] = f"Architecture map ({len(svg)} characters, {fingerprint})"
     names = [capability.name for capability in rulebook.policy.capabilities]
     if names:
         flat[CATALOG_ORDER_PATH] = " > ".join(names)
