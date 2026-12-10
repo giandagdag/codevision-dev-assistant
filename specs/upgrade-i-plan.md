@@ -372,5 +372,17 @@ at work, and the smoke check gets a line for the route. Key choices now:
   plain message when the file is missing or empty. No denylist file exists here, so the real check was
   skipped (2 pass, 1 skip). Ruff clean.
 
+## Run log, 11 Dec (fourth run: steps 11 and 12 part 1)
+- Step 12 part 1 built: smoke check item 42 (`_run_arch_step`: demo SVG passes `check_svg`, demo rules have
+  no problems, `register_charter_map_route` adds the map route), section "After the Upgrade I merge" in
+  `docs/build-work-test.md` (names the `register_charter_map_route(app.server)` wiring at work).
+  Smoke check passed.
+- Full test batches after steps 4 to 11: batch 4 (`test_da_[g-q]*`) 896 pass. Batch 5 (`test_da_[r-z]*` and
+  `test_d[!a]*`; the other two globs match no file): 1822 pass, 1 fail fixed: the pinned callback count in
+  `test_da_workspace_screen.py::test_register_attaches_the_workspace_hops` is now 26 (step 8 added
+  `handle_where` at the end); that file then passes alone (28).
+- Still to do for step 12: batches 1 to 3 again, screenshots at 1366 and 1920, CLAUDE.md Current phase,
+  code review, PR.
+
 ## Review results
 (plan review and code review results are written here)
