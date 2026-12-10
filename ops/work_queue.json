@@ -164,8 +164,48 @@
    "branch": "phase-g-fix-12",
    "size": 24,
    "plan": "specs/fix-g-12-plan.md",
-   "done": false,
+   "done": true,
    "spec": "specs/fix-g-12.md"
+  },
+  {
+   "name": "Fix G13 (W7: Understand loop, question popup, severity, packages from the server, disabled-button reasons, blank screen)",
+   "branch": "phase-g-fix-13",
+   "size": 22,
+   "plan": "specs/fix-g-13-plan.md",
+   "done": false,
+   "spec": "logs/queued/fix-g-13.md"
+  },
+  {
+   "name": "Fix G14 (W7: Publish now or Check impact, impact progress and stale check, Find related result line)",
+   "branch": "phase-g-fix-14",
+   "size": 8,
+   "plan": "specs/fix-g-14-plan.md",
+   "done": false,
+   "spec": "logs/queued/fix-g-14.md"
+  },
+  {
+   "name": "Fix G15 (W8: request page redraw loop, error contract between files, real errors in fix rounds, referee on Errors, restore after a passing run)",
+   "branch": "phase-g-fix-15",
+   "size": 16,
+   "plan": "specs/fix-g-15-plan.md",
+   "done": false,
+   "spec": "logs/queued/fix-g-15.md"
+  },
+  {
+   "name": "Upgrade I (architecture map in the charter, layer rules, report-only architecture scan, layer warnings in builds)",
+   "branch": "upgrade-i",
+   "size": 18,
+   "plan": "specs/upgrade-i-plan.md",
+   "done": false,
+   "spec": "logs/queued/upgrade-i.md"
+  },
+  {
+   "name": "Fix G16 (question card takes the place of the chat box, no popup window)",
+   "branch": "phase-g-fix-16",
+   "size": 8,
+   "plan": "specs/fix-g-16-plan.md",
+   "done": false,
+   "spec": "logs/queued/fix-g-16.md"
   }
  ]
 }

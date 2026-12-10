@@ -346,6 +346,31 @@ def format_contract_lines(contract: Contract, only: str | None = None, skip: str
     return "\n".join(lines) or "- (none)"
 
 
+def error_contract_block(contract: Contract, path: str) -> str:
+    """G15 E2: how the functions this file calls report bad input (the other files' functions),
+    and how this file's own functions must. Empty when no function has an error contract."""
+    callee, own = [], []
+    for entry in contract.files:
+        for item in entry.items:
+            if not item.error_contract:
+                continue
+            extra = f" On the command line it {item.cli_output}." if item.cli_output else ""
+            if entry.path == path:
+                own.append(f"- `{item.name}` {item.error_contract}.{extra}")
+                continue
+            raises = item.error_contract.startswith("raises")
+            rule = " Every caller must catch it." if raises else ""
+            callee.append(f"- `{item.name}` ({entry.path}) {item.error_contract}.{rule}{extra}")
+    if not (callee or own):
+        return ""
+    lines = ["\n## How errors are reported (agreed, keep to it)\n"]
+    if callee:
+        lines += ["Functions this file may call:", *callee]
+    if own:
+        lines += ["Functions in this file:", *own]
+    return "\n".join(lines) + "\n"
+
+
 def format_cases(cases: list[TestCase]) -> str:
     return "\n".join(
         f"- {case.test_id} ({case.criterion_id}): given {case.given}; expect {case.expect}"
@@ -417,10 +442,13 @@ def build_code_prompt(
     `senior_guidance` (Phase 10): used in a fix round only, once."""
     if developer_lines and action == "modify":
         current_text = f"{current_text}\n\n{developer_lines}"
+    errors = error_contract_block(contract, path)
     failure_section = ""
     if failures:
+        # G15 E2: the repair note repeats the error contract
         failure_section = (
-            f"{FAILURE_HEADING}\n\n{failures}\n\nFix only this file. Do not change the tests."
+            f"{FAILURE_HEADING}\n\n{failures}\n{errors}\nFix only this file. "
+            "Do not change the tests."
         )
     values = _charter_values(context.charter) | {
         "path": path,
@@ -441,6 +469,7 @@ def build_code_prompt(
         fill_template(CODE_PROMPT, values)
         + "\n## Import lines, exactly (never start with `src.`)\n\n"
         + f"{exact_import_lines(contract)}\n"
+        + errors
         + exception_prompt_lines(context.record)
         + advice_prompt_lines(context.record)
         + required_results_block(context.record)

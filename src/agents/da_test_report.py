@@ -8,7 +8,6 @@ them out. Nothing here runs a test again, so every number in the report is a sav
 import re
 from typing import Any
 
-from agents.da_evidence_helper import hide_secret
 from agents.da_load_errors import hide_sandbox, load_failed_text
 from pydantic_classes.da_build_models import LoadError, TestOutcome
 
@@ -82,7 +81,11 @@ def _row(outcome: TestOutcome, case: dict[str, Any] | None, test_text: str) -> d
         "expect": case.get("expect", ""),
         "negative": bool(case.get("negative")),
         "result": outcome.result,
-        "message": "" if outcome.result == "pass" else hide_secret(outcome.message),
+        "message": "" if outcome.result == "pass" else hide_sandbox(outcome.message),
+        # G15 R4: an Error row names its type and carries the traceback tail
+        "exception_type": outcome.exception_type,
+        "tail": [hide_sandbox(line) for line in outcome.traceback_tail]
+        if outcome.result == "error" else [],
         "evidence": [line.model_dump() for line in outcome.evidence],
         "evidence_note": evidence_note(outcome, test_text),
     }

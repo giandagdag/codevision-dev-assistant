@@ -4,6 +4,7 @@ Pure code: report dict in, PDF bytes out. Same columns in every section, one row
 evidence line, so a reader can run an eye down the page like a 5250 list screen.
 """
 
+from agents.da_error_text import result_word
 from agents.da_evidence_helper import hide_secret
 from agents.da_model_label import model_label
 from agents.da_pdf_writer import PdfReport
@@ -38,8 +39,11 @@ def _section_rows(rows: list[dict]) -> list:
                             row["result"] if i == 0 else ""])  # fmt: skip
         else:
             out.append([name, crit, row["evidence_note"], "", "", "", row["result"]])
+        if row["result"] == "error":  # G15 R4: type, message, traceback tail
+            out.append(result_word("error", row.get("exception_type", "")))
         if row["message"]:
             out.append(f"Message: {_safe(row['message'])}")
+        out += [f"  {_safe(line)}" for line in row.get("tail", [])]
     return out
 
 

@@ -59,6 +59,7 @@ from layouts.da_inbox_page import (  # noqa: E402
 )
 from styles import da_styles  # noqa: E402
 from web.da_charter_map_route import register_charter_map_route  # noqa: E402
+from web.da_part_boundary import add_boundary  # noqa: E402
 
 # Local only (rule R13): nobody else on the network can reach this server.
 HOST = "127.0.0.1"
@@ -93,6 +94,7 @@ def create_app() -> Dash:
         # The workspace is drawn by callbacks, so its buttons do not exist at start-up.
         suppress_callback_exceptions=True,
     )
+    add_boundary(app)  # G15 L3: the browser-side error boundary
     app.layout = dmc.MantineProvider(
         dmc.AppShell(
             [

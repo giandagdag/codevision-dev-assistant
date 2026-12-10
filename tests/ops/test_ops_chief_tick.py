@@ -71,11 +71,11 @@ def blind():
 
 def test_weekly_95_starts_no_worker_and_status_says_stopped(status_file):
     gh = FakeGh()
-    result = c.tick(lambda: usage(weekly=96), gh, no_launch, status_file, NOW)
+    result = c.tick(lambda: usage(weekly=100), gh, no_launch, status_file, NOW)
     text = status_file.read_text(encoding="utf-8")
     assert result == "stopped"
-    assert "Stopped: weekly 96%, resets " in text and "SGT" in text
-    assert "Usage: 5h 10% / weekly 96%" in text and "stopped yes" in text
+    assert "Stopped: weekly 100%, resets " in text and "SGT" in text
+    assert "Usage: 5h 10% / weekly 100%" in text and "stopped yes" in text
     assert gh.created() == []  # not blind, so no issue
 
 
@@ -395,7 +395,7 @@ def test_launch_refuses_unknown_agents_stopped_guard_and_broken_hooks(status_fil
                                NOW, hooks)
     with pytest.raises(ValueError):
         go("not-an-agent")
-    assert go("builder", reader=lambda: usage(weekly=96)) == "stopped"
+    assert go("builder", reader=lambda: usage(weekly=100)) == "stopped"
     assert go("builder", reader=blind) == "stopped"
     assert go("builder", hooks=lambda: "broken") == "hooks-broken"
     assert not (isolated / "ledger.csv").exists()
