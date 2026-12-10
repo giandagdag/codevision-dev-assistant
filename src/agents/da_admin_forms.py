@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 from agents.da_admin_tag_requeue import requeue_for_removed
 from agents.da_approach_checks import library_name
+from agents.da_arch_map import check_svg
 from agents.da_rule_draft import DraftExistsError, write_draft
 from db_table_functions.db_tbl_da_rulebook import (
     RulebookError,
@@ -238,7 +239,27 @@ def _charter_from_form(current: Charter, form: dict) -> Charter:
             data[name] = _clean_list(form[name])
     if "glossary" in form:
         data["glossary"] = _glossary_rows(form["glossary"])
+    data.update(_arch_map_changes(current, form))
     return Charter.model_validate(data)
+
+
+def _arch_map_changes(current: Charter, form: dict) -> dict:
+    """Upgrade I M1: "arch_map_upload" is the file as raw bytes, "arch_map_remove" clears the map.
+
+    The text is stored exactly as uploaded. Who and when come from the screen's callback."""
+    if form.get("arch_map_remove"):
+        return {"arch_map": "", "arch_map_by": "", "arch_map_at": ""}
+    upload = form.get("arch_map_upload")
+    if upload is None:
+        return {}
+    message = check_svg(upload["data"], upload.get("filename", ""))
+    if message:
+        raise FormError([message])
+    return {
+        "arch_map": upload["data"].decode("utf-8"),
+        "arch_map_by": str(form.get("arch_map_by", "")),
+        "arch_map_at": str(form.get("arch_map_at", "")),
+    }
 
 
 def _glossary_rows(rows: list[dict]) -> list[dict]:
