@@ -18,13 +18,14 @@ NOTE = "Characterisation of today"
 
 
 def test_charter_view_order_and_cards_are_as_before(published_rulebook):
-    purpose, pair1, pair2, glossary = charter_view(published_rulebook).children
+    # Step 4 (planned, spec M2) adds the map card right below Purpose; the rest stays as before.
+    purpose, _map_card, pair1, pair2, glossary = charter_view(published_rulebook).children
 
     text = all_text(charter_view(published_rulebook))
     assert len(pair1.children) == 2 and len(pair2.children) == 2
     for title in ("Purpose", "Glossary", "In scope", "Constraints"):
         assert title in text
-    assert "Architecture map" not in text and "Architecture rules" not in text
+    assert "Architecture rules" not in text
 
 
 def test_a_charter_save_makes_exactly_one_new_version(db_path, published_rulebook):
