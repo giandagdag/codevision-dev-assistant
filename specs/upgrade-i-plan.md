@@ -399,3 +399,12 @@ at work, and the smoke check gets a line for the route. Key choices now:
 - After the fixes: ruff clean; the 9 test files that touch the changes pass (86). Round 2 and the PR
   are still to do; the five full batches are to be repeated before the PR (last full run was green
   before these fixes, apart from the pinned count fixed in 12b).
+
+### Code review round 2 (11 Dec): PASS, 0 Must fix, 2 Should fix (already parked), 3 FYI
+- Full batches after the round 1 fixes: tests/ops 687 pass; test_da_a* 867 pass, 1 skip (denylist, by design);
+  test_da_[b-f]* 1036 pass, 2 xpass; test_da_[g-q]* 896 pass; test_da_[r-z]* 1703 pass (the two other globs of
+  batch 5 match no file, so pytest rejects them and they were left out). Ruff clean. Smoke check passed (item 42).
+- Should fix (parked, Gian to accept in the PR): P43 exact "Architecture map replaced/removed" summary wording;
+  P44 missing characterisation pins (Upgrade H impact report, rule undo, charter edit mode, Layer A findings).
+- FYI: CSP text differs from spec M2 (tightened, PR tells Gian); placement test pattern `src/agents/*` uses the
+  old path form (follow-up); upload size cap is P45.
