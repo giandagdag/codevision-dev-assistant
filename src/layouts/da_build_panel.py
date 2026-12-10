@@ -47,7 +47,8 @@ ADD_CASE_TYPE = "da-add-case-go"  # the button
 ADD_CASE_FIELD_TYPE = "da-add-case-field"  # the criterion picker and the text box
 ADD_CASE_LABEL = "Add a test case"
 
-TESTS_NOT_RUN = "Not run: the code checks (Layer A) failed first. See the Build tab."
+ARCH_PASSED_TEXT = "Passed, {count} architecture warning(s)"
+TESTS_NOT_RUN ="Not run: the code checks (Layer A) failed first. See the Build tab."
 TESTS_NOTE = "These tests run on the CodeVision server. They are not copied to your folder."
 TURN_TITLE = "Your turn"
 TURN_LINES = (
@@ -305,6 +306,8 @@ def _layer_c_box(view: BuildView) -> dmc.Paper:
 def _layer_a_state(result: LayerAResult | None) -> tuple[str, str]:
     if result is None:
         return "Waiting", "gray"
+    if result.ok and result.warnings:  # Upgrade I B3: passed, but a layer rule was broken
+        return ARCH_PASSED_TEXT.format(count=len(result.warnings)), "yellow"
     if result.ok:
         return "Passed", "green"
     return f"{len(result.problems)} problem(s)", "red"

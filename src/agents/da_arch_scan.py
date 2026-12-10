@@ -51,14 +51,23 @@ def place_module(
 
 
 def scan_breaks(
-    files: dict[str, str], rules: ArchRules, by_capability: dict[str, list[str]] | None = None
+    files: dict[str, str],
+    rules: ArchRules,
+    by_capability: dict[str, list[str]] | None = None,
+    chosen: dict[str, str] | None = None,
 ) -> ScanResult:
     """`files` is path -> source text. Lists each call between components that the allowed calls
-    do not cover, and each use of an outside system by a component that is not its gateway."""
+    do not cover, and each use of an outside system by a component that is not its gateway.
+    `chosen` (path -> component name) wins over the path pattern: the build knows where the
+    developer or the planner put a file."""
     result = ScanResult()
     if not rules.components:
         return result
-    placed = {path: place_module(path, rules, by_capability) for path in files}
+    by_name = {component.name: component for component in rules.components}
+    placed = {
+        path: by_name.get((chosen or {}).get(path, "")) or place_module(path, rules, by_capability)
+        for path in files
+    }
     result.placed = sum(1 for c in placed.values() if c)
     result.not_placed = len(files) - result.placed
     allowed = {(call.from_layer, call.to_layer) for call in rules.allowed_calls}
@@ -73,6 +82,34 @@ def scan_breaks(
     _gateway_breaks(files, rules, placed, result)
     result.breaks.sort(key=lambda b: (b.file, b.line, b.to_component))
     return result
+
+
+def scan_key(path: str) -> str:
+    """A planned path (src/agents/x.py) in the form the source folder scan uses (agents/x.py)."""
+    return path.removeprefix("src/")
+
+
+def architecture_warnings(
+    files: dict[str, str],
+    chosen: dict[str, str],
+    rules: ArchRules,
+    only: set[str],
+    by_capability: dict[str, list[str]] | None = None,
+) -> list[tuple[str, str, str]]:
+    """B3: (code, scan key of the file, plain words) for each break made by the files in `only`.
+    All keys (`files`, `chosen`, `only`) are in the source folder form (see `scan_key`). W1 is a
+    call to a layer this layer may not call, W2 a use of an outside system outside its gateway."""
+    found = []
+    for item in scan_breaks(files, rules, by_capability, chosen).breaks:
+        if item.file not in only:
+            continue
+        if item.to_layer:
+            words = f"line {item.line} calls {item.to_component}, but {item.rule}."
+            found.append(("W1", item.file, words))
+        else:
+            words = f"line {item.line} uses {item.to_component} directly. {item.rule}."
+            found.append(("W2", item.file, words))
+    return found
 
 
 def _targets(tree: ast.AST):

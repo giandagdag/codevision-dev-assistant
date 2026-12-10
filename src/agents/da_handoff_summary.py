@@ -39,6 +39,8 @@ def _join(facts: SummaryFacts, per_criterion: bool) -> str:
     lines += _list("Reuses", facts.reuses)
     lines += _list("Decisions", facts.decisions)
     lines += _list("Accepted risks", facts.accepted_risks)
+    if facts.architecture_warnings:  # B4: no block at all without rules, so old summaries stay
+        lines += _list("Architecture warnings (accepted risks)", facts.architecture_warnings)
     lines += _zones(facts)
     lines += _gaps(facts)
     lines += _list("Senior involvement", facts.senior_involvement)

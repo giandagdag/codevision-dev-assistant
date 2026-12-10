@@ -289,5 +289,82 @@ at work, and the smoke check gets a line for the route. Key choices now:
   The loader test replaces `resolved_placements` by a fake to prove the wiring, because the scripted plan has
   no component pick; the real resolution is tested on its own.
 
+### Step 10 detail: Layer A architecture warnings (B3, B4, UI-8, UI-9), no AI, no repair round
+- Store in what exists: a warning is a line in the review's `zone_warnings` with the prefix
+  `ARCH_PREFIX = "Architecture warning: "` (the same way a dropped wrong test is saved with
+  `DROPPED_TEST_PREFIX`, `da_build_loop.py:1665`). So `compute_label` already gives Ready with warnings,
+  and every later label recompute (Tester flow, senior actions, escalation return) sees it. Not passing
+  and Unable to assess still win. No change to `compute_label`.
+- `da_build_models.LayerAResult.warnings: list[LayerAProblem] = []` (code "W1" for a call between layers,
+  "W2" for a gateway break). It is NOT part of `ok`, so no round is failed, no repair note is written, no
+  Generator call is made for it, and Layer B runs. Old saved rounds load (default empty).
+- `da_arch_scan.scan_breaks(..., chosen=None)`: `chosen` is path -> component name; a file whose path is in
+  `chosen` with a known component name is placed there, else `place_module`. New
+  `architecture_warnings(files, chosen, rules, by_capability, only)` runs `scan_breaks` on `files` (the
+  other modules plus this round's files) and keeps the breaks whose file is in `only`; returns
+  `LayerAProblem` lines like "line 4 imports requests directly. Calls to requests only through Partner link"
+  (gateway) or "line 3 calls Loan store, but L0 to L2 is not an allowed call" (layer).
+- `da_build_loop._layer_a`: only when the pinned charter has components; `files` = the reference source
+  modules (`read_modules(self.reference / "src")`, read once per run and kept) with src/ stripped from
+  keys, overlaid by `inp.code` texts and this round's `generated`; `chosen` = `inp.placements` (same key
+  form). The path in a warning is the planned path.
+- Final review: `da_build_loop` (near line 1665) adds one line per warning of the last round,
+  `ARCH_PREFIX + path + ": " + text`, to the zones saved with the review.
+- Tester report (`da_tester_panel.tester_report`): lines with the prefix are shown under their own heading
+  "Architecture warnings" (constant `ARCH_HEADING`), not as loose orange lines; `da_tester_flow._summary`
+  leaves them out of the banner text so the banner stays short.
+- Handoff (B4): `da_handoff_facts` keeps them out of "Flag-for-review zones" and puts them in a new
+  `SummaryFacts.architecture_warnings` (default empty); `da_handoff_summary` adds the block "Architecture
+  warnings (accepted risks):" ONLY when there is one, so a build with no rules gives the same PR summary text
+  as before (UI-9, pinned by the step 1 characterisation test).
+- Tests (`tests/test_da_arch_build_warnings.py`): `architecture_warnings` for a gateway break, a layer break,
+  an allowed call (none), a chosen component overriding the path pattern, a file not in `only`; no rules gives
+  none; `LayerAResult` with warnings is still `ok`; UI-8 end to end: published rules (before the request),
+  `resolved_placements` faked so the scripted file sits in the screen component and the module imports a
+  forbidden layer (a fake reference module), the build ends with no repair round used for it, Layer B ran,
+  label Ready with warnings, the Tester view lists the line under the heading; Handoff summary lists it as an
+  accepted risk and has no such block with no rules; the old tests (build loop, tester, handoff) pass.
+- Plan review round 1 (1 Must fix, 2 Should fix) applied:
+  - Must fix: the Build tab Layer A box (`da_build_panel._layer_a_state`) reads `warnings` too. When `ok` and
+    there are warnings the box says "Passed, N architecture warning(s)" in yellow (text from a constant
+    `ARCH_PASSED_TEXT`); no warnings: unchanged. Test for both.
+  - Should fix: the architecture lines go into BOTH the `compute_label` argument (`zones + wrong_tests`,
+    near `da_build_loop.py:1668`) and `zone_warnings=` (near line 1683), but NOT into
+    `tester.zone_warnings(zones)` and not into the check 7 row.
+  - Should fix: `only` is every planned path (same key form as `chosen`), not this round's files, so a
+    repair round that rewrites one file keeps the warnings of the others. Test: round 2 rewrites one file,
+    the warning on the other file stays.
+  - FYI taken: a required-result failure (`LayerAResult(problems=wrong)`, line 820) drops `warnings` on a
+    failing round, with a comment saying why; check runs (Check my edits) get the warnings too (one test);
+    path keys use the same helper form as `da_arch_report` (src/ stripped via one shared function
+    `scan_key` in `da_arch_scan.py`, used by both); the Layer C box turning yellow is a stated side effect
+    (checked in the UI-8 test).
+- Plan review round 2: 0 Must fix, 2 Should fix applied: (1) `da_arch_report` is NOT changed: its keys are
+  already relative to the source folder; in the build `read_modules(self.reference / "src")` has the same key
+  form, and only the planned paths start with `src/`, so one small helper `scan_key` in `da_arch_scan.py`
+  (`removeprefix("src/")`) is used by the build only; the warning line shows the planned path; a test that a
+  `src/` planned file importing a reference module is resolved. (2) UI-8 end to end uses a GATEWAY rule whose
+  external is a package the scripted fake code already imports, placed outside its gateway component, so
+  there is no fallback; the layer break is a unit test. The exact warning words are pinned in one test.
+  The `files` overlay reuses the filtered `current` dict of `_layer_a`.
+- Risk to check in the build: the scripted fake build must not import a forbidden layer, so UI-8 uses a
+  fake reference module and the placement fake; if the scripted code cannot be made to break a rule without a
+  new script entry, the end-to-end test calls `_layer_a` of a prepared `_Run` instead and the final-review
+  step is covered by a unit test of the line builder. Said in the plan then.
+
+- Step 10 built (11 Dec): `da_arch_scan.architecture_warnings`, `scan_key`, `scan_breaks(chosen=)`;
+  `LayerAResult.warnings`; `da_build_loop._architecture_warnings` (reference source read once per run);
+  `ARCH_PREFIX`/`ARCH_HEADING` in `da_tester_review`; own heading in `da_tester_panel`; banner text leaves
+  them out; Build tab Layer A box "Passed, N architecture warning(s)" (yellow); Handoff
+  `SummaryFacts.architecture_warnings` and the block only when there is one. 12 tests in
+  `tests/test_da_arch_build_warnings.py`, among them UI-8 (a gateway break through the full fake build: no
+  failed round, Layer B ran every round, warning on the last round, line in the Tester report under the
+  heading) and UI-9 (the same build with no rules has no warnings). The scripted build ends yellow already
+  (round 3), so the label itself is proven by `compute_label` on its own, not by the end-to-end test.
+  Regression: build loop/screen/view/agent, tester, handoff, senior actions, escalation tests pass (226).
+- Not done in step 10: a test where a repair round rewrites only one file and the other file's warning is
+  kept. The design checks every planned file each round (`only` = all planned paths), and the UI-8 build
+  rewrites the file over 3 rounds, but there is no test for the two-file case.
+
 ## Review results
 (plan review and code review results are written here)

@@ -126,6 +126,9 @@ class LayerAResult(_Shape):
     problems: list[LayerAProblem] = Field(default_factory=list)
     # How many plain-code rulebook rules ran (plan P2: none exist today).
     rulebook_checks_applied: int = 0
+    # Upgrade I B3: architecture warnings. Never part of `ok`: no round fails and no repair note is
+    # written for them. Old saved rounds have none.
+    warnings: list[LayerAProblem] = Field(default_factory=list)
 
     @property
     def ok(self) -> bool:

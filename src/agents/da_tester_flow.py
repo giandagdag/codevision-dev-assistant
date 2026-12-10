@@ -348,5 +348,6 @@ def _summary(review: ReviewRecord, rows: list[FindingRow]) -> str:
         f"{count['should_fix']} Should fix, {count['fyi']} FYI."
     )
     for warning in review.zone_warnings:
-        text += f" {warning}"
+        if not warning.startswith(tester.ARCH_PREFIX):  # shown under their own heading
+            text += f" {warning}"
     return text

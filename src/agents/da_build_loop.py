@@ -23,8 +23,10 @@ from agents import da_required_results as required
 from agents import da_test_expectations as expectations
 from agents import da_tester_review as tester
 from agents import da_tester_review_agent as tester_agent
+from agents.da_admin_modules import modules_by_capability
 from agents.da_approach_checks import normalise_path
 from agents.da_approach_placement import resolved_placements
+from agents.da_arch_scan import architecture_warnings, scan_key
 from agents.da_build_checks import (
     LayerAContext,
     apply_edits,
@@ -79,6 +81,7 @@ from agents.da_load_errors import (
 from agents.da_model_label import model_label
 from agents.da_package_question import ask_about_package, session_or_none
 from agents.da_refine_merge import his_lines, marker_text, plan_merge
+from agents.da_rule_impact import read_modules
 from agents.da_sandbox import run_tests
 from agents.da_sandbox_python import test_python
 from agents.da_workspace_checks import fingerprint
@@ -285,6 +288,7 @@ class _Run:
         self.reference: Path
         self.context: agent.BuildContext
         self._layer_b_line: int | None = None
+        self._reference_modules: dict[str, str] | None = None  # Upgrade I B3, read on first use
         self.expected_outcomes: list[ExpectedOutcome] = []
 
     # --- the top ---
@@ -817,6 +821,7 @@ class _Run:
         layer_a = self._layer_a(generated, contract, problems)
         if layer_a.ok:  # Fix G9 B3: a required result is checked before Layer B and the Tester
             wrong = self._required_problems()
+            # A round that fails here is repaired and re-checked, so its warnings are not needed.
             layer_a = LayerAResult(problems=wrong) if wrong else layer_a
         if not layer_a.ok:
             again = self._refused_twice(layer_a)
@@ -1121,7 +1126,31 @@ class _Run:
         return LayerAResult(
             problems=problems + found.problems,
             rulebook_checks_applied=found.rulebook_checks_applied,
+            warnings=self._architecture_warnings(generated, current),
         )
+
+    def _architecture_warnings(
+        self, generated: dict[str, str], current: dict[str, str]
+    ) -> list[LayerAProblem]:
+        """Upgrade I B3, plain code: a planned file that calls a layer it may not call, or an
+        outside system outside its gateway. Every planned file is checked each round (not only
+        the ones rewritten now). Nothing here fails a round. No rules: nothing runs."""
+        rules = self.inp.charter.arch_rules
+        if not rules.components:
+            return []
+        if self._reference_modules is None:  # read once per run, the source does not change
+            self._reference_modules = read_modules(self.reference / "src")
+        planned = [_clean(i.path) for i in self.inp.planned]
+        shown = {scan_key(path): path for path in planned}  # scan key -> the planned path
+        files = self._reference_modules | {
+            scan_key(path): text for path, text in (current | generated).items()
+        }
+        chosen = {scan_key(path): name for path, name in self.inp.placements.items()}
+        by_capability = modules_by_capability(self.inp.policy.capabilities, list(files))
+        found = architecture_warnings(files, chosen, rules, set(shown), by_capability)
+        return [
+            LayerAProblem(code=code, path=shown[key], text=words) for code, key, words in found
+        ]
 
     def _locked_signature_problems(self, generated: dict[str, str]) -> list[LayerAProblem]:
         """A9: a function in scope that a file outside the plan calls keeps its arguments."""
@@ -1664,6 +1693,11 @@ class _Run:
         # with the review, so every later label recompute sees it.
         wrong_tests = [
             f"{tester.DROPPED_TEST_PREFIX}, {line}" for line in last.dropped_code_tests
+        ]
+        # Upgrade I B4: architecture warnings of the last round travel the same way (own heading on
+        # screen, "accepted risks" in the Handoff). Not in `zones`, so check 7 does not count them.
+        wrong_tests += [
+            f"{tester.ARCH_PREFIX}{item.path}: {item.text}" for item in last.layer_a.warnings
         ]
         label = tester.compute_label(
             findings, zones + wrong_tests, "unable" if unable else "done", 1, []
