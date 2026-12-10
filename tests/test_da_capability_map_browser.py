@@ -177,6 +177,7 @@ def check_levels_g11_17(page, size) -> None:
     check_no_overlap(page, size, 3)
 
 
+@pytest.mark.xfail(strict=False, reason="CI-1b: Chromium tab crash on the runner (Target crashed)")
 def test_click_on_empty_space_clears_the_focus(make_live_page, live):  # G6 C4, parked item G6-a
     page = make_live_page(live)
     try:

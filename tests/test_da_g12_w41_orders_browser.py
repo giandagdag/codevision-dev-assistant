@@ -38,8 +38,9 @@ def opening_gone(page):
 
 
 def start(page):
-    page.locator("#da-start-card").click(timeout=10000)
-    page.locator("#da-text").wait_for(timeout=10000)  # the Understand page
+    # 30 s: on a loaded CI runner a slow-server draw (0.5 s each, queued) outlasted 10 s once
+    page.locator("#da-start-card").click(timeout=30000)
+    page.locator("#da-text").wait_for(timeout=30000)  # the Understand page
     opening_gone(page)
 
 
