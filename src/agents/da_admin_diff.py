@@ -22,7 +22,7 @@ from pydantic_classes.da_rulebook_models import Rulebook
 LONG_TEXT_LIMIT = 200
 
 # The keys that name a list item, tried in this order.
-_ITEM_KEYS = ("rule_id", "name", "term", "title")
+_ITEM_KEYS = ("rule_id", "name", "term", "title", "layer_id", "external")
 
 # The catalog is read top to bottom and the first match wins, so its order is part of its meaning.
 # Names are the keys of the diff (a reorder alone would show nothing), so one entry holds the order.
@@ -109,6 +109,8 @@ def _flatten(value: Any, path: str, flat: dict[str, Any]) -> None:
 
 def _item_key(item: Any, index: int) -> str:
     if isinstance(item, dict):
+        if "from_layer" in item and "to_layer" in item:  # an allowed call: named by its pair
+            return f"{item['from_layer']} to {item['to_layer']}"
         for key in _ITEM_KEYS:
             if key in item:
                 return str(item[key])

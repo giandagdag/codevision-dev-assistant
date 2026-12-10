@@ -29,7 +29,8 @@ def test_size_meter_colour_at_the_boundaries(characters, colour):
 def test_charter_rows_purpose_two_pairs_glossary(published_rulebook):
     from layouts.da_admin_card import is_card
 
-    purpose, _map_card, pair1, pair2, glossary = charter_view(published_rulebook).children
+    cards = charter_view(published_rulebook).children
+    purpose, _map_card, _rules_card, pair1, pair2, glossary = cards
 
     assert is_card(purpose) and is_card(glossary)
     assert all(is_card(c) for c in pair1.children + pair2.children)

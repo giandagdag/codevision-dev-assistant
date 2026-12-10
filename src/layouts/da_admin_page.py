@@ -479,9 +479,53 @@ def charter_view(
     boxes = [_charter_box(charter, draft, editable, *entry) for entry in CHARTER_LISTS]
     # Fix G4 L5: Purpose, two pairs side by side (equal height), Glossary; they stack when narrow.
     return html.Div(
-        [purpose_card, _map_card(version), _pair(boxes[:2]), _pair(boxes[2:]), glossary_card],
+        [
+            purpose_card,
+            _map_card(version),
+            _rules_card(charter, draft, editable),
+            _pair(boxes[:2]),
+            _pair(boxes[2:]),
+            glossary_card,
+        ],
         style=admin_styles.CARD_STACK,
     )
+
+
+RULES_TITLE = "Architecture rules"
+RULES_NONE_TEXT = "Not set. An Admin can add layers and components (Edit)."
+# table id -> (heading, columns); the ids are the form names of agents/da_admin_forms.ARCH_TABLES.
+ARCH_TABLE_VIEW = {
+    "arch_layers": ("Layers", ("layer_id", "name", "owns")),
+    "arch_components": (
+        "Components", ("name", "layer_id", "role", "path_patterns", "capabilities"),
+    ),
+    "arch_calls": (
+        "Allowed calls (anything not listed is not allowed)", ("from_layer", "to_layer"),
+    ),
+    "arch_gateway": (
+        "Gateway rules (calls to an outside system only through one component)",
+        ("external", "component"),
+    ),
+}
+
+
+def _rules_card(charter: Charter, draft: dict | None, editable: bool):
+    """Upgrade I R1, R2: layers, components, calls, gateway rules. Saved with the charter."""
+    rules = charter.arch_rules
+    saved = {
+        "arch_layers": rules.layers,
+        "arch_components": rules.components,
+        "arch_calls": rules.allowed_calls,
+        "arch_gateway": rules.gateway_rules,
+    }
+    if not editable and not any(saved.values()):
+        return admin_card(RULES_TITLE, dmc.Text(RULES_NONE_TEXT, size="sm"), "🧱")
+    parts = []
+    for table, (heading, columns) in ARCH_TABLE_VIEW.items():
+        rows = _draft(draft, table, [item.model_dump() for item in saved[table]])
+        parts.append(dmc.Text(heading, size="sm", fw=600, mt="sm"))
+        parts.append(list_table(TAB_CHARTER, table, columns, rows, editable))
+    return admin_card(RULES_TITLE, html.Div(parts), "🧱")
 
 
 MAP_TITLE = "Architecture map"

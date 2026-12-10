@@ -230,6 +230,7 @@ from layouts.da_admin_page import (
     ADMIN_TABS_ID,
     ADVICE_COLUMNS,
     ADVICE_TABLE,
+    ARCH_TABLE_VIEW,
     BASE_STORE_TYPE,
     CAP_LIST_ID,
     CAP_MISSING_ID,
@@ -350,6 +351,7 @@ TABLES: dict[str, tuple[str, ...]] = {
         "architecture_principles",
         "constraints",
         "glossary",
+        *ARCH_TABLE_VIEW,
     ),
     TAB_BUILD: ("zones", "protected_files"),
     TAB_UI: (RULES_TABLE,),
@@ -365,6 +367,7 @@ TABLES: dict[str, tuple[str, ...]] = {
 }
 TABLE_COLUMNS = {  # the rest hold one "text"
     "glossary": GLOSSARY_COLUMNS,
+    **{table: columns for table, (_, columns) in ARCH_TABLE_VIEW.items()},
     "zones": ZONE_COLUMNS,
     RULES_TABLE: RULE_COLUMNS,
     "golden_examples": GOLDEN_COLUMNS,

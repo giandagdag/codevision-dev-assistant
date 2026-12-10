@@ -63,6 +63,22 @@ def compare_labels(svg: str, rules: ArchRules) -> tuple[list[str], list[str]]:
     )
 
 
+def map_rule_warnings(svg: str, rules: ArchRules) -> list[str]:
+    """R3 as warning lines for the save notice. Nothing to compare without a map or components."""
+    if not svg or not rules.components:
+        return []
+    try:
+        extra, missing = compare_labels(svg, rules)
+    except ET.ParseError:
+        return []
+    lines = []
+    if extra:
+        lines.append("In the map but not in the rules: " + ", ".join(extra))
+    if missing:
+        lines.append("In the rules but not in the map: " + ", ".join(missing))
+    return lines
+
+
 def rules_text(rules: ArchRules) -> str:
     """R4: the compact text of the rules for the AI. Only this is sent, never the map."""
     lines = [f"{layer.layer_id} {layer.name}: {layer.owns}".rstrip(": ") for layer in rules.layers]

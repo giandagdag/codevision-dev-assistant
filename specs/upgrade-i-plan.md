@@ -23,10 +23,8 @@ The spec says "after G15"; no G15 commit is on origin yet. Open question 1 below
 
 ## Open questions for Gian (nothing below is guessed)
 1. G15 is not merged. Build now on the G14 base, or wait for G15? (Spec line 9 says after G15.)
-2. R5 and Upgrade H: the Charter tab saves at once; only UI and Coding make drafts. Should architecture
-   rules (a) save at once with the charter (R5 then only lists them in the version summary), or (b) get a
-   draft and Publish path with an impact report? Until answered, steps 3 and 4 save the map only and
-   `arch_rules` stays out of the form save; step 5 waits for the answer.
+2. ANSWERED by Gian on 10 Dec (#141): option (a). Arch rules save at once with the charter; R5 only lists
+   rule changes in the version summary. Parked for a later phase: an impact report for rule changes.
 3. Map route: which `<version>` does a developer see, the active charter or the version the request is
    pinned to? Proposed: the active charter version, and the route is open to anyone who can open
    CodeVision (same as the charter page, which developers read).
@@ -42,7 +40,7 @@ The spec says "after G15"; no G15 commit is on origin yet. Open question 1 below
 4. Map route and charter screen: sandboxed iframe, CSP route, Open full screen, updated line, "No map
    yet" text, demo SVG file (M2, M3, M5, UI-1, UI-11)
 5. Rules editor on the charter page (layers, components, allowed calls, gateway rules), the R3 warning
-   shown on save, rule changes in the Upgrade H impact report (R1, R2, R3, R5). Waits for open question 2
+   shown on save, rule changes in the version summary (R1, R2, R3, R5, option A). Built 10 Dec
 6. Placement and the break scan (no AI): module to component, AST import scan, break list (A1)
 7. Architecture report job: right-hand job panel, saved run with rules version, "N fewer breaks", PDF,
    buttons on the charter page and the catalog (A2, A3, A4, UI-6)
@@ -113,8 +111,60 @@ Reuse the fixtures the existing tests for those areas use. Check: the new file p
 - Tests: header values, 404, iframe attributes with no `allow-same-origin`; Playwright UI-1 and UI-11
   through `tests/da_browser.py`, each with its own skip text "NOT proven: ..." when no browser exists.
 
-## Steps 5 to 12
+## Answers from Gian (10 Dec) and the G15 base
+- Q1: G15 is merged (PR #140). `origin/auto/phases-7-10` merged into `upgrade-i` on 10 Dec; conflicts only
+  in CLAUDE.md "Current phase" and one import line of `da_home_web_server.py` (both sides kept).
+  Regression after the merge: `tests/ops` 687 pass; `test_da_a*` 797 pass; `test_da_[b-f]*` 1036 pass,
+  2 xpass; batches 4 and 5 run before code review.
+- Q2 = option A: arch rules save at once with the charter (no draft, no Publish path, no impact report).
+  R5 is met by the rule changes appearing in the version summary (G12) and the version diff.
+- Q3/Q4: developers see the map of the version being viewed (the active one by default); a version
+  without a map shows "No map yet". `charter_view(version)` and the route already do this.
+
+## Step 5 (built, option A): rules editor, R3 warning, R5 summary lines
+- `da_admin_forms.py`: `ARCH_TABLES` (arch_layers, arch_components, arch_calls, arch_gateway),
+  `_arch_rules_from_form` (a table missing from the form keeps its saved rows; an empty row is dropped),
+  `find_arch_problems` as a charter tab check, R3 lines added to the save warnings.
+- `da_arch_map.map_rule_warnings`; `da_admin_diff._item_key` names allowed calls "L1 to L2".
+- `da_admin_page._rules_card` (read and edit tables); callbacks `TABLES` and `TABLE_COLUMNS` carry them.
+- Tests `tests/test_da_arch_rules_save.py` (7). Two pinned tests were updated for the planned new card.
+
+## Steps 6 to 12
 Detailed (tests and check per step) when each run starts and sent to `plan-reviewer` before building.
+
+### Step 6 detail: placement and break scan (A1), `agents/da_arch_scan.py`, no AI
+- Reuse, no second parser or reader (plan review): `da_rule_impact.read_modules` reads the files with the
+  index skip rules, `da_rule_impact._imports` gives top-package imports with line numbers,
+  `da_code_graph.file_module` maps path to module name, `da_admin_modules.modules_by_capability` does the
+  capability placement (`fnmatchcase`, lower case), `da_admin_rebuild.source_folder` names the folder.
+- `place_module(path, rules)`: the component whose `path_patterns` match; the first component in table
+  order wins when two match; a module in the catalog capability named by a component's `capabilities` is
+  the second choice; else None ("Not placed").
+- `scan_breaks(files, rules)`: each file's imports; an import that resolves to another module in the
+  folder is a call from the file's component to that module's component; it is a break when the layer
+  pair is neither the same layer nor in `allowed_calls`. A pair where either side is Not placed is
+  skipped and counted. A gateway rule is broken when a file whose component is not the gateway imports
+  the external name (the whole top-level package, as `_imports` matches). An external written as a URL
+  prefix is also found in string constants read with `ast`. Unparsable files are skipped and counted.
+  Returns `Break(file, line, from_component, to_component, from_layer, to_layer, rule)`.
+- Tests: placement by pattern, by capability, unplaced; an allowed call is no break; a forbidden call is
+  one break with its line; a gateway break; a syntax error file is skipped; no rules gives no result.
+
+### Step 7 detail: report job, saved run, PDF (A2, A3, A4, UI-6)
+- `agents/da_arch_report.py`: `build_report(settings)` reads the sources with `read_modules`, places each
+  module, scans breaks, returns placed and not-placed counts, break counts per layer pair (for example
+  L0 to L2) and the break list; run saved as a JSON file under `index_dir` next to the index job runs,
+  with `rules_version`.
+- "N fewer breaks", "N more breaks" or "Same as last time" compares with the previous saved run.
+- PDF by `da_pdf_writer.PdfReport`: file, line, from component, to component, rule broken.
+- Job (A4) follows `da_rule_impact_job.py:302-322`: shared lock `_take_lock` and `running_since`, a new
+  status mode "arch" read by `da_admin_job.step_title` and `progress_line`, and the refusal "another job
+  is running". Buttons "Run architecture report" and "Download report (PDF)" on the charter page and the
+  catalog (right-hand job panel).
+- Tests: report on a fake sources folder, previous-run comparison (fewer, more, same), PDF starts with
+  `%PDF` and names both components, button ids exist, refusal when no rules are set, refusal while another
+  job runs, mode text in the panel. UI-6: a demo `services/` module imports `requests`, the report lists
+  its file and line, and the download callback returns PDF bytes.
 Step 12 `docs/build-work-test.md` says CodeVision's app must call `register_charter_map_route(app.server)`
 at work, and the smoke check gets a line for the route. Key choices now:
 - Placement and break scan are plain functions in `agents/da_arch_scan.py`; the report job reuses the
