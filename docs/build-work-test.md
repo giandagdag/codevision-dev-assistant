@@ -269,6 +269,23 @@ Work as Admin. Use a test value, then put the real value back (step 5).
 4. Download the report (PDF): the error rows show type, message and tail, with no server path.
 5. Photograph any red "DA-E-" line you see; it means one part of a page failed and the rest stayed up.
 
+## After the Upgrade I merge (architecture map and rules)
+
+Wiring first: CodeVision's own app must call `register_charter_map_route(app.server)` (from
+`web/da_charter_map_route.py`) once at start-up, or the map card shows an empty frame. The home test
+server already does this.
+
+1. Admin, Project charter, edit: upload the real architecture SVG. Check the dots move and a click
+   opens the card. Press Open full screen.
+2. Enter the real layers, components, allowed calls and gateway rules (from the diagram's "What each
+   layer owns" and dependency notes). Read the map and rules check and fix any name that differs.
+3. Run Architecture report. Read the breaks with the team before any build uses the rules: if most
+   modules break a rule, the rules or the code need a talk first.
+4. One new request: check "Where this goes" on Approach and any warning in the Tester report.
+5. Optional, at home only: put words that must never reach Git (real names) in
+   `logs/arch_denylist.txt`, one per line. The test `test_da_arch_denylist.py` then searches every
+   tracked file; with no file it is skipped.
+
 ## Clean up
 
 `rmdir /s /q C:\Dev\practice`
