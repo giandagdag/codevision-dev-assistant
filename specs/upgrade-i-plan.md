@@ -172,5 +172,20 @@ at work, and the smoke check gets a line for the route. Key choices now:
 - Layer A warning is a new finding kind "architecture" that never counts as a repair round.
 - Where this goes is stored on the request next to the plan; old requests show the "before Upgrade I" text.
 
+## Run log, 10 Dec (steps 5 to 7)
+- Plan review of steps 5 to 7: 1 Must fix (Break needs component names), fixed in the plan, built so.
+  Should fixes applied: "Not set" text, reuse list, per-pair counts, job mode "arch", UI-6 test, Q2 text.
+- Step 5 built (7 tests). Step 6 built: `agents/da_arch_scan.py` (7 tests). Step 7 built:
+  `agents/da_arch_report.py`, `layouts/da_admin_arch_bar.py`, `callbacks/.../da_admin_arch_callbacks.py`,
+  job mode "arch" in `da_admin_job.py` (7 tests). Runs are saved in `da_arch_reports/` next to the database.
+- Still open from step 4: the upload / Replace / Remove control in edit mode (the charter form reads
+  `arch_map_upload`, but no `dcc.Upload` is drawn yet) and the Playwright tests UI-1 and UI-11.
+  Do these first in the next run (no question for Gian).
+- Step 7 shortcut: the PDF download and the run note read the newest run only; the break list in the
+  PDF is not limited (a large codebase with many breaks makes a long PDF).
+- Relative imports are not followed by the scan (comment in `_targets`).
+- Tests so far: `tests/ops` 687, `test_da_a*` 797, `test_da_[b-f]*` 1036 (+2 xpass) pass after the G15
+  merge; new files run alone. Batches 4 and 5 run before code review.
+
 ## Review results
 (plan review and code review results are written here)

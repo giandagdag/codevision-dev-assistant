@@ -24,6 +24,7 @@ from agents.da_admin_watch import IDLE_MS, START_STATE
 from agents.da_installed_packages import installed_packages
 from agents.da_sonar_client import NOT_CONNECTED, sonar_configured
 from configs.da_config import load_settings
+from layouts.da_admin_arch_bar import arch_report_bar
 from layouts.da_admin_build_tab import (  # noqa: F401 (callbacks and tests import these)
     NUMBER_LABELS,
     SEVERITY_HANDOFF,
@@ -520,7 +521,7 @@ def _rules_card(charter: Charter, draft: dict | None, editable: bool):
     }
     if not editable and not any(saved.values()):
         return admin_card(RULES_TITLE, dmc.Text(RULES_NONE_TEXT, size="sm"), "🧱")
-    parts = []
+    parts = [] if editable else [arch_report_bar("charter")]
     for table, (heading, columns) in ARCH_TABLE_VIEW.items():
         rows = _draft(draft, table, [item.model_dump() for item in saved[table]])
         parts.append(dmc.Text(heading, size="sm", fw=600, mt="sm"))

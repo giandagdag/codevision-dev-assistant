@@ -1242,6 +1242,9 @@ def register_da_admin_page_callbacks(app) -> None:
     from callbacks.screen_callbacks.da_admin_builds_callbacks import register_builds_callbacks
 
     register_builds_callbacks(app)
+    from callbacks.screen_callbacks.da_admin_arch_callbacks import register_arch_callbacks
+
+    register_arch_callbacks(app)
     from callbacks.screen_callbacks.da_admin_tag_history_callbacks import (
         register_tag_history_callbacks,
     )

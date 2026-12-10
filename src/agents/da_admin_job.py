@@ -153,6 +153,8 @@ def step_title(status: dict) -> str:
         return str(status.get("step_name", ""))
     if status.get("mode") == "impact":
         return "Checking rule impact"
+    if status.get("mode") == "arch":
+        return "Architecture report"
     if status.get("mode") == "recheck":
         return "Re-checking programs"
     return BAR_STEP_NAMES.get(int(status.get("step") or 1), "")
@@ -209,6 +211,9 @@ def progress_line(status: dict, now: datetime | None = None) -> str:
     step = int(status.get("step") or 1)
     if status.get("mode") == "impact":  # P1: "Checking rule impact: 120 of 480 modules"
         return _impact_line(status, now)
+    if status.get("mode") == "arch":  # Upgrade I A4
+        done, total = int(status.get("done") or 0), int(status.get("total") or 0)
+        return f"Architecture report: {done:,} of {total:,} modules"
     if status.get("mode") == "suggest":
         return f"Step {step} of 3: {str(status.get('step_name', '')).lower()}"
     build = f"Build {status['build']}. " if status.get("build") else ""
