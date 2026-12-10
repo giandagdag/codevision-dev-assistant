@@ -39,6 +39,8 @@ def test_route_serves_the_map_with_safe_headers(client, db_path):
     assert response.headers["Content-Type"].startswith("image/svg+xml")
     assert response.headers["Cache-Control"] == "no-store"
     assert response.headers["Content-Security-Policy"] == route.CSP
+    # Open full screen shows the file as its own page: the CSP must sandbox it, without same-origin
+    assert "sandbox allow-scripts" in route.CSP and "allow-same-origin" not in route.CSP
     assert response.data == DEMO_SVG.encode("utf-8")
 
 

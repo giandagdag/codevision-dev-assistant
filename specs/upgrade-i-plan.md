@@ -386,3 +386,16 @@ at work, and the smoke check gets a line for the route. Key choices now:
 
 ## Review results
 (plan review and code review results are written here)
+
+### Code review round 1 (11 Dec): 2 Must fix, 5 Should fix, 4 FYI
+- Must fix 1 fixed: the map route CSP now ends with `sandbox allow-scripts`, so "Open full screen" is
+  sandboxed too (test pins it). This changes the CSP text the spec gives; Gian to be told in the PR.
+- Must fix 2 fixed: enhance placement uses `scan_key(normalise_path(path))` and the capability lists use the
+  same form (`da_approach_placement.py`); test with a `src/services/x.py` path.
+- Should fixed: UTF-16 DOCTYPE bypass (NUL bytes refused as not UTF-8, test); M5 no-map wording; demo SVG
+  boxes now Loan screen, Loan service, Loan store, Partner link; spacing FYI reverted.
+- Parked (specs/parked-items.md P43 to P45): exact "Architecture map replaced/removed" summary wording,
+  missing characterisation pins, upload size cap, unlimited PDF break list, private lock imports.
+- After the fixes: ruff clean; the 9 test files that touch the changes pass (86). Round 2 and the PR
+  are still to do; the five full batches are to be repeated before the PR (last full run was green
+  before these fixes, apart from the pinned count fixed in 12b).

@@ -108,6 +108,12 @@ def test_chosen_component_order():
     assert chosen_component(_item("zzz.py"), {}, RULES, None, False) == ""
 
 
+def test_enhance_placement_reads_a_src_path_in_the_source_folder_form():
+    # the plan saves src/services/x.py, the patterns are written for services/*
+    planner = _item("src/services/x.py", "modify", "Loan screen")
+    assert chosen_component(planner, {}, RULES, None, False) == "Loan service"
+
+
 def test_where_line_texts():
     assert where_line(ArchRules(), ArchRules()) == NO_RULES_LINE
     assert where_line(ArchRules(), RULES) == BEFORE_UPGRADE_LINE

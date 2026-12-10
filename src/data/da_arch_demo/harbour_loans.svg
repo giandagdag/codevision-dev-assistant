@@ -6,13 +6,13 @@
     #card { display: none; }
   </style>
   <rect x="10" y="80" width="110" height="50" rx="6" id="screen"/>
-  <text x="30" y="110">Screen</text>
+  <text x="20" y="110">Loan screen</text>
   <rect x="150" y="80" width="110" height="50" rx="6" id="service"/>
-  <text x="170" y="110">Loan Service</text>
+  <text x="160" y="110">Loan service</text>
   <rect x="290" y="80" width="110" height="50" rx="6" id="gateway"/>
-  <text x="310" y="110">Gateway</text>
+  <text x="305" y="110">Loan store</text>
   <rect x="420" y="80" width="90" height="50" rx="6" id="host"/>
-  <text x="440" y="110">Host</text>
+  <text x="423" y="110" style="font-size: 11px">Partner link</text>
   <line x1="120" y1="105" x2="150" y2="105"/>
   <line x1="260" y1="105" x2="290" y2="105"/>
   <line x1="400" y1="105" x2="420" y2="105"/>
@@ -21,7 +21,7 @@
   </circle>
   <g id="card">
     <rect x="150" y="150" width="200" height="40"/>
-    <text x="160" y="175">Loan Service calls the Gateway</text>
+    <text x="160" y="175">Loan service calls Loan store</text>
   </g>
   <script>
     document.getElementById("service").addEventListener("click", function () {

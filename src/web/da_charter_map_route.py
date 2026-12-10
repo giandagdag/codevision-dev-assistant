@@ -9,7 +9,12 @@ from configs.da_config import load_settings
 from db_table_functions.db_tbl_da_rulebook import get_version
 
 MAP_ROUTE = "/da/charter/map/<int:version>.svg"
-CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:"
+# "sandbox allow-scripts" matters for Open full screen: the map opened as its own page would
+# otherwise run on the app's origin and could read its cookies. The iframe is sandboxed too.
+CSP = (
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; "
+    "sandbox allow-scripts"
+)
 
 
 def map_url(version: int) -> str:

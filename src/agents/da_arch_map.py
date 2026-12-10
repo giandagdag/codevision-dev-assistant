@@ -31,6 +31,8 @@ def check_svg(raw: bytes, filename: str = "map.svg") -> str:
         raw.decode("utf-8")
     except UnicodeDecodeError:
         return NOT_UTF8
+    if b"\x00" in raw:  # UTF-16 text decodes as UTF-8 but hides a DOCTYPE from the raw byte check
+        return NOT_UTF8
     try:
         root = ET.fromstring(raw)
     except ET.ParseError:

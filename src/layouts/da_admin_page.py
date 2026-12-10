@@ -530,10 +530,7 @@ def _rules_card(charter: Charter, draft: dict | None, editable: bool):
 
 
 MAP_TITLE = "Architecture map"
-MAP_NONE_TEXT = (
-    "No map yet. An Admin can upload an SVG picture of the architecture here "
-    "(Edit, then choose a file)."
-)
+MAP_NONE_TEXT = "No architecture map yet. Admin can upload one in edit mode."
 MAP_OPEN_LABEL = "Open full screen"
 MAP_FRAME_ID = "da-arch-map-frame"
 MAP_UPLOAD_TYPE = "adm-upload"

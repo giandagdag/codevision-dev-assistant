@@ -43,6 +43,11 @@ def test_each_refusal_has_its_plain_message(raw, name, message):
     assert check_svg(raw, name) == message
 
 
+def test_utf16_text_cannot_hide_a_doctype_from_the_byte_check():
+    raw = '<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"/>'.encode("utf-16-le")
+    assert check_svg(raw, "a.svg") == NOT_UTF8
+
+
 def test_size_and_doctype_are_checked_before_any_parsing():
     # Not valid XML, but the DOCTYPE message wins: the file is never parsed.
     assert check_svg(b"<!DOCTYPE x [<!ENTITY a 'b'>]><svg", "a.svg") == HAS_DOCTYPE

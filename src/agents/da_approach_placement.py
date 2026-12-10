@@ -7,7 +7,7 @@ With no rules every function here does nothing, so a build with no rules behaves
 from agents.da_admin_modules import modules_by_capability
 from agents.da_approach_checks import normalise_path
 from agents.da_arch_map import rules_text
-from agents.da_arch_scan import place_module
+from agents.da_arch_scan import place_module, scan_key
 from pydantic_classes.da_approach_models import ApproachReply, ApproachVersion, PlannedFile
 from pydantic_classes.da_rulebook_models import ArchRules, Policy
 
@@ -56,7 +56,8 @@ def chosen_component(
     if placements.get(item.path):
         return placements[item.path]
     if not new_program and item.action == "modify":
-        placed = place_module(item.path, rules, by_capability)
+        # rules and capability lists use the source folder form (agents/x.py), not src/agents/x.py
+        placed = place_module(scan_key(normalise_path(item.path)), rules, by_capability)
         if placed:
             return placed.name
     return item.component
@@ -74,7 +75,7 @@ def resolved_placements(
     if not rules.components:
         return {}
     paths = [normalise_path(item.path) for item in approach.plan.files]
-    by_capability = modules_by_capability(policy.capabilities, paths)
+    by_capability = modules_by_capability(policy.capabilities, [scan_key(p) for p in paths])
     return {
         normalise_path(item.path): chosen_component(
             item, state_placements, rules, by_capability, new_program
