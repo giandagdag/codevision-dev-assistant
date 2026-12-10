@@ -21,7 +21,6 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from agents.da_admin_modules import modules_by_capability
 from agents.da_approach_agent import (
     ApproachContext,
     ApproachResult,
@@ -43,7 +42,7 @@ from agents.da_approach_checks import (
     limit_reason_problem,
     scope_problem_paths,
 )
-from agents.da_approach_placement import chosen_component, where_line
+from agents.da_approach_placement import resolved_placements, where_line
 from agents.da_approach_reasons import REJECTED_FOOTER, kept_problems
 from agents.da_discover_flow import INDEX_NOW_AVAILABLE_LINE, search_again_offered
 from agents.da_error_text import how_errors_are_reported
@@ -436,14 +435,9 @@ def _placement_view(
     line = where_line(rules, active_rules)
     if approach is None or not rules.components:
         return {"where_line": line}
-    paths = [item.path for item in approach.plan.files]
-    by_capability = modules_by_capability(pinned.policy.capabilities, paths)
-    placements = {
-        item.path: chosen_component(
-            item, state.placements if state else {}, rules, by_capability, record.kind == "new"
-        )
-        for item in approach.plan.files
-    }
+    placements = resolved_placements(
+        approach, state.placements if state else {}, rules, pinned.policy, record.kind == "new"
+    )
     return {
         "where_line": line,
         "arch_components": [c.name for c in rules.components],

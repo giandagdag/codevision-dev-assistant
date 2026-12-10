@@ -89,6 +89,30 @@ def rules_text(rules: ArchRules) -> str:
     return "\n".join(lines)
 
 
+def layer_block(rules: ArchRules, component_name: str) -> str:
+    """B2: the builder prompt text for ONE component: its layer's owns line, the layers it may call
+    and the gateway rules. "" with no rules, an unknown component or a layer that is not in the
+    rules (so a build with no rules is byte for byte as before). Never other layers or the map."""
+    component = next((c for c in rules.components if c.name == component_name), None)
+    layer = next((x for x in rules.layers if component and x.layer_id == component.layer_id), None)
+    if component is None or layer is None:
+        return ""
+    calls = [c.to_layer for c in rules.allowed_calls if c.from_layer == layer.layer_id]
+    lines = [
+        "\n## Architecture: where this file goes\n",
+        f"This file belongs to component {component.name}, in layer {layer.layer_id} {layer.name}.",
+    ]
+    if layer.owns:
+        lines.append(f"This layer owns: {layer.owns}")
+    lines.append(f"Layers it may call: {', '.join(calls) or 'none'}")
+    for gate in rules.gateway_rules:
+        if gate.component == component.name:
+            lines.append(f"You are the only component that may call {gate.external}.")
+        else:
+            lines.append(f"Never call {gate.external} directly, go through {gate.component}.")
+    return "\n".join(lines) + "\n"
+
+
 def token_estimate(text: str) -> int:
     return int(len(text.split()) * TOKENS_PER_WORD)
 

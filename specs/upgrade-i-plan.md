@@ -258,5 +258,36 @@ at work, and the smoke check gets a line for the route. Key choices now:
 - Step 8 note: `rules_text` lists layers, calls and gateway rules but not components, so
   `placement_prompt_lines` adds a "Components:" line with the names.
 
+### Step 9 detail: the builder prompt carries only the chosen layer's text (B2)
+- `agents/da_approach_placement.py`: `resolved_placements(approach, state_placements, rules, policy,
+  new_program)` returns path -> component name (the one place that applies `chosen_component` with
+  `modules_by_capability`); `da_approach_flow._placement_view` calls it instead of its own loop.
+- `agents/da_arch_layer_text.py`: `layer_block(rules, component_name)` returns "" when there are no rules or
+  the name is not a component; else a short section "Architecture: where this file goes" with: the component
+  and its layer name, the layer's "owns" line, the layers it may call (from `allowed_calls`; "none" when
+  there is none), and the gateway rules: for the gateway component "you are the only component that may
+  call X", for any other component "never call X directly, go through Y". No other layer's text, never the
+  SVG.
+- `da_build_loop._Inputs` gets `placements: dict[str, str]` (default empty), filled in the loading block
+  from `approach_state.placements` and the pinned charter rules through `resolved_placements`;
+  `BuildContext` gets `placements` (default empty dict, frozen dataclass field with `default_factory`).
+- `da_build_agent.build_code_prompt` appends `layer_block(context.charter.arch_rules,
+  context.placements.get(path, ""))` after the guidance block. No rules or no choice: "" (byte for byte as
+  before, UI-9). Only the code prompt carries it (the test and contract prompts do not, B2 says builder).
+- Tests (`tests/test_da_arch_layer_text.py`): empty for no rules / unknown component; the text for "Loan
+  service" has L1's owns line and "L1 to L2"; has no other layer's owns line (the Screens line is absent) and
+  no `<svg`; gateway lines for gateway and non-gateway components; `build_code_prompt` with no placements is
+  identical to the prompt built with no rules; with a placement it ends with the block; a run through the
+  build loader fills `placements` (the existing build test fixtures, one test with rules published).
+
+- Step 9 plan review: 0 Must fix, 2 Should fix applied (rules published before the request in the loader
+  test; `BuildContext(placements=self.inp.placements)` named and the test reads the prompt), FYIs taken:
+  `resolved_placements` keys by `normalise_path`, `layer_block` returns "" for a missing layer and sits in
+  `da_arch_map.py` (no new module). The extra block counts toward `build_max_prompt_chars` (small).
+- Step 9 built: `layer_block`, `resolved_placements`, `_Inputs.placements`, `BuildContext.placements`.
+  Tests `tests/test_da_arch_layer_text.py` (7); build agent, loop, G15, golden, approach tests still pass.
+  The loader test replaces `resolved_placements` by a fake to prove the wiring, because the scripted plan has
+  no component pick; the real resolution is tested on its own.
+
 ## Review results
 (plan review and code review results are written here)

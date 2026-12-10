@@ -24,6 +24,7 @@ from agents import da_test_expectations as expectations
 from agents import da_tester_review as tester
 from agents import da_tester_review_agent as tester_agent
 from agents.da_approach_checks import normalise_path
+from agents.da_approach_placement import resolved_placements
 from agents.da_build_checks import (
     LayerAContext,
     apply_edits,
@@ -221,6 +222,8 @@ class _Inputs:
     # Phase 9: the accepted safety net and the callers found by impact (enhance and fix only).
     net: SafetyNetRow | None = None
     impact_rows: list[ImpactRow] = field(default_factory=list)
+    # Upgrade I B2: path -> component, from the pinned rules (empty with no rules).
+    placements: dict[str, str] = field(default_factory=dict)
     planned: list[PlannedFile] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -455,6 +458,10 @@ class _Run:
                 next_line=(progress[-1].line_number + 1) if progress else 1,
                 rules=list(rulebook.rules),
                 reviews=read_reviews(conn, self.request_id, number),
+                placements=resolved_placements(
+                    approach, approach_state.placements, rulebook.charter.arch_rules,
+                    rulebook.policy, not enhancing,
+                ),
             )
         # A check run whose files were saved by his picks (Apply my choices): test exactly them.
         self.merge = self.check and any(f.made_by == "merge" for f in self.inp.code.values())
@@ -467,6 +474,7 @@ class _Run:
             golden_examples=tuple(self.inp.golden),
             brand_constants=tuple(self.inp.brand),
             ui_rules=tuple(self.inp.rules),
+            placements=self.inp.placements,
         )
 
     def _check_environment(self) -> None:

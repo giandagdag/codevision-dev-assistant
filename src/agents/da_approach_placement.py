@@ -4,10 +4,12 @@ The rules always come from the rulebook version the request is pinned to, never 
 With no rules every function here does nothing, so a build with no rules behaves as before (UI-9).
 """
 
+from agents.da_admin_modules import modules_by_capability
+from agents.da_approach_checks import normalise_path
 from agents.da_arch_map import rules_text
 from agents.da_arch_scan import place_module
-from pydantic_classes.da_approach_models import ApproachReply, PlannedFile
-from pydantic_classes.da_rulebook_models import ArchRules
+from pydantic_classes.da_approach_models import ApproachReply, ApproachVersion, PlannedFile
+from pydantic_classes.da_rulebook_models import ArchRules, Policy
 
 NO_RULES_LINE = "Where this goes: no architecture rules yet"
 BEFORE_UPGRADE_LINE = "Where this goes: not agreed (request made before Upgrade I)"
@@ -58,6 +60,27 @@ def chosen_component(
         if placed:
             return placed.name
     return item.component
+
+
+def resolved_placements(
+    approach: ApproachVersion,
+    state_placements: dict[str, str],
+    rules: ArchRules,
+    policy: Policy,
+    new_program: bool,
+) -> dict[str, str]:
+    """Path (as the plan saved it, already normalised) -> component name for every planned file.
+    Empty with no rules. The one place that applies `chosen_component` (screen and build use it)."""
+    if not rules.components:
+        return {}
+    paths = [normalise_path(item.path) for item in approach.plan.files]
+    by_capability = modules_by_capability(policy.capabilities, paths)
+    return {
+        normalise_path(item.path): chosen_component(
+            item, state_placements, rules, by_capability, new_program
+        )
+        for item in approach.plan.files
+    }
 
 
 def where_line(pinned_rules: ArchRules, active_rules: ArchRules) -> str:
