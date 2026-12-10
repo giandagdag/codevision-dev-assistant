@@ -276,3 +276,15 @@ subclasses, the "request made before 9 Dec" line for a new contract with no erro
 validator that rejects "raise ValueError" wording, C1 noise when the caller's contract raises the same
 type. Tests after the fixes: 166 passed (G15, build checks, build loop, report files); the 4 refine
 files and pinned files 49 passed; ruff clean.
+
+Round 2 (1 new Must fix; Must fix 4 stays WAITING #139 and is not counted). Round 1 items 1 to 3
+confirmed fixed. The new Must fix is fixed: after a restore the bar still said "Your edits pass all
+tests". `_passing_check` (da_refine_actions.py) now returns None when `last_tested_build` is not the
+current build. New tests in `tests/test_da_g15_restore_bar_after.py` (restore, and Undo gives no P1
+question): 2 pass. Open for Gian: does the Re-scan button count in "at most 5 buttons" (the page shows
+6 with untested edits); not changed. FYI not done: move `code` below the early return in
+da_error_text.py. Full run, 5 batches (batch 3 split b-c / d-f; batch 5 split into test_da_r-z and the
+test_db_tbl_da_* files): 1: 687 pass; 2: 780 pass; 3: 428 pass + 1 xpassed and 604 pass; 4: 896 pass;
+5: 1698 pass and 120 pass. Total 5213 passed, 1 xpassed, 0 failed. Batches 1, 2 and b-c ran just before
+the round 2 fix (it touches only the Refine bar); batches d-f, 4 and 5 ran after it. ruff clean. Smoke
+check passed (41 lines).
