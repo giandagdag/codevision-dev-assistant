@@ -187,5 +187,65 @@ at work, and the smoke check gets a line for the route. Key choices now:
 - Tests so far: `tests/ops` 687, `test_da_a*` 797, `test_da_[b-f]*` 1036 (+2 xpass) pass after the G15
   merge; new files run alone. Batches 4 and 5 run before code review.
 
+## Run log, 10 Dec (second run: rest of step 4, then step 8)
+- Rest of step 4 built and pushed (commit 03dea7e): `dcc.Upload` (id `{"type":"adm-upload","tab":"charter",
+  "name":"arch_map"}`, `max_size=-1`, the 5 MB check stays in `check_svg`), a Remove map button (action
+  `mapremove`, saves one version without the map), a callback that shows the chosen file name, `with_map_upload`
+  (data URL to bytes, Admin id and Singapore time stamped). The file is read when Save is pressed, so one
+  version holds the map with every other change; a redraw before Save (Add row) drops a chosen file.
+  Tests: `tests/test_da_arch_map_upload_control.py` (7), `tests/test_da_arch_map_browser.py` (UI-1, UI-11 at
+  1366 and 1920; a real browser exists here, all 3 pass). In UI-1 the browser refuses `document.cookie` inside
+  the sandbox with a SecurityError (stronger than an empty text); the test accepts both. Demo SVG: text now has
+  `pointer-events: none` so a click on the box label reaches the box (a real click bug found by UI-1).
+  Regression: 551 admin and arch tests pass (`test_da_admin*`, `test_da_arch*`, `test_da_g12_w4*`).
+
+### Step 8 detail: "Where this goes" (B1, B5, UI-7), no change when no rules are set
+- Models (`da_approach_models.py`): `PlannedFile.component: str = ""` and `component_reason: str = ""`
+  (the planner's pick and one line why), `ApproachState.placements: dict[str, str] = {}` (the developer's
+  choice per planned file path). Both default empty, so old saved plans and state rows still load.
+- New `agents/da_approach_placement.py` (pure functions):
+  `placement_prompt_lines(rules)` returns "" with no rules (the prompt stays byte for byte as before, UI-9),
+  else the R4 text from `rules_text` plus one instruction: fill `component` (an exact component name) and
+  `component_reason` for every file. `clean_components(reply, rules)` blanks a name that is not a component
+  (never trust the AI). `chosen_component(item, placements, rules)` returns the developer's choice, else the
+  planner's, else for a modify file `place_module(path, rules)` (enhance starts from where the module lives,
+  A1), else "". `where_line(rules, plan, placements)` gives the B5 texts: "no architecture rules yet"; "not
+  agreed (request made before Upgrade I)" when rules exist and no file of the plan has a component.
+- `da_approach_agent.build_prompt` appends `placement_prompt_lines(charter.arch_rules)`; `parse_reply` result
+  goes through `clean_components` where the reply is accepted. No rules: both are no-ops.
+- `da_approach_flow.choose_placement(settings, request_id, path, component, base_revision, now)`: step must be
+  "review"; the path must be a planned file; the component must be one of the active rules' components (or ""
+  to go back to the planner's pick); saved in `state.placements` through `_turn` (revision checked, stale
+  refused like every other action).
+- Screen (`da_approach_panel._file_plan`): a column "Where this goes" with a `dmc.Select` per file (id
+  `{"type":"da-where","path":...}`) at the review step, plain text otherwise; the reason line under it; the
+  B5 line above the table. A callback in the developer page callbacks calls `choose_placement`.
+- Tests (`tests/test_da_approach_placement.py`): prompt unchanged without rules and carrying the rules text
+  with them; clean_components blanks an unknown name; chosen_component order (override, planner, modify
+  placed by pattern); where_line texts; choose_placement saves, refuses an unknown component, an unknown
+  path, a wrong step and a stale revision; old state JSON loads; UI-7: view shows the dropdown with the
+  planner's pick, the change is saved and read back on the next view; the Approach view with no rules has no
+  dropdown and shows the B5 line.
+- Plan review round 1 (1 Must fix, 4 Should fix) applied:
+  - Rules come from the rulebook version the request is pinned to (the one the planner read,
+    `da_approach_flow.py:1096`), in every place: prompt, `clean_components`, dropdown options,
+    `choose_placement`, `chosen_component`. Never the active rulebook.
+  - "Before Upgrade I": the pinned version has no rules but the active version has some. Then the B5 line is
+    "Where this goes: not agreed (request made before Upgrade I)". No rules in either: "no architecture rules
+    yet". Rules pinned and the AI left every component blank: each file shows "Not set" in the dropdown (this
+    is not "before Upgrade I"). Tests cover all three.
+  - Screen data: `ApproachView` gets `arch_components: list[str]` (names), `placements: dict[str, str]`
+    (already resolved with `chosen_component`) and `where_line: str`, filled in `get_approach_view` from the
+    pinned rulebook, with a test; the panel only reads them.
+  - Enhance (A1): for a modify file on a non-new request the placement (`place_module`, with
+    `by_capability` from `modules_by_capability`, path through `normalise_path`) comes before the planner's
+    pick; the developer's override is always first; a test writes the path as the planner does.
+  - `component` and `component_reason` get `max_length=TEXT_LIMIT`; `component_reason` is cut in
+    `cut_reply` like `purpose` (G7).
+  - With no rules `clean_components` blanks every component and reason; a test saves a no-rules reply
+    carrying a component and reads it back empty.
+  - FYI taken: the fake approach reply is left as is (demo mode shows "Not set" until the AI picks); noted.
+- Not in step 8 (step 9 and later): the builder prompt using the choice (B2).
+
 ## Review results
 (plan review and code review results are written here)
