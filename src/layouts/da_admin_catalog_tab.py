@@ -1,11 +1,14 @@
 """Capability catalog tab: the table, the Unassigned queue cards and their dialogs."""
 
+from contextvars import ContextVar
+
 import dash_mantine_components as dmc
 from dash import html
 from dash_iconify import DashIconify
 
 from agents.da_admin_forms import capability_rows
 from agents.da_admin_index import read_health
+from agents.da_admin_job import read_status, step_title
 from agents.da_admin_modules import (
     SHOWN_MODULES,
     matches_search,
@@ -14,6 +17,7 @@ from agents.da_admin_modules import (
     modules_by_capability,
     share_counts,
 )
+from agents.da_admin_overview import REVIEW_QUEUE_FILTER
 from agents.da_admin_rebuild import running_since
 from agents.da_admin_review import (
     ReviewFilter,
@@ -96,7 +100,11 @@ from styles import da_styles
 # --- Capability catalog and the Unassigned queue (Phase 11b) ---
 
 MISSING_CHIP_LABEL = "Show: Missing backup"  # Fix G9 S3
-FIND_BUTTON = "Find related programs"  # Fix G11 F1
+FIND_BUTTON = "Find unassigned related programs"  # Fix G11 F1, renamed by Fix G14 I9
+FIND_OPEN_QUEUE = "Open the Review queue"
+FIND_HINT_TYPE = "adm-find-hint"  # the span round each Find button; its title names the job
+# {"capability", "line", "cards"} while one click's redraw is built (Fix G14 I7); None otherwise
+FIND_RESULT: ContextVar[dict | None] = ContextVar("find_result", default=None)
 CATALOG_TABLE = "capabilities"
 CATALOG_COLUMNS = ("name", "description", "named_senior", "backup_senior", "kind", "path_patterns")
 CAPABILITY_KINDS = ("Business", "Shared foundation")
@@ -316,13 +324,7 @@ def catalog_list(capabilities, paths: list[str], search: str = "", missing_backu
         rows.append(
             dmc.TableTr(
                 [
-                    dmc.TableTd([
-                        dmc.Text(c.name, fw=600, size="sm"),
-                        dmc.Button(  # Fix G11 F1: plain code, no AI; greyed while a job runs
-                            FIND_BUTTON, id=queue_button_id(Q_FIND, cap=c.name), size="compact-xs",
-                            variant="subtle", disabled=running_since() is not None,
-                        ),
-                    ]),
+                    dmc.TableTd(dmc.Text(c.name, fw=600, size="sm")),
                     dmc.TableTd(dmc.Text(c.description, size="sm")),
                     dmc.TableTd(_person(c.named_senior)),
                     dmc.TableTd(
@@ -336,6 +338,18 @@ def catalog_list(capabilities, paths: list[str], search: str = "", missing_backu
                         dmc.Group(chips or [dmc.Text("none", size="xs")], gap=4),
                         style={"minWidth": "240px"},  # keeps the chips from being clipped
                     ),
+                    dmc.TableTd([
+                        # a disabled button gets no hover, so the span carries the tooltip (I9)
+                        html.Span(
+                            dmc.Button(  # Fix G11 F1: plain code, no AI; greyed while a job runs
+                                FIND_BUTTON, id=queue_button_id(Q_FIND, cap=c.name),
+                                size="compact-xs", variant="subtle",
+                                disabled=running_since() is not None,
+                            ),
+                            id={"type": FIND_HINT_TYPE, "cap": c.name}, title=find_job_text(),
+                        ),
+                        *_find_slot(c.name),
+                    ]),
                 ]
             )
         )
@@ -343,7 +357,10 @@ def catalog_list(capabilities, paths: list[str], search: str = "", missing_backu
         dmc.TableTr(
             [
                 dmc.TableTh(h)
-                for h in ("Capability", "Description", "Named senior", "Backup senior", "Modules")
+                for h in (
+                    "Capability", "Description", "Named senior", "Backup senior", "Modules",
+                    "Actions",
+                )
             ]
         )
     )
@@ -352,6 +369,28 @@ def catalog_list(capabilities, paths: list[str], search: str = "", missing_backu
         text = NO_CAPABILITIES if not capabilities else "No capability matches."
         parts.append(dmc.Text(text, style=da_styles.EMPTY_TEXT))
     return html.Div(parts)
+
+
+def find_job_text() -> str:
+    """Fix G14 I7, I9: why the Find button is greyed; empty when no job runs. Also the hint."""
+    if running_since() is None:
+        return ""
+    return f"Another catalog job is running: {step_title(read_status())}."
+
+
+def _find_slot(capability: str) -> list:
+    """Fix G14 I7: the result line of the last Find related click, under that capability's button.
+    It is set for the one redraw the click makes, so a later redraw clears it."""
+    shown = FIND_RESULT.get()
+    if not shown or shown["capability"] != capability:
+        return []
+    parts: list = [dmc.Text(shown["line"], size="xs", c=da_styles.MUTED)]
+    if shown["cards"]:
+        parts.append(dmc.Button(
+            FIND_OPEN_QUEUE, id=goto_id(TAB_CAPABILITY, f"{REVIEW_QUEUE_FILTER}-find"),
+            variant="subtle", size="compact-xs",
+        ))
+    return parts
 
 
 def _chip(label: str, summary: str):

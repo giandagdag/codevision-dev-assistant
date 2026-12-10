@@ -21,14 +21,16 @@ NOT_PROVEN_TEXT = (
 SYSTEM_HELP_LINE = "This looks like a problem in the Developer Assistant, not your code."
 SEND_TO_SENIOR_LABEL = "Send to my senior"
 # Fix NP (N2): a test file that cannot load. The first two end a build like Not proven does.
+# G13 K6: the words the Tests tab shows; the old "is missing" words stay below for saved builds.
 MISSING_LIBRARY_TEXT = (
-    "{who} is missing `{module}`. "
-    "This needs the CodeVision team, not a code change."
+    "Stopped: {module} is needed but not installed on the server ({who}). "
+    "Ask an Admin to install it, or use an installed package."
 )
 FROZEN_TEST_TEXT = "A frozen test cannot run: {message}"
 SYSTEM_FAILURE_MESSAGES = (NOT_PROVEN_TEXT,)  # the paused-build messages that are the DA's fault
 # The first one is kept for paused builds saved before Fix G3 (they hold the old words).
 _SYSTEM_PREFIXES = (
+    "Stopped: ",
     "The server's Python is missing ",
     "CodeVision's Python is missing ",
     "The Developer Assistant's Python is missing ",

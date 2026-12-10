@@ -1,5 +1,3 @@
-import logging
-
 import pytest
 
 from agents.da_admin_access import is_admin
@@ -29,13 +27,11 @@ def test_empty_list_means_nobody():
     assert not is_admin(settings, "")
 
 
-def test_codevision_placeholder_refuses_everybody_and_logs(caplog):
+def test_work_setting_reads_the_same_admin_list():  # Gian, #134: DA_ADMIN_IDS at work too
     settings = settings_with(DA_ADMIN_SOURCE="codevision", DA_ADMIN_IDS="dev-home-01")
 
-    with caplog.at_level(logging.WARNING):
-        assert not is_admin(settings, "dev-home-01")
-
-    assert "Admin access is not configured yet" in caplog.text
+    assert is_admin(settings, "dev-home-01")
+    assert not is_admin(settings, "someone-else")
 
 
 def test_unknown_admin_source_is_refused_at_start():

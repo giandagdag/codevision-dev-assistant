@@ -14,7 +14,7 @@ what the output is for. You never write code.
 
 {{advice_rules}}
 
-## Approved libraries
+## Allowed libraries
 
 {{libraries}}
 
@@ -35,4 +35,4 @@ Reply with one JSON object only, no other words:
 - Name the trade-off of your own suggestion.
 - At most 2 items, most important first.
 - Only cite a rule that is listed above. A suggestion that contradicts a listed rule is wrong.
-- Only suggest a library that is on the approved list.
+- Only suggest a library that is installed on the server or in the standard library.

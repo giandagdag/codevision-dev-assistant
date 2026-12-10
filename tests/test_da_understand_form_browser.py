@@ -77,7 +77,8 @@ def test_a_good_submit_moves_on_to_the_first_ai_question(make_live_page, live_ur
 
     page.get_by_text("Should hidden worksheets be extracted too?").first.wait_for(timeout=WAIT_MS)
     assert page.get_by_role("button", name="Submit", exact=True).count() == 0  # the form is gone
-    assert page.get_by_role("button", name="Visible worksheets only").count() == 1
+    # G12 F1: the decision is a popup question; its first option is the recommended one
+    assert page.get_by_text("Visible worksheets only (Recommended)").count() == 1
     view = flow.get_understand_view(settings, _request_id(live_url))
     assert view.record.answered_questions == [1, 2, 3, 4]
 

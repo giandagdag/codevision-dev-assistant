@@ -11,11 +11,14 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from pydantic_classes.da_models import REQUEST_ID_PATTERN
 
 TriggerName = Literal[
-    "cap_hit_twice", "out_of_scope", "dispute", "tester_unable_twice", "get_help", "rule_exception"
+    "cap_hit_twice", "out_of_scope", "dispute", "tester_unable_twice", "get_help", "rule_exception",
+    "package_install",  # G13 K4: ask an Admin to install a package on the server
 ]
 Outcome = Literal["open", "returned", "abandoned"]
 
 UNASSIGNED = "Unassigned"
+ADMIN_LABEL = "Admin"  # G13 Q5: no senior and no backup, so every Admin user gets it
+NOBODY = "Nobody"  # G13 Q5: not even an Admin; the item is never saved with this label
 
 
 class _Shape(BaseModel):
@@ -55,6 +58,8 @@ class EscalationRow(_Shape):
     taken_over_by: str = ""
     guidance: list[Guidance] = Field(default_factory=list)
     exception_asks: list[ExceptionAsk] = Field(default_factory=list)  # Fix G9 U6
+    # G13 K4: one per package asked for; `rule` holds "LIB:<import name>"
+    package_asks: list[ExceptionAsk] = Field(default_factory=list)
     outcome: Outcome = "open"
     close_note: str = ""
     closed_by: str = ""

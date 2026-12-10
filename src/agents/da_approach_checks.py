@@ -8,10 +8,10 @@ library, right object names, nothing on the protected list.
 """
 
 import re
-import sys
 from fnmatch import fnmatchcase
 
 from agents.da_destructive import DESTRUCTIVE_ZONE, zone_key
+from agents.da_installed_packages import allowed
 from agents.da_understand_checks import (
     developer_message_problem,
     find_code,
@@ -212,14 +212,11 @@ def library_name(name: str) -> str:
 
 
 def _library_problems(reply: ApproachReply, policy: Policy) -> list[str]:
-    approved = {library_name(name) for name in policy.approved_libraries}
-    allowed = approved | {name.lower() for name in sys.stdlib_module_names}
     return [
-        f"Library '{name}' is not in the Python standard library or on the approved list "
-        f"({', '.join(policy.approved_libraries)})."
+        f"Library '{name}' is not in the Python standard library or installed on the server."
         for name in reply.libraries
         # The top-level part decides: xml.etree.ElementTree is the standard library's xml.
-        if library_name(name).split(".")[0] not in allowed
+        if not allowed(name, policy)
     ]
 
 

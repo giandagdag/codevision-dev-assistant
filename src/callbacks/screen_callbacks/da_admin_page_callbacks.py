@@ -11,11 +11,12 @@ from functools import lru_cache
 from pathlib import PurePosixPath
 
 import dash_mantine_components as dmc
-from dash import ALL, Input, Output, State, ctx, html, no_update
+from dash import ALL, Input, Output, State, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
 from agents import da_admin_job as job
 from agents.da_admin_access import is_admin
+from agents.da_admin_audit import add_admin_event
 from agents.da_admin_catalog import (
     pattern_offer,
     queue_rows,
@@ -27,7 +28,6 @@ from agents.da_admin_diff import (
     build_timeline,
     diff_rulebooks,
     open_request_lines,
-    plain_diff_lines,
 )
 from agents.da_admin_forms import (
     RESULT_PROBLEMS,
@@ -102,10 +102,10 @@ from agents.da_group_cards import (
 from agents.da_group_cards import (
     reject_card as reject_group_card,
 )
-from agents.da_rule_draft import draft_report_state, draft_rulebook
-from agents.da_rule_impact_job import pdf_download_data, reports_by_version
-from agents.da_rule_undo import KIND_UNDONE, changed_items, undo_item
+from agents.da_rule_draft import draft_report_state, draft_rulebook, read_draft
+from agents.da_rule_impact_job import check_stall, pdf_download_data, reports_by_version
 from agents.da_safety_release import ReleaseError, keep_stopped, release
+from agents.da_version_summary import summary_lines, summary_pdf
 from callbacks.screen_callbacks.da_admin_draft_callbacks import (
     DRAFT_ACTIONS,
     check_impact,
@@ -148,6 +148,8 @@ from layouts.da_admin_catalog_panels import (
     modules_table,
 )
 from layouts.da_admin_catalog_tab import (
+    FIND_HINT_TYPE,
+    FIND_RESULT,
     LINKS_KEY,
     Q_ADV_ACCEPT,
     Q_ADV_DISMISS,
@@ -167,6 +169,7 @@ from layouts.da_admin_catalog_tab import (
     Q_SG_REMOVE,
     Q_SG_SAVE,
     Q_SUGGEST,
+    find_job_text,
     review_items,
     view_options,
 )
@@ -178,7 +181,13 @@ from layouts.da_admin_coding_tab import (
     rule_panel,
 )
 from layouts.da_admin_common import PAT_TYPE, pat_id
-from layouts.da_admin_draft import IMPACT_DOWNLOAD_TYPE, IMPACT_FILE_ID, draft_banner
+from layouts.da_admin_draft import (
+    BANNER_LINE_TYPE,
+    IMPACT_DOWNLOAD_TYPE,
+    IMPACT_FILE_ID,
+    banner_line,
+    draft_banner,
+)
 from layouts.da_admin_index_panels import (
     REBUILD_BTN,
     REBUILD_CONFIRM,
@@ -265,6 +274,7 @@ from layouts.da_admin_page import (
     SONAR_REFRESH_BTN,
     SONAR_SAMPLE_ID,
     SONAR_STATUS,
+    SUMMARY_DOWNLOAD_TYPE,
     TAB_BUILD,
     TAB_CAPABILITY,
     TAB_CHARTER,
@@ -581,12 +591,13 @@ def _content(settings: Settings, tab: str, version, **kwargs):
     queue = queue_data(settings) if tab == TAB_CAPABILITY else None
     server = server_settings_view(settings) if tab in (TAB_REPO, TAB_BUILD) else None
     fires = fires_in(settings.db_path) if tab == TAB_CODING else None
+    check_stall(settings.db_path)  # Fix G14 I5, on every page draw
     draft = open_draft_for(settings, tab)
     if draft and not kwargs.get("editable"):  # Upgrade H D4: the banner and the draft's values
         newest = get_active_version(settings.db_path).version_number
         state = draft_report_state(draft)
         pdf_ready = state == "ready" and pdf_download_data(settings.db_path, draft["report_id"])
-        banner = draft_banner(tab, draft, newest, state, bool(pdf_ready))
+        banner = draft_banner(tab, draft, newest, state, bool(pdf_ready), job.read_status())
         kwargs["notice"] = [banner, *(kwargs.get("notice") or [])]
         kwargs["shown_draft"] = True
         version = version.model_copy(update={"rulebook": draft_rulebook(draft)})
@@ -826,7 +837,7 @@ def run_queue_action(
     `picks` is {unassigned_id: chosen capability}, `notes` {unassigned_id: change note}. `review`
     is the view, filter and selection to keep. Writes only on Resolve (and, with the pattern, one
     new catalog version)."""
-    review = review or {}
+    review = {} if review is None else review  # same dict back to the caller (I10 sets the view)
     token = _review_state.set(review)
     try:
         return _run_queue_action(settings, action, picks, notes, base_version, review)
@@ -856,7 +867,18 @@ def _run_queue_action(settings, action, picks, notes, base_version, review):
         notice = message_notice(text, color="green") if started else message_notice(text)
         return _queue_tab(settings, notice=[notice])
     if name == Q_FIND:
-        return _queue_tab(settings, notice=[_find_related(settings, action["cap"])])
+        found = _find_related(settings, action["cap"])
+        # I7: the line shows under that capability's button
+        token = FIND_RESULT.set({"capability": action["cap"], **found})
+        if found["cards"]:  # I10: go to the results; 0 cards stays where the Admin is
+            review["view"] = VIEW_QUEUE
+            review["filter"] = ReviewFilter(sort="newest")  # new cards first, none filtered out
+        # the Capabilities view is hidden when the queue opens, so the line also goes on top there
+        notice = [message_notice(found["line"], color="green")] if found["cards"] else None
+        try:
+            return _queue_tab(settings, notice=notice) if notice else _queue_tab(settings)
+        finally:
+            FIND_RESULT.reset(token)
     if name == Q_RECHECK:
         policy = get_active_version(settings.db_path).rulebook.policy
         started, text = start_recheck(policy, settings, settings.developer_id)
@@ -877,14 +899,15 @@ def _run_queue_action(settings, action, picks, notes, base_version, review):
     return _queue_tab(settings)  # Cancel, Hide resolved
 
 
-def _find_related(settings: Settings, capability: str):
-    """Fix G11 F1: plain code, one capability, cards go to the Review queue and nothing is saved."""
+def _find_related(settings: Settings, capability: str) -> dict:
+    """Fix G11 F1: plain code, one capability, cards go to the Review queue and nothing is saved.
+    Returns {"line", "cards"}: the line is shown in every case (Fix G14 I7)."""
     if running_since() is not None:  # the server guard behind the greyed button
-        return message_notice("A job is running. Wait for it or stop it, then Find related.")
+        return {"line": find_job_text(), "cards": 0}
     capabilities = get_active_version(settings.db_path).rulebook.policy.capabilities
     result = write_find_cards(
         load_graph(index_dir()), capability, list(capabilities), settings.developer_id)
-    return message_notice(result["line"], color="green" if result["cards"] else "yellow")
+    return {"line": result["line"], "cards": result["cards"]}
 
 
 def _reject(settings: Settings, uid: int):
@@ -1090,7 +1113,7 @@ def _save(settings, tab, form, note, base_version, active):
 
 
 def history_content(
-    settings: Settings, restore_target=None, notice=None, selected=None, undo_target=None
+    settings: Settings, restore_target=None, notice=None, selected=None, undo_of=None
 ):
     rows = build_timeline(settings.db_path)
     if selected is None and rows:
@@ -1099,13 +1122,11 @@ def history_content(
     changes = _selected_changes(settings, rows, selected)
     active = rows[0].version_number if rows else 0
     open_lines = (
-        open_request_lines(settings.db_path, active) if restore_target or undo_target else None
+        open_request_lines(settings.db_path, active) if restore_target else None
     )
     reports = reports_by_version(settings.db_path)
-    undo_items = changed_items(settings.db_path, selected) if selected else []
     return history_view(
-        rows, restore_target, notice, selected, changes, open_lines, reports, undo_items,
-        undo_target,
+        rows, restore_target, notice, selected, changes, open_lines, reports, undo_of,
     )  # fmt: skip
 
 
@@ -1116,7 +1137,7 @@ def _selected_changes(settings: Settings, rows, selected):
         return []  # nothing before the first version
     new = get_version(settings.db_path, selected)
     old = get_version(settings.db_path, numbers[numbers.index(selected) + 1])
-    return plain_diff_lines(diff_rulebooks(old.rulebook, new.rulebook))
+    return summary_lines(diff_rulebooks(old.rulebook, new.rulebook))
 
 
 def run_history_action(settings: Settings, action: dict, note: str | None):
@@ -1129,25 +1150,35 @@ def run_history_action(settings: Settings, action: dict, note: str | None):
         return history_content(settings, restore_target=number, selected=number)
     if name == HIST_CONFIRM:
         return _restore(settings, number, note)
-    if name.startswith(HIST_UNDO) or name.startswith(HIST_UNDO_OK):
-        items = changed_items(settings.db_path, number)
-        position = name.split(":")[1]
-        if not (position.isdigit() and int(position) < len(items)):
-            return history_content(settings, selected=number)
-        item = items[int(position)]["item"]
-        if name.startswith(HIST_UNDO):
-            return history_content(settings, selected=number, undo_target=item)
-        return _undo(settings, number, item)
+    if name == HIST_UNDO:  # G12 U2: the Restore dialog for the version before, noted as an Undo
+        return history_content(settings, restore_target=number - 1, selected=number, undo_of=number)
+    if name == HIST_UNDO_OK:
+        return _undo(settings, number, note)
     return history_content(settings)  # Cancel, or anything else: back to the plain timeline
 
 
-def _undo(settings: Settings, number: int, item: str):
-    """U2: one item back, saved at once as a new version. U3 refusals are shown as they are."""
-    result = undo_item(settings.db_path, number, item, settings.developer_id)
-    if result.kind != KIND_UNDONE:
-        notice = message_notice(result.message, color="red")
+UNDO_ONLY_NEWEST = "Only the newest version can be undone. Use Restore for an older one."
+
+
+def _undo(settings: Settings, number: int, note: str | None):
+    """G12 U2: Undo of the active version N is Restore v(N-1), with the audit saying undo_of: N.
+    Older versions cannot be undone (that would mix versions), so a stale click is refused."""
+    active = get_active_version(settings.db_path)
+    if active is None or active.version_number != number or number < 2:
+        notice = message_notice(UNDO_ONLY_NEWEST, color="red")
         return history_content(settings, notice=[notice], selected=number)
-    return history_content(settings, notice=[saved_notice(result.version_number, [])])
+    try:
+        version = restore_version(
+            settings.db_path, number - 1, settings.developer_id, note or f"Undo v{number}"
+        )
+    except RulebookError as error:
+        notice = message_notice(str(error), color="red")
+        return history_content(settings, notice=[notice], selected=number)
+    add_admin_event(
+        "version_undone", settings.developer_id,
+        f"undo_of: {number}, saved as v{version.version_number}",
+    )  # fmt: skip
+    return history_content(settings, notice=[saved_notice(version.version_number, [])])
 
 
 def _restore(settings: Settings, number: int, note: str | None):
@@ -1213,6 +1244,7 @@ def register_da_admin_page_callbacks(app) -> None:
     )
 
     register_tag_history_callbacks(app)
+    _register_installed(app)
 
     @app.callback(
         Output(SONAR_STATUS, "children"),
@@ -1227,6 +1259,38 @@ def register_da_admin_page_callbacks(app) -> None:
         chosen = get_active_version(settings.db_path).rulebook.policy.sonar_severity_map
         # pill, banner and table all show the new list at once
         return message, source_pill(load_snapshot()), sonar_sample_view(chosen)
+
+
+def installed_list_action(settings: Settings, query, again: bool):
+    """Admin only. The search box filters the list; Check again reads it fresh first."""
+    from agents.da_installed_packages import check_again, installed_packages
+    from layouts.da_admin_coding_tab import installed_view
+
+    if not is_admin(settings, settings.developer_id):
+        raise PreventUpdate
+    found = check_again(settings) if again else installed_packages(settings)
+    return installed_view(found, query or "")
+
+
+def _register_installed(app) -> None:
+    from layouts.da_admin_coding_tab import (
+        INSTALLED_AGAIN_BTN,
+        INSTALLED_LIST_ID,
+        INSTALLED_SEARCH_ID,
+    )
+
+    @app.callback(
+        Output(INSTALLED_LIST_ID, "children"),
+        Input(INSTALLED_SEARCH_ID, "value"),
+        Input(INSTALLED_AGAIN_BTN, "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def installed_list(query, _clicks):
+        from dash import ctx
+
+        return installed_list_action(
+            get_admin_settings(), query, ctx.triggered_id == INSTALLED_AGAIN_BTN
+        )
 
 
 def sonar_refresh_action(settings: Settings, clicks):
@@ -1544,6 +1608,23 @@ def _register_history(app) -> None:
         return data
 
     @app.callback(
+        Output(IMPACT_FILE_ID, "data", allow_duplicate=True),
+        Input({"type": SUMMARY_DOWNLOAD_TYPE, "version": ALL}, "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def download_version_summary(_clicks):
+        settings = get_admin_settings()
+        triggered = ctx.triggered_id
+        if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
+            raise PreventUpdate
+        if not is_admin(settings, settings.developer_id):
+            raise PreventUpdate
+        found = summary_pdf(settings.db_path, triggered["version"])
+        if found is None:
+            raise PreventUpdate
+        return dcc.send_bytes(found[0], found[1])
+
+    @app.callback(
         Output(history_body, "children", allow_duplicate=True),
         Input(ADMIN_TABS_ID, "value"),
         prevent_initial_call=True,
@@ -1760,7 +1841,18 @@ def _register_watcher(app) -> None:
         Input(DATA_VERSION_ID, "data"),
     )
     def on_bars(_ticks, _data):
+        check_stall(get_admin_settings().db_path)  # Fix G14 I5, on every poll
         return bars_now()
+
+    @app.callback(
+        Output({"type": BANNER_LINE_TYPE, "tab": ALL}, "children"),
+        Input(WATCH_ID, "n_intervals"),
+        prevent_initial_call=True,
+    )
+    def on_banner_line(_ticks):  # Fix G14 I6: no banner on the page = empty list, no missing id
+        settings = get_admin_settings()  # no check_stall here: on_bars does it (one audit, not two)
+        line = banner_line(read_draft(settings.db_path), job.read_status())
+        return [line] * len(ctx.outputs_list)
 
     @app.callback(
         *[Output(button, "disabled", allow_duplicate=True) for button in LOCKED_BUTTONS],
@@ -1773,15 +1865,20 @@ def _register_watcher(app) -> None:
     def on_lock(_ticks, _data, *own):
         return locks_now(own)
 
+    find_button = {
+        "type": QUEUE_BUTTON_TYPE, "action": Q_FIND, "uid": ALL, "cap": ALL, "state": ALL,
+    }
+
     @app.callback(
-        Output({"type": QUEUE_BUTTON_TYPE, "action": Q_FIND, "uid": ALL, "cap": ALL, "state": ALL},
-               "disabled", allow_duplicate=True),
+        Output(find_button, "disabled", allow_duplicate=True),
+        Output({"type": FIND_HINT_TYPE, "cap": ALL}, "title", allow_duplicate=True),
         Input(WATCH_ID, "n_intervals"),
         Input(DATA_VERSION_ID, "data"),
         prevent_initial_call=True,
     )
     def on_find_lock(_ticks, _data):  # Fix G11 F1: Find related waits for a running job
-        return [running_since() is not None] * len(ctx.outputs_list)
+        buttons, hints = ctx.outputs_list  # I9: the hint names the running job
+        return [running_since() is not None] * len(buttons), [find_job_text()] * len(hints)
 
     @app.callback(
         Output(BAR_CATALOG, "children", allow_duplicate=True),
@@ -1825,6 +1922,7 @@ def _register_queue(app) -> None:
             Output(tab_button_id(name), "disabled", allow_duplicate=True)
             for name, _, _ in ADMIN_TABS
         ],
+        Output(CAT_VIEW_ID, "value", allow_duplicate=True),
         Input(button, "n_clicks"),
         State({"type": QUEUE_PICK_TYPE, "uid": ALL}, "value"),
         State({"type": QUEUE_NOTE_TYPE, "uid": ALL}, "value"),
@@ -1842,9 +1940,12 @@ def _register_queue(app) -> None:
         picks, notes = queue_inputs_from_states(ctx.states_list)
         review = review_from_states(ctx.states_list)
         content = run_queue_action(settings, triggered, picks, notes, base_version, review)
+        # I10: a Find run with cards moves the view; the second output writes the address
+        moved = triggered["action"] == Q_FIND and review.get("view") == VIEW_QUEUE
+        view = VIEW_QUEUE if moved else no_update
         if triggered["action"] == Q_NEW:  # now editing: lock the other tabs (11-4)
-            return (content, *tabs_disabled(TAB_CAPABILITY))
-        return (content, *[no_update] * len(ADMIN_TABS))
+            return (content, *tabs_disabled(TAB_CAPABILITY), view)
+        return (content, *[no_update] * len(ADMIN_TABS), view)
 
 
 def _register_tab(app, tab: str) -> None:

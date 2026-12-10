@@ -36,7 +36,7 @@
         "options": ["Existing upload screen", "New upload screen"]
       }
     ],
-    "libraries": ["openpyxl"]
+    "libraries": ["csv"]
   },
   "settle": {
     "summary": "Add Excel to the existing upload screen: one new processor that reads the visible sheets, and one change to the file-type check.",
@@ -68,7 +68,7 @@
       }
     ],
     "design_choices": [],
-    "libraries": ["openpyxl"]
+    "libraries": ["csv"]
   },
   "change": {
     "summary": "Changed as you asked: one processor reads the visible sheets and the existing file-type check allows Excel. The processor also logs each skipped sheet.",
@@ -100,6 +100,6 @@
       }
     ],
     "design_choices": [],
-    "libraries": ["openpyxl"]
+    "libraries": ["csv"]
   }
 }

@@ -17,6 +17,16 @@ from pydantic_classes.da_request_record_models import (
 )
 
 
+def test_reading_a_file_and_returning_a_number_is_not_asked():
+    from agents.da_purpose import needs_purpose_question
+
+    record = _record(
+        objective="Read a CSV file and add up the amounts", outputs="The total as a number"
+    )
+
+    assert not needs_purpose_question(record)
+
+
 def _record(**changes) -> RequestRecord:
     criterion = AcceptanceCriterion(
         id="AC-1", kind="success", given="A sheet is loaded", when="They press go", then="Done"
@@ -68,6 +78,16 @@ def test_reply_update_is_kept_only_when_valid_and_never_over_a_known_value():
     bad = InterpreterReply(updates={"output_consumer": "robot"})
     assert build_candidate(_record(), bad).output_consumer == ""
     assert build_candidate(_record(output_consumer="person"), good).output_consumer == "person"
+
+
+def test_q_6_purpose_question_only_for_files():
+    """G12 Q8: a function returning a number is not asked who reads the file."""
+    from agents.da_purpose import needs_purpose_question
+
+    number = _record(objective="Count the characters in a text", outputs="The number of characters")
+    assert not needs_purpose_question(number)
+    assert needs_purpose_question(_record(outputs="A markdown file"))
+    assert not needs_purpose_question(_record(outputs="A markdown file", output_consumer="person"))
 
 
 def test_produces_output():

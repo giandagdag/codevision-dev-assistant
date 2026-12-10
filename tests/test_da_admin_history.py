@@ -59,7 +59,9 @@ def test_side_panel_shows_plain_diff_pinned_requests_and_restore(
 
     text = all_text(content)
     assert "What changed in v2" in text
-    assert "+ Max fix rounds: 4" in text and "− Max fix rounds: 3" in text
+    assert "Build and test: 1 changed (Max fix rounds)" in text  # G12-7: a summary line
+    assert "+ Max fix rounds" not in text and "− Max fix rounds" not in text  # no +/- list
+    assert "Saved by admin-0001" in text and "Note: Rounds four" in text
     assert "build_max_rounds" not in text.split("What changed in v2")[1].split("Requests")[0]
     assert "Requests pinned" in text
     assert "Restore v2" in text

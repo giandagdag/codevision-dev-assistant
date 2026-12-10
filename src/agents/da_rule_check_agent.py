@@ -13,6 +13,7 @@ from agents.da_reply_reader import read_json_object
 from agents.da_rule_conflicts import (
     keep_real_conflicts,
     keep_real_gaps,
+    merge_same_fix,
     plain_conflicts,
     rulebook_text,
     texts_of,
@@ -64,6 +65,7 @@ def run_rule_check(
     record: RequestRecord,
     rulebook: Rulebook,
     client: LLMClient | None = None,
+    answered_gaps: tuple[str, ...] = (),
 ) -> RuleCheckResult:
     """Plain conflicts plus the AI's, real ones only. One AI call, no database lock held."""
     plain = plain_conflicts(record, rulebook)
@@ -91,8 +93,8 @@ def run_rule_check(
     ) else []
     return RuleCheckResult(
         ran=True,
-        conflicts=titled(_merge(plain, found), rulebook),
-        gaps=keep_real_gaps([g for g in gaps if g], record, rulebook),
+        conflicts=merge_same_fix(titled(_merge(plain, found), rulebook)),
+        gaps=keep_real_gaps([g for g in gaps if g], record, rulebook, answered_gaps),
     )
 
 
@@ -103,7 +105,9 @@ def _gap(item: dict) -> Gap | None:
 
 def _conflict(item: dict) -> RuleConflict | None:
     values = [str(item.get(key, "")).strip() for key in CONFLICT_KEYS]
-    return RuleConflict(*values) if all(values[:2]) else None
+    if not all(values[:2]):
+        return None
+    return RuleConflict(*values, evidence=str(item.get("evidence", "")).strip())
 
 
 def _merge(plain: list[RuleConflict], from_ai: list[RuleConflict]) -> list[RuleConflict]:

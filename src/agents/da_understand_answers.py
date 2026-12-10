@@ -1,0 +1,423 @@
+"""Fix G12 Q3/Q4: the popup's answers become one chat message and one rule check.
+
+Like a 5250 batch of panel entries: the developer fills the whole list one question at a time, and
+only on the last Finish does the program apply everything and run its check, once. Each Next saves
+that one answer on the session; the AI is not asked until the end.
+"""
+
+from dataclasses import replace
+from datetime import UTC, datetime
+
+from agents import da_understand_advice as advice
+from agents import da_understand_rules as rules
+from agents.da_advice_reword import new_wording
+from agents.da_gap_answer import UNREADABLE_LINE, plain_gap_answer
+from agents.da_llm_client import LLMClient
+from agents.da_package_question import BUILD_ASK
+from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION
+from agents.da_question_popup import (
+    ADD_CRITERION,
+    ADVICE,
+    ASK_SENIOR,
+    CONFLICT,
+    DECISION,
+    GAP,
+    NOT_NEEDED,
+    OWN_ANSWER,
+    PACKAGE,
+    USE_ALTERNATIVE_PREFIX,
+    USE_WORDING,
+    Question,
+    answer_for,
+    asked_help,
+    find_question,
+    install_label,
+    is_install_conflict,
+    popup_questions,
+    recommended_label,
+    save_answer,
+)
+from agents.da_understand_checks import refresh_scope_conflicts
+from agents.da_understand_flow import (
+    CUSTOM_ANSWER_LIMIT,
+    CUSTOM_TOO_LONG,
+    DECISION_NOT_APPLIED,
+    DECISION_STEP,
+    HELP_PREFIX,
+    _accept_developer_text,
+    _advance,
+    _advice_audit,
+    _apply_result,
+    _audit_failure,
+    _check_rules,
+    _interpret,
+    _load_session,
+    _run_gate,
+    _store_rule_check,
+    _turn,
+    get_understand_view,
+    open_exception,
+    open_help,
+    open_install,
+)
+from configs.da_config import Settings
+from db_table_functions.db_tbl_da_understand import UnderstandError
+from pydantic_classes.da_models import STATUS_ESCALATION
+from pydantic_classes.da_request_record_models import (
+    LIST_LENGTH_LIMIT,
+    Decision,
+    RequestRecord,
+    UnderstandSession,
+    UnderstandView,
+)
+from pydantic_classes.da_rule_conflict_models import RuleConflict
+
+ANSWERS_HEAD = "Your answers:"
+ALREADY_COVERED = "{id} already covers this"
+NOT_FOUND = "That question is not open any more. Please reload the page."
+
+
+def _require_questions(session: UnderstandSession) -> list[Question]:
+    questions = popup_questions(session)
+    if not questions:
+        raise UnderstandError(NOT_FOUND)
+    return questions
+
+
+def popup_next(
+    settings: Settings,
+    request_id: str,
+    option: str,
+    text: str,
+    base_revision: int,
+    client: LLMClient | None = None,
+    now: datetime | None = None,
+    key: str = "",
+) -> UnderstandView:
+    """Save the answer to the question on screen (found by its `key`, G13 Q1). Without an option
+    the recommended one counts (Q2). On the last one, apply all the answers."""
+    now = now or datetime.now(UTC)
+    session = _load_session(settings.db_path, request_id, base_revision)
+    questions = _require_questions(session)
+    index = find_question(questions, key, session.popup_index)
+    if index < 0:
+        raise UnderstandError(NOT_FOUND)
+    option = option or recommended_label(questions[index])
+    text = text.strip()
+    if text:
+        text = _accept_developer_text(text)  # same checks as any message (R8, R9)
+    # A dry run first, so a bad answer is refused here, before anything is saved: the window's
+    # revision then stays right and the developer fixes the answer in the same popup.
+    trial = session.model_copy(deep=True)
+    problem = save_answer(trial, questions[index], option, text)
+    if problem:
+        raise UnderstandError(problem)
+    packages = questions[0].kind == PACKAGE  # K3: asked after a build stopped, nothing else open
+    if index == len(questions) - 1 and not packages:
+        _build(trial, questions)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        problem = save_answer(turn.session, questions[index], option, text)
+        if problem:
+            raise UnderstandError(problem)
+        turn.session.popup_index = min(index + 1, len(questions) - 1)
+        turn.session.last_changed_fields = []
+    if index < len(questions) - 1:
+        return get_understand_view(settings, request_id)
+    if packages:
+        return _apply_packages(settings, request_id, base_revision + 1, now)
+    return _apply_answers(settings, request_id, base_revision + 1, client, now)
+
+
+def _apply_packages(
+    settings: Settings, request_id: str, base_revision: int, now: datetime
+) -> UnderstandView:
+    """G13 K3 Finish: an alternative becomes a note for the Builder, "Ask to install" opens the
+    Admin item, "I need help" joins the help item. A question left on help stays open."""
+    session = _load_session(settings.db_path, request_id, base_revision)
+    questions = _require_questions(session)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        left = []
+        for issue, question in zip(session.package_issues, questions, strict=True):
+            given = answer_for(session, question)
+            if asked_help(session, question):
+                open_help(turn, question.text, given.text)
+                left.append(issue)
+            elif given.option.startswith(USE_ALTERNATIVE_PREFIX):
+                turn.session.package_choices.append(
+                    f"Use {issue.alternative} instead of {issue.name}: {issue.name} is not "
+                    "installed on the server."
+                )
+                turn.say("developer", f"Use {issue.alternative} instead of {issue.name}.")
+                turn.audit("developer", "package_alternative_chosen", {"package": issue.name})
+            else:
+                turn.session.package_choices = [  # an old "use X instead" no longer applies
+                    n for n in turn.session.package_choices if f" instead of {issue.name}:" not in n
+                ]
+                conflict = RuleConflict(BUILD_ASK, f"LIB:{issue.name}", "not installed", "")
+                open_install(turn, conflict, given.text)
+        turn.session.package_issues = left
+        turn.session.question_answers, turn.session.popup_index = [], 0
+        turn.session.popup_open = bool(left)
+    return get_understand_view(settings, request_id)
+
+
+def popup_back(
+    settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
+) -> UnderstandView:
+    now = now or datetime.now(UTC)
+    _require_questions(_load_session(settings.db_path, request_id, base_revision))
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        turn.session.popup_index = max(turn.session.popup_index - 1, 0)
+        turn.session.last_changed_fields = []
+    return get_understand_view(settings, request_id)
+
+
+def _apply_answers(
+    settings: Settings,
+    request_id: str,
+    base_revision: int,
+    client: LLMClient | None,
+    now: datetime,
+) -> UnderstandView:
+    """All answers in one go: one chat message, the record changed, one rule check, the gate."""
+    session = _load_session(settings.db_path, request_id, base_revision)
+    questions = _require_questions(session)
+    plain, words, unreadable = _resolve_plain_gaps(settings, session, questions, client)
+    record, lines, seniors = _build(plain, questions, now, words)
+    helped = [q for q in questions if asked_help(session, q)]
+    answered = [q for q in questions if q not in helped]
+    record, settled, events, failed = _apply_advice(settings, session, record, answered, client)
+    decided = [q for q in answered if q.kind == DECISION]
+    # F1: every decision answer goes to the Understand AI in ONE call, with no lock held.
+    result = _interpret_decisions(settings, session, record, decided, client) if decided else None
+    final = refresh_scope_conflicts(result.record) if result is not None and result.ok else record
+    checked = _check_rules(settings, session.model_copy(update={"record": final}), client)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        turn.say("developer", "\n".join([ANSWERS_HEAD, *lines]))
+        turn.session.record = record
+        turn.session.replaced_results = _with_replaced(session.record, record, turn.session)
+        turn.session.pending_decisions = [
+            p for p in turn.session.pending_decisions
+            if f"{DECISION}:{p.question}" not in {q.key for q in decided}
+        ]  # fmt: skip
+        turn.session.decisions_announced = max(0, turn.session.decisions_announced - len(decided))
+        carried = _changed(record, session.record)
+        turn.session.question_answers, turn.session.popup_index = [], 0
+        turn.session.popup_open = False
+        turn.audit("developer", "popup_answers_applied", {"questions": len(questions)})
+        turn.session.advice_open = [i for i in turn.session.advice_open if i not in settled]
+        for event, item in events:
+            _advice_audit(turn, event, item)
+        if failed:
+            turn.say("assistant", advice.SWITCH_FAILED)
+        if unreadable:
+            turn.say("assistant", UNREADABLE_LINE)
+        answered = {a.key: a for a in session.question_answers}
+        for question in decided:
+            given = answered[question.key]
+            details = {"question": question.text, "choice": _choice_of(given),
+                       "custom": given.option == OWN_ANSWER}  # fmt: skip
+            turn.audit("developer", "decision_recorded", details)
+        for conflict, reason in seniors:
+            ask = open_install if is_install_conflict(conflict) else open_exception
+            ask(turn, conflict, reason)
+        for question in helped:  # one Inbox item holds these and the exceptions above
+            open_help(turn, question.text, answer_for(session, question).text)
+        if result is not None and result.ok:
+            _apply_result(turn, result)
+            carried += [f for f in turn.session.last_changed_fields if f not in carried]
+        elif result is not None:
+            turn.say("assistant", DECISION_NOT_APPLIED)
+            _audit_failure(turn, DECISION_STEP, result)
+        turn.session.last_changed_fields = carried
+        _store_rule_check(turn, *checked)
+        if turn.request.status != STATUS_ESCALATION:
+            _advance(turn) if decided else _run_gate(turn)
+    return get_understand_view(settings, request_id)
+
+
+def _with_replaced(old: RequestRecord, new: RequestRecord, session) -> dict[str, list[str]]:
+    """G13 L2: the session's history plus every criterion "then" this answer replaced."""
+    history = {k: list(v) for k, v in session.replaced_results.items()}
+    now_then = {c.id: c.then for c in new.acceptance_criteria}
+    for item in old.acceptance_criteria:
+        if item.id in now_then and now_then[item.id] != item.then:
+            history.setdefault(item.id, []).append(item.then)
+    return history
+
+
+def _changed(new: RequestRecord, old: RequestRecord) -> list[str]:
+    return [n for n in RequestRecord.model_fields if getattr(new, n) != getattr(old, n)]
+
+
+def _interpret_decisions(settings, session, record, decided: list[Question], client):
+    """The one Understand AI call for all decision answers (F1). The questions and answers are
+    joined into one question text and one answer text."""
+    answers = {a.key: a for a in session.question_answers}
+    asked = "\n".join(q.text for q in decided)
+    given = "\n".join(f"{q.text} {_choice_of(answers[q.key])}" for q in decided)
+    waiting = [p for p in session.pending_decisions if f"{DECISION}:{p.question}" not in answers]
+    shown = session.model_copy(update={"record": record, "pending_decisions": waiting})
+    return _interpret(settings, shown, DECISION_STEP, asked, given, client)
+
+
+def _resolve_plain_gaps(settings, session, questions: list[Question], client):
+    """P7-1: own gap answers in plain words become a criterion or a Not needed reason (one AI call
+    each). Returns a copy of the session with those answers rewritten, the developer's own words
+    by question key, and how many replies could not be read."""
+    answers = {a.key: a for a in session.question_answers}
+    changed, words, unreadable = {}, {}, 0
+    for question in (q for q in questions if q.kind == GAP):
+        given = answers.get(question.key)
+        if given is None or given.option != OWN_ANSWER or rules.is_given_when_then(given.text):
+            continue
+        kind, criterion = plain_gap_answer(
+            settings, question.case, question.text, given.text, client
+        )  # fmt: skip
+        unreadable += kind == "unreadable"
+        words[question.key] = given.text
+        if kind == "criterion":
+            changed[question.key] = given.model_copy(update={"text": criterion})
+        else:  # Not needed: the answer stays as the reason (the same fallback when unreadable)
+            changed[question.key] = given.model_copy(update={"option": NOT_NEEDED})
+    kept = [changed.get(a.key, a) for a in session.question_answers]
+    return session.model_copy(update={"question_answers": kept}), words, unreadable
+
+
+def _build(
+    session: UnderstandSession,
+    questions: list[Question],
+    now: datetime | None = None,
+    words: dict[str, str] | None = None,
+):
+    """The record after every answer, the chat lines, and the senior asks. Raises before any save
+    when an answer cannot be applied. `words` holds the developer's own plain words by key."""
+    record, lines, seniors = session.record, [], []
+    now = now or datetime.now(UTC)
+    for number, question in enumerate(questions, 1):
+        answer = answer_for(session, question)
+        if answer is None:
+            raise UnderstandError(NOT_FOUND)
+        if asked_help(session, question):  # not an answer: nothing is applied (G13 Q4)
+            lines.append(f"{_label(question, number)}: I need help")
+            continue
+        if question.kind == DECISION:
+            record, line, senior = _apply_decision(record, question, answer, now)
+        else:
+            record, line, senior = _apply_one(
+                session, record, question, answer.option, answer.text
+            )  # fmt: skip
+        if words and question.key in words:  # "Gap 3: <your words> → AC-11: ..."
+            line = line.replace(" → ", f": {words[question.key]} → ", 1)
+        lines.append(f"{_label(question, number)}: {line}")
+        seniors += [senior] if senior else []
+    return record, lines, seniors
+
+
+def _label(question: Question, number: int) -> str:
+    names = {CONFLICT: "Conflict", GAP: "Gap", DECISION: "Decision", ADVICE: "Advice"}
+    kind = names.get(question.kind, "Question")
+    return f"{kind} {number}"
+
+
+def _choice_of(answer) -> str:
+    """The typed text only counts for "My own answer"; a box left filled under a listed option
+    is ignored (the text box keeps its value when it is hidden)."""
+    return answer.text if answer.option == OWN_ANSWER else answer.option
+
+
+def _apply_decision(record: RequestRecord, question: Question, answer, now: datetime):
+    """One decision answer becomes a Decision on the record (the purpose answer also fills its
+    field). The Summary itself is updated by the one AI call that follows."""
+    question_text = question.key.removeprefix(f"{DECISION}:")
+    choice = _choice_of(answer)
+    if len(choice) > CUSTOM_ANSWER_LIMIT:
+        raise UnderstandError(CUSTOM_TOO_LONG)
+    help_item = HELP_PREFIX + question_text
+    decision = Decision(question=question_text, choice=choice, decided_at=now)
+    values = record.model_dump() | {
+        "decisions": [*record.decisions, decision],
+        "open_items": [i for i in record.open_items if i != help_item],
+    }
+    new = RequestRecord.model_validate(values)
+    if question_text == PURPOSE_QUESTION:
+        new = new.model_copy(update={"output_consumer": PURPOSE_CHOICES[choice]})
+    return new, f"{question_text} → {choice}", None
+
+
+def _apply_advice(settings, session, record, questions: list[Question], client):
+    """G13 Q3: the Switch and Keep answers. Switch asks the AI for the new wording (one call each,
+    no lock held); a failed one leaves that advice open. Returns the new record, the advice that
+    is settled, the audit events, and how many Switch calls failed."""
+    answers = {a.key: a for a in session.question_answers}
+    settled, events, failed = [], [], 0
+    for question in (q for q in questions if q.kind == ADVICE):
+        answer = answers[question.key]
+        for item in advice.group_by_key(session, question.key):  # A1: every place of the group
+            if answer.option.startswith(advice.SWITCH_PREFIX):
+                wording = new_wording(settings, record, item, client)
+                try:
+                    record, _ = rules.with_wording(
+                        record, RuleConflict(item.about, "", "", wording)
+                    )
+                except ValueError:  # no wording came back, or the place is gone
+                    failed += 1
+                    continue
+                note = advice.note_line(record, item, "switched")
+                events.append(("advice_switched", item))
+            else:
+                note = advice.note_line(record, item, "kept", answer.text)
+                events.append(("advice_kept", item))
+            record = record.model_copy(update={"advice_notes": [*record.advice_notes, note]})
+            settled.append(item)
+    return record, settled, events, failed
+
+
+def _apply_one(session, record, question: Question, option: str, text: str):
+    """(new record, the line for the message, (conflict, reason) when a senior is asked)."""
+    if question.kind == ADVICE:  # the record changes later, in _apply_advice (it needs the AI)
+        return record, f"{question.key.split(':', 1)[1]} → {option}", None
+    if question.kind == CONFLICT:
+        return _apply_conflict(session, record, question, option, text)
+    return _apply_gap(session, record, question, option, text)
+
+
+def _apply_conflict(session, record, question: Question, option: str, text: str):
+    found = {f"{CONFLICT}:{c.criterion}:{c.rule}": c for c in rules.open_conflicts(session)}
+    conflict = found.get(question.key)
+    if conflict is None:
+        raise UnderstandError(NOT_FOUND)
+    if option == ASK_SENIOR or option == install_label(conflict):
+        text = text[:500]  # ExceptionAsk.reason allows 500; the old path cuts the same way
+        who = "an Admin to install" if option != ASK_SENIOR else "a senior"
+        return record, f"{conflict.criterion} → Ask {who}: {text}", (conflict, text)
+    chosen = conflict if option == USE_WORDING else replace(conflict, fix=text)
+    try:
+        record, _ = rules.with_wording(record, chosen)
+    except ValueError as error:
+        raise UnderstandError(str(error)) from error
+    return record, f"{conflict.criterion} → {option}: {chosen.fix}", None
+
+
+def _apply_gap(session, record, question: Question, option: str, text: str):
+    gap = next((g for g in rules.open_gaps(session) if f"{GAP}:{g.case}" == question.key), None)
+    if gap is None:
+        raise UnderstandError(NOT_FOUND)
+    if option == OWN_ANSWER and not rules.is_given_when_then(text):
+        option = NOT_NEEDED  # P7-1 fallback: plain words nobody could turn into a criterion
+    if option == NOT_NEEDED:
+        if len(record.out_of_scope) >= LIST_LENGTH_LIMIT:
+            raise UnderstandError(rules.NO_ROOM_MESSAGE)
+        line = rules.not_needed_line(gap, text)
+        record = record.model_copy(update={"out_of_scope": [*record.out_of_scope, line]})
+        return record, f"{gap.case} → Not needed: {text}", None
+    chosen = gap if option == ADD_CRITERION else replace(gap, suggested_criterion=text)
+    covered = rules.duplicate_of(record, chosen.suggested_criterion)
+    if covered:  # Q5: never the same criterion twice
+        return record, f"{gap.case} → {ALREADY_COVERED.format(id=covered)}", None
+    try:
+        record = rules.with_gap_criterion(record, chosen)
+    except ValueError as error:
+        raise UnderstandError(str(error)) from error
+    kind = "Add" if option == ADD_CRITERION else OWN_ANSWER
+    return record, f"{gap.case} → {kind}: {chosen.suggested_criterion}", None

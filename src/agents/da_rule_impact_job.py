@@ -155,19 +155,25 @@ def build_report(
     policy = get_active_version(db_path).rulebook.policy
     exclusions = [e.pattern for e in policy.index_exclusions]
     source = source_folder(policy, settings.llm_provider, settings)
+    job.progress(out, 0, 0, stage="exact")  # fresh stamp before the slow file read
     modules = read_modules(source, exclusions)
-    report = exact_report(db_path, old, new, source, exclusions, modules)
-    job.progress(out, len(modules), len(modules))
+    job.progress(out, 0, len(modules), stage="exact")
+    report = exact_report(
+        db_path, old, new, source, exclusions, modules,
+        progress=lambda n, t: job.progress(out, n, t, stage="exact"),  # I4: after every module
+    )
+    job.progress(out, len(modules), len(modules), stage="exact")
     ai_results, total = [], len(report["needs_ai"]) * min(AI_SHORTLIST, len(modules))
     if report["needs_ai"]:
-        index = index or _try_index(settings)
+        job.progress(out, 0, total, step=2, stage="ai")  # starts the clock for "time left"
+        index = index or _try_index(settings)  # slow first load: the stall clock is already fresh
         done = 0
         for item in report["needs_ai"]:
             rule = next(r for r in changed_all(old, new) if r["rule_id"] == item["rule_id"])
             before = done
             result = ai_check_rule(
                 settings, rule, modules, index, policy.tester_model, client,
-                progress=lambda n, b=before: job.progress(out, b + n, total),
+                progress=lambda n, b=before: job.progress(out, b + n, total, 2, stage="ai"),
                 stop=stopped,
             )
             done += result["checked"]
@@ -269,6 +275,28 @@ def _run(settings, draft, started_by, started, directory, index, client) -> None
         set_report_state(db_path, state, draft["draft_id"], draft_id=draft["draft_id"])
         job.clear_stop(out)
         _lock_path(out).unlink(missing_ok=True)
+
+
+def check_stall(
+    db_path: Path, directory: Path | None = None, now: datetime | None = None
+) -> bool:
+    """Fix G14 I5: an open draft whose report has shown no sign of life is marked failed, once, with
+    the line "Failed: no progress for N minutes ..." as its reason, and `rule_impact_stalled` is
+    audited. Called wherever the report state is read, so Publish never says "still running" for a
+    dead job. A status stuck at "running" from before G14 (no stage) is judged by the same rule.
+    The lock and its 30 min clearing are not touched."""
+    draft = read_draft(db_path)
+    if draft.get("state") != STATE_OPEN or draft.get("report_state") != STATE_RUNNING:
+        return False
+    line = job.stalled_line(job.read_status(directory), now)
+    if not line:
+        return False
+    set_report_state(db_path, STATE_FAILED, reason=line, draft_id=draft["draft_id"])
+    add_admin_event(
+        "rule_impact_stalled", draft["created_by"], f"draft {draft['draft_id']}: {line}",
+        directory=directory,
+    )
+    return True
 
 
 def start_report(

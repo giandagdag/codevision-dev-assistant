@@ -1,0 +1,371 @@
+"""G12 R1: the old-data pack. Made-up requests saved in shapes OLDER versions of the app wrote.
+
+Rows are written with plain SQL, not through today's models, so today's limits cannot clean them
+up. Only the base request (a normal confirmed request) uses today's API. The database is a
+temporary test file; nothing is committed. Every row says which shape it is and which fix it
+came from. Rule R5: a change to a data limit or shape adds a row here in the same PR.
+"""
+
+import json
+from datetime import UTC, datetime
+
+from agents.da_rule_conflicts import record_fingerprint
+from db_table_functions.da_db import open_db, to_db_time
+from db_table_functions.db_tbl_da_approach import ensure_approach_tables
+from db_table_functions.db_tbl_da_discovery import ensure_discovery_tables
+from db_table_functions.db_tbl_da_escalation import ensure_escalation_tables, insert_escalation
+from db_table_functions.db_tbl_da_understand import ensure_understand_tables
+from pydantic_classes.da_escalation_models import EscalationRow
+from pydantic_classes.da_models import (
+    STATUS_APPROACH_PROPOSED,
+    STATUS_BUILDING,
+    STATUS_CLARIFICATION,
+    STATUS_DECISION_REQUIRED,
+    STATUS_DISCOVERY_CONFIRMED,
+    STATUS_ESCALATION,
+    STATUS_HANDED_OFF,
+    STATUS_NO_MATCH,
+    STATUS_NOT_PASSING,
+    STATUS_READY_FOR_REVIEW,
+    STATUS_READY_TO_BUILD,
+    STATUS_REVISION,
+    STATUS_SEARCHING,
+    STATUS_SIMILAR_FOUND,
+    STATUS_STOPPED,
+    STATUS_TESTER_REVIEW,
+)
+from pydantic_classes.da_request_record_models import RequestRecord
+from tests.da_discover_play import confirmed_id, set_status
+
+T0 = datetime(2026, 12, 4, 9, 0, tzinfo=UTC)
+WORDS = "alpha beta gamma delta "
+
+
+def _hit(hit_id: int, snippet: str, **changes) -> dict:
+    hit = {
+        "hit_id": hit_id, "source_path": "agents/da_made_up.py", "symbol": "made_up",
+        "line_start": 1, "version": "", "kind": "code", "language": "python",
+        "snippet": snippet, "score": 0.5, "mode": "exact", "deprecated": False,
+        "restricted": False, "capability": "", "used_by": [],
+    }
+    return {**hit, **changes}
+
+
+def _finding(hit_ids: list[int]) -> dict:
+    return {"kind": "existing_capability", "title": "Made up", "explanation": "Made up.",
+            "hit_ids": hit_ids, "confidence": "high"}
+
+
+def add_round(settings, request_id: str, hits: list[dict], findings: list[dict]) -> None:
+    """Append one saved Discover round by plain SQL."""
+    with open_db(settings.db_path) as conn:
+        ensure_discovery_tables(conn)
+        conn.execute(
+            "INSERT INTO da_discovery_results (request_id, round, record_version,"
+            " rulebook_version, search_provider, queries, hits, findings, limitations,"
+            " summary_source, model, hint, created_at) VALUES (?, 1, 1, 1, 'fake', ?, ?, ?, ?,"
+            " 'ai', 'm', '', ?)",
+            (request_id, json.dumps(["exact: made up"]), json.dumps(hits),
+             json.dumps(findings), json.dumps([]), to_db_time(T0)),
+        )
+
+
+def long_snippet_request(settings) -> str:
+    """G8 workaround (Fix G8 spec section 5): SNIPPET_LIMIT was raised to 2000 at work, so saved
+    hits hold snippets of 501 and 2,000 characters. Today's limit is 500 (W4-2)."""
+    request_id = confirmed_id(settings)
+    set_status(settings, request_id, STATUS_SEARCHING, STATUS_SIMILAR_FOUND)
+    add_round(
+        settings, request_id,
+        [_hit(1, (WORDS * 100)[:501]), _hit(2, (WORDS * 400)[:2000])],
+        [_finding([1, 2])],
+    )
+    return request_id
+
+
+def missing_kind_request(settings) -> str:
+    """A hit saved without `kind` (shape problem the reader must survive, G12-3), and a finding
+    that cites only that hit, which must go with it."""
+    request_id = confirmed_id(settings)
+    set_status(settings, request_id, STATUS_SEARCHING, STATUS_SIMILAR_FOUND)
+    broken = _hit(2, "text")
+    del broken["kind"]
+    add_round(settings, request_id, [_hit(1, "ok"), broken], [_finding([1]), _finding([2])])
+    return request_id
+
+
+def status_requests(settings) -> dict[str, str]:
+    """One request at each later status, left there directly as a crash or an older version would
+    (no Discover, Approach or Build rows exist for them). Every page must still open (R2)."""
+    later = (
+        STATUS_NO_MATCH, STATUS_DISCOVERY_CONFIRMED, STATUS_ESCALATION, STATUS_APPROACH_PROPOSED,
+        STATUS_READY_TO_BUILD, STATUS_BUILDING, STATUS_READY_FOR_REVIEW, STATUS_NOT_PASSING,
+        STATUS_TESTER_REVIEW, STATUS_REVISION, STATUS_HANDED_OFF, STATUS_STOPPED,
+    )
+    found = {}
+    for status in later:
+        request_id = confirmed_id(settings)
+        with open_db(settings.db_path) as conn:  # plain SQL: today's move rules would refuse it
+            conn.execute(
+                "UPDATE da_requests SET status = ? WHERE request_id = ?", (status, request_id)
+            )
+        found[f"status_{status}"] = request_id
+    return found
+
+
+def plain_option_approach_request(settings) -> str:
+    """G7 L7: a plan saved before G7 holds a design choice with plain-string options and no
+    `labels`. Written by plain SQL, as the older version wrote it."""
+    request_id = confirmed_id(settings)
+    set_status(settings, request_id, STATUS_SEARCHING, STATUS_SIMILAR_FOUND)
+    add_round(settings, request_id, [_hit(1, "ok")], [_finding([1])])
+    choice = {"question": "Where does it live?", "impact": "Changes the file list.",
+              "options": ["Put it in the existing module", "Make a new module"]}
+    plan = {"summary": "Made up plan.", "design_choices": [choice]}
+    with open_db(settings.db_path) as conn:
+        conn.execute(
+            "UPDATE da_requests SET status = ? WHERE request_id = ?",
+            (STATUS_APPROACH_PROPOSED, request_id),
+        )
+        ensure_approach_tables(conn)
+        conn.execute(
+            "INSERT INTO da_approach_versions (request_id, approach_version, source,"
+            " record_version, rulebook_version, discovery_round, plan, decisions, warnings,"
+            " zones, model, created_at) VALUES (?, 1, 'proposal', 1, 1, 1, ?, '[]', '[]', '[]',"
+            " 'm', ?)",
+            (request_id, json.dumps(plan), to_db_time(T0)),
+        )
+        state = {"request_id": request_id, "step": "review", "pending_choices": [choice]}
+        conn.execute(
+            "INSERT INTO da_approach_state (request_id, state, revision, updated_at)"
+            " VALUES (?, ?, 1, ?)",
+            (request_id, json.dumps(state), to_db_time(T0)),
+        )
+    return request_id
+
+
+def old_button_session_request(settings) -> str:
+    """G12 Q12: a session saved in the button-style days (before the popup, G9 F1): two identical
+    criteria, an either/or criterion, one gap, a purpose answer, and none of the G12 session
+    fields. Written by plain SQL, as the older version wrote it."""
+    request_id = confirmed_id(settings)
+    same = {"kind": "failure", "given": "input is empty", "when": "it runs", "then": "it returns 0"}
+    either = {"kind": "failure", "given": "input is None", "when": "it runs",
+              "then": "raise a TypeError or return a message"}
+    record = {
+        "request_id": request_id, "rulebook_version": 1, "output_consumer": "person",
+        "acceptance_criteria": [{"id": "AC-1", **same}, {"id": "AC-2", **same},
+                                {"id": "AC-3", **either}],
+    }
+    gap = {"case": "no arguments", "question": "What should happen?",
+           "suggested_criterion": "Given no arguments, when it runs, then it returns 0"}
+    # At the correction step, with a check that read this very text: the old screen showed the
+    # numbered buttons here; the new one must show the popup.
+    fingerprint = record_fingerprint(RequestRecord.model_validate(record))
+    session = {"request_id": request_id, "record": record, "gaps": [gap], "step": "correction",
+               "rule_check_state": "ok", "rule_check_for": fingerprint}
+    with open_db(settings.db_path) as conn:
+        ensure_understand_tables(conn)
+        conn.execute(
+            "UPDATE da_requests SET status = ? WHERE request_id = ?",
+            (STATUS_CLARIFICATION, request_id),
+        )
+        conn.execute("DELETE FROM da_understand_sessions WHERE request_id = ?", (request_id,))
+        conn.execute(
+            "INSERT INTO da_understand_sessions (request_id, session, revision, updated_at)"
+            " VALUES (?, ?, 1, ?)",
+            (request_id, json.dumps(session), to_db_time(T0)),
+        )
+    return request_id
+
+
+DECISION_QUESTION = "Should hidden worksheets be extracted too?"
+DECISION_OPTIONS = ["Visible worksheets only", "All worksheets, including hidden ones"]
+
+
+def old_decision_session_request(settings) -> str:
+    """G12 F2 / F-2: a session saved while it waited on a decision, before the popup: step
+    "decision", one pending decision, none of the G12 session fields (question_answers,
+    popup_index, popup_open, answered_gaps). Written by plain SQL, as the older version wrote it."""
+    request_id = confirmed_id(settings)
+    record = {"request_id": request_id, "rulebook_version": 1}
+    session = {"request_id": request_id, "record": record, "step": "decision",
+               "pending_decisions": [{"question": DECISION_QUESTION,
+                                      "options": DECISION_OPTIONS}],
+               "decisions_announced": 1}  # fmt: skip
+    with open_db(settings.db_path) as conn:
+        ensure_understand_tables(conn)
+        conn.execute(
+            "UPDATE da_requests SET status = ? WHERE request_id = ?",
+            (STATUS_DECISION_REQUIRED, request_id),
+        )
+        conn.execute("DELETE FROM da_understand_sessions WHERE request_id = ?", (request_id,))
+        conn.execute(
+            "INSERT INTO da_understand_sessions (request_id, session, revision, updated_at)"
+            " VALUES (?, ?, 1, ?)",
+            (request_id, json.dumps(session), to_db_time(T0)),
+        )
+    return request_id
+
+
+def open_escalation(settings, request_id: str) -> int:
+    """G12 F2 (R3): an open Inbox item for a pack request (status moved to ESCALATION by plain
+    SQL, as a crash would leave it), so a senior can open the old request from the Inbox."""
+    with open_db(settings.db_path) as conn:
+        ensure_escalation_tables(conn)
+        conn.execute(
+            "UPDATE da_requests SET status = ? WHERE request_id = ?",
+            (STATUS_ESCALATION, request_id),
+        )
+        row = EscalationRow(
+            request_id=request_id, from_status=STATUS_SIMILAR_FOUND, triggers=["get_help"],
+            reasons=["Help requested"], fired_count=1,
+        )  # fmt: skip
+        return insert_escalation(conn, row, T0).escalation_id
+
+
+def _without_find_pattern(value):
+    """The rulebook as Upgrade H's older versions saved it: no `find_pattern` on any rule."""
+    if isinstance(value, dict):
+        return {k: _without_find_pattern(v) for k, v in value.items() if k != "find_pattern"}
+    if isinstance(value, list):
+        return [_without_find_pattern(item) for item in value]
+    return value
+
+
+def add_old_rulebook_versions(settings) -> None:
+    """G12 F2 (R1): rulebook versions from before and after Upgrade H, by plain SQL, as saved.
+    The base version (v1) is today's shape. v2 is the shape BEFORE Upgrade H (no `find_pattern`
+    on a rule, H C2: "old versions read as empty"). v3 is AFTER it (one rule holds a find
+    pattern). Requests in the pack stay pinned to v1, so their pages also show the "Rules were
+    updated" line (H D7) and the History tab lists three versions."""
+    with open_db(settings.db_path) as conn:
+        base = conn.execute("SELECT rulebook FROM da_rulebook_versions WHERE version_number = 1")
+        before = _without_find_pattern(json.loads(base.fetchone()["rulebook"]))
+        after = json.loads(json.dumps(before))
+        after["rules"][0]["find_pattern"] = "#FF0000"  # a made-up hex code, as H C2 shows
+        for number, shape, note in ((2, before, "Old shape, before Upgrade H"),
+                                    (3, after, "After Upgrade H, with a find pattern")):
+            conn.execute(
+                "INSERT INTO da_rulebook_versions (version_number, rulebook, change_note,"
+                " saved_by, saved_at, restored_from) VALUES (?, ?, ?, 'admin-0001', ?, NULL)",
+                (number, json.dumps(shape), note, to_db_time(T0)),
+            )
+
+
+def _save_old_session(settings, request_id: str, session: dict, status: str) -> None:
+    with open_db(settings.db_path) as conn:
+        ensure_understand_tables(conn)
+        conn.execute("UPDATE da_requests SET status = ? WHERE request_id = ?", (status, request_id))
+        conn.execute("DELETE FROM da_understand_sessions WHERE request_id = ?", (request_id,))
+        conn.execute(
+            "INSERT INTO da_understand_sessions (request_id, session, revision, updated_at)"
+            " VALUES (?, ?, 1, ?)",
+            (request_id, json.dumps(session), to_db_time(T0)),
+        )
+
+
+def old_conflict_session_request(settings) -> str:
+    """G13 Z6 (L5): a session saved with an open conflict that has no `kind` and no `severity`
+    (and no title or evidence), as G9 wrote it. Written by plain SQL."""
+    request_id = confirmed_id(settings)
+    record = {"request_id": request_id, "rulebook_version": 1, "output_consumer": "person"}
+    conflict = {"criterion": "SUMMARY", "rule": "CV-PY-001", "why": "Breaks the rule.",
+                "fix": "Change it."}  # fmt: skip
+    fingerprint = record_fingerprint(RequestRecord.model_validate(record))
+    session = {"request_id": request_id, "record": record, "step": "correction",
+               "rule_conflicts": [conflict], "rule_check_state": "ok",
+               "rule_check_for": fingerprint}  # fmt: skip
+    _save_old_session(settings, request_id, session, STATUS_CLARIFICATION)
+    return request_id
+
+
+def duplicate_advice_session_request(settings) -> str:
+    """G13 Z6 (A1): a session saved with the same advice item twice (same `asked` and `suggest`,
+    one written in capitals). Written by plain SQL; the database is never rewritten."""
+    request_id = confirmed_id(settings)
+    record = {"request_id": request_id, "rulebook_version": 1, "output_consumer": "person"}
+    item = {"about": "SUMMARY", "asked": "markdown", "suggest": "an Excel file", "why": "Easier.",
+            "trade_off": "", "rule": "ADV-1", "consumer": "person"}  # fmt: skip
+    twin = {**item, "asked": "Markdown", "suggest": "An Excel file"}
+    fingerprint = record_fingerprint(RequestRecord.model_validate(record))
+    session = {"request_id": request_id, "record": record, "step": "correction",
+               "advice_open": [item, twin], "advice_state": "ok",
+               "advice_for": fingerprint}  # fmt: skip
+    _save_old_session(settings, request_id, session, STATUS_CLARIFICATION)
+    return request_id
+
+
+def add_approved_libraries_version(settings) -> int:
+    """G13 Z6 (K2/K7): a rulebook version that still carries `policy.approved_libraries`, by plain
+    SQL, as saved before G13 stopped using it for checks. Returns the version number."""
+    with open_db(settings.db_path) as conn:
+        base = conn.execute("SELECT rulebook FROM da_rulebook_versions WHERE version_number = 1")
+        shape = json.loads(base.fetchone()["rulebook"])
+        shape["policy"]["approved_libraries"] = ["pydantic", "made_up_lib"]
+        number = conn.execute("SELECT MAX(version_number) FROM da_rulebook_versions").fetchone()[0]
+        number += 1
+        conn.execute(
+            "INSERT INTO da_rulebook_versions (version_number, rulebook, change_note,"
+            " saved_by, saved_at, restored_from) VALUES (?, ?, ?, 'admin-0001', ?, NULL)",
+            (number, json.dumps(shape), "Has approved_libraries", to_db_time(T0)),
+        )
+    return number
+
+
+def locked_for_nobody_request(settings) -> str:
+    """G13 Z6 (Q5): a request locked in ESCALATION by an open Inbox item whose senior is
+    "Unassigned" (nobody to read it). Built by the same helper as the Inbox rows above."""
+    request_id = confirmed_id(settings)
+    set_status(settings, request_id, STATUS_SEARCHING, STATUS_SIMILAR_FOUND)
+    open_escalation(settings, request_id)
+    return request_id
+
+
+OWN_GWT = "Given none, when it runs, then it prints NONE"
+
+
+def own_gap_answer_session_request(settings) -> str:
+    """G13 Z6 (P7-1): a session saved with one gap answered "My own answer" in Given/when/then
+    text, as G12 wrote it. Written by plain SQL; not part of the pack (its size is pinned)."""
+    request_id = confirmed_id(settings)
+    record = {"request_id": request_id, "rulebook_version": 1, "output_consumer": "person"}
+    gap = {"case": "no arguments", "question": "What with no arguments?",
+           "suggested_criterion": "Given none, when it runs, then it prints NOTHING"}  # fmt: skip
+    answer = {"key": "gap:no arguments", "option": "My own answer", "text": OWN_GWT}
+    fingerprint = record_fingerprint(RequestRecord.model_validate(record))
+    session = {"request_id": request_id, "record": record, "step": "correction", "gaps": [gap],
+               "rule_check_state": "ok", "rule_check_for": fingerprint,
+               "question_answers": [answer]}  # fmt: skip
+    _save_old_session(settings, request_id, session, STATUS_CLARIFICATION)
+    return request_id
+
+
+def stuck_impact_status(directory, updated: str = "2026-12-07T09:00:00") -> None:
+    """G14 Z6 (I5): the job status file Upgrade H wrote for a report job that never ended: mode
+    "impact", no `stage`, last heartbeat long ago. By plain JSON; not part of the pack."""
+    status = {"started": "2026-12-07T08:50:00", "started_by": "admin-0001", "mode": "impact",
+              "trigger": "Check impact", "build": 0, "step": 1, "done": 120, "total": 480,
+              "step_started": "2026-12-07T08:50:00", "updated": updated, "error": ""}  # fmt: skip
+    (directory / "da_index_job.json").write_text(json.dumps(status), encoding="utf-8")
+
+
+def build_old_data_pack(settings) -> dict[str, str]:
+    """Label -> request ID for every request in the pack (rulebook versions are added last)."""
+    pack = _requests_of_the_pack(settings)
+    add_old_rulebook_versions(settings)
+    return pack  # add_approved_libraries_version is called by its own test: G12 pins 3 versions
+
+
+def _requests_of_the_pack(settings) -> dict[str, str]:
+    return {
+        "old_button_session": old_button_session_request(settings),
+        "old_decision_session": old_decision_session_request(settings),
+        "old_conflict_session": old_conflict_session_request(settings),
+        "duplicate_advice_session": duplicate_advice_session_request(settings),
+        "locked_for_nobody": locked_for_nobody_request(settings),
+        "plain_options": plain_option_approach_request(settings),
+        "long_snippets": long_snippet_request(settings),
+        "missing_kind": missing_kind_request(settings),
+        **status_requests(settings),
+    }

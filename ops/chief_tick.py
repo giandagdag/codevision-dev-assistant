@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -126,6 +127,83 @@ def merge_pr(number: int, gh: Gh = run_gh) -> None:
     gh(["pr", "merge", str(number), "--merge"])
 
 
+# ---- phone alert (Phase A fix 13, 9 Dec) ----
+# Gian's issue #134 sat unseen for 8 hours: a GitHub issue makes no sound. Every tick (even while a
+# worker runs) sends ONE phone push per new open `needs-gian` issue through ntfy.sh. The topic is a
+# private random word kept in `ops/state/ntfy_topic.txt` (git-ignored, never in the public repo).
+# No topic file = no alert, no network. A failure here never changes the tick.
+# AS400 comparison: a break message to the operator's pager when a job goes into MSGW.
+NTFY_SERVER = "https://ntfy.sh"
+
+
+def ntfy_topic_path() -> Path:
+    return usage_guard.state_path().parent / "ntfy_topic.txt"
+
+
+def alerted_path() -> Path:
+    return usage_guard.state_path().parent / "alerted.json"
+
+
+def post_ntfy(topic: str, title: str, message: str, click: str = "") -> None:
+    """One push to the ntfy app on Gian's phone. Title is kept to plain ASCII (an HTTP header)."""
+    headers = {"Title": title.encode("ascii", "replace").decode("ascii"), "Priority": "high",
+               "Tags": "bell"}
+    if click:
+        headers["Click"] = click
+    request = urllib.request.Request(f"{NTFY_SERVER}/{topic}", data=message.encode("utf-8"),
+                                     headers=headers, method="POST")
+    with urllib.request.urlopen(request, timeout=15) as reply:  # noqa: S310 - fixed https host
+        reply.read()
+
+
+PHONE_POSTER: Callable[[str, str, str, str], None] = post_ntfy
+
+
+def _read_alerted() -> set[int]:
+    try:
+        return {int(n) for n in json.loads(alerted_path().read_text(encoding="utf-8"))}
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def phone_alert(gh: Gh, now: float, poster: Callable[[str, str, str, str], None] | None = None,
+                ) -> int:
+    """Push one alert per open `needs-gian` issue not alerted before. Returns how many were sent."""
+    try:
+        topic = ntfy_topic_path().read_text(encoding="utf-8").strip()
+    except OSError:
+        return 0
+    if not topic:
+        return 0
+    poster = poster or PHONE_POSTER
+    try:
+        open_ones = json.loads(gh(["issue", "list", "--label", "needs-gian", "--state", "open",
+                                   "--json", "number,title,url", "--limit", "100"]) or "[]")
+    except Exception as problem:  # noqa: BLE001 - an alert must never stop the tick
+        status_board.log_failure(problem, now)
+        return 0
+    sent, count = _read_alerted(), 0
+    for item in open_ones:
+        number = item.get("number")
+        if number is None or int(number) in sent:
+            continue
+        try:
+            poster(topic, f"CodeVision team needs you: #{number}", item.get("title") or "",
+                   item.get("url") or "")
+        except Exception as problem:  # noqa: BLE001 - try again on the next tick
+            status_board.log_failure(problem, now)
+            continue
+        sent.add(int(number))
+        count += 1
+    if count:
+        try:
+            alerted_path().parent.mkdir(parents=True, exist_ok=True)
+            alerted_path().write_text(json.dumps(sorted(sent)), encoding="utf-8")
+        except OSError as problem:
+            status_board.log_failure(problem, now)
+    return count
+
+
 # ---- the tick ----
 
 def has_work(status_text: str) -> bool:
@@ -218,6 +296,8 @@ def tick(
     `git=None` switches the stall alarm and the unpushed check off (fix 3); `main` passes real git.
     """
     ensure_status(status_file, time.time() if now is None else now)
+    if git is not None:  # fix 13: before _tick, so it also runs while a worker is busy
+        phone_alert(gh, time.time() if now is None else now)
     result = _tick(reader, gh, launcher, status_file, now, preflight, alive, killer, git)
     backup_status(status_file, time.time() if now is None else now)
     if git is not None and result != "idle":
@@ -941,6 +1021,7 @@ def main(argv: list[str] | None = None, gh: Gh | None = None) -> int:
     an.add_argument("number", type=int)
     nx = sub.add_parser("next", help="set the one 'Next:' line in STATUS.md")
     nx.add_argument("text")
+    sub.add_parser("phone-test", help="send one test push to Gian's phone (fix 13)")
     args = parser.parse_args(argv)
 
     def board(result: str) -> None:
@@ -974,6 +1055,15 @@ def main(argv: list[str] | None = None, gh: Gh | None = None) -> int:
             print(f"Next: {' '.join(args.text.split())}")
         elif args.cmd == "pause":
             status.mark_paused(STATUS_FILE, args.stage, args.issue)
+        elif args.cmd == "phone-test":
+            try:
+                topic = ntfy_topic_path().read_text(encoding="utf-8").strip()
+            except OSError:
+                topic = ""
+            if not topic:
+                raise ValueError(f"no topic in {ntfy_topic_path()}")
+            PHONE_POSTER(topic, "CodeVision team: test", "Phone alerts work.", "")
+            print("sent")
         else:
             merge_pr(args.pr, gh)
             print(f"merged into {MERGE_BASE}")

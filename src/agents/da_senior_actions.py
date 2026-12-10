@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from agents import da_escalation_routing as routing
 from agents import da_tester_review as tester
 from agents.da_escalation_flow import route_request
 from agents.da_escalation_return import restore_flow_steps, return_status_for
@@ -40,7 +41,7 @@ from db_table_functions.db_tbl_da_understand import (
     add_message,
     ensure_understand_tables,
 )
-from pydantic_classes.da_escalation_models import UNASSIGNED, EscalationRow, Guidance
+from pydantic_classes.da_escalation_models import NOBODY, UNASSIGNED, EscalationRow, Guidance
 from pydantic_classes.da_models import STATUS_ESCALATION
 from pydantic_classes.da_tester_models import ACCEPT_MAX_CHARS, FindingAction
 
@@ -225,7 +226,35 @@ def chat_lock_for(conn: sqlite3.Connection, request_id: str) -> ChatLock:
     )
 
 
+def unlock_if_nobody(settings, request_id: str, now: datetime | None = None) -> bool:
+    """G13 Q5: a request locked by an Inbox item that nobody can read (no named senior, and no
+    Admin at all) unlocks when its page opens, and the chat says what to do. Returns True when it
+    did. Only an `Unassigned` row counts, and only once the app knows who the Admins are."""
+    if not routing.is_configured() or routing.admins_available():
+        return False
+    now = now or datetime.now(UTC)
+    with _write(settings.db_path) as conn:
+        row = read_open_escalation(conn, request_id) if _has_table(conn, "da_escalations") else None
+        request = read_request(conn, request_id)
+        if row is None or request is None or row.senior_label != UNASSIGNED:
+            return False
+        if request.status != STATUS_ESCALATION:
+            return False
+        target, _ = return_status_for(conn, row)
+        update_escalation(conn, row.model_copy(update={"outcome": "returned"}), row.revision, now)
+        update_request(conn, request_id, now=now, status=target)
+        restore_flow_steps(conn, request_id, target, now)
+        moved = {"from": STATUS_ESCALATION, "to": target}
+        _audit(conn, row, "status_changed", "system", moved, now)
+        closed = {"outcome": "returned", "why": "nobody"}
+        _audit(conn, row, "escalation_closed", "system", closed, now)
+        line = routing.NOBODY_LINE.format(capability=row.capability or "this capability")
+        add_message(conn, request_id, "assistant", line, now)
+    return True
+
+
 def get_chat_lock(settings, request_id: str) -> ChatLock:
+    unlock_if_nobody(settings, request_id)
     with open_db(settings.db_path) as conn:
         ensure_rulebook_tables(conn)
         ensure_build_tables(conn)
@@ -263,7 +292,8 @@ def _route_old(conn: sqlite3.Connection, request_id: str, now: datetime) -> None
     row = EscalationRow(
         request_id=request_id, triggers=[trigger], reasons=[open_item], open_item=open_item,
         from_status=_status_before(conn, request_id), capability=route.capability,
-        other_capabilities=route.other_capabilities, senior_label=route.senior_label,
+        other_capabilities=route.other_capabilities,
+        senior_label=UNASSIGNED if route.senior_label == NOBODY else route.senior_label,
         backup_label=route.backup_label,
     )  # fmt: skip
     saved = insert_escalation(conn, row, now)

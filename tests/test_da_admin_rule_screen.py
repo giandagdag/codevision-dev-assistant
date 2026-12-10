@@ -73,7 +73,7 @@ def test_both_tabs_build_from_the_seed_and_show_the_header_line(published_rulebo
         text = all_text(tab_content(tab, published_rulebook))
         assert "Active rulebook" not in text  # 18 Nov: header only
         assert "Edit" in text
-        assert "Nothing here yet" not in text.split("Approved libraries")[0]
+        assert "Nothing here yet" not in text.split("Notes (no longer")[0]
 
 
 def test_the_console_draws_the_new_tabs_with_a_body(published_rulebook):

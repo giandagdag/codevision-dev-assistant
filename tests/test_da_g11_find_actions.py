@@ -63,7 +63,8 @@ def test_the_button_is_on_each_capability_and_greyed_while_a_job_runs(
         found, stack = [], [catalog_list(caps, [])]
         while stack:
             part = stack.pop()
-            for child in getattr(part, "children", None) or []:
+            kids = getattr(part, "children", None) or []
+            for child in kids if isinstance(kids, list) else [kids]:  # G14 I9: a span has one child
                 stack.append(child)
             if getattr(part, "children", None) == FIND_BUTTON:
                 found.append(part)

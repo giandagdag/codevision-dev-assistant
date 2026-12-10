@@ -2,10 +2,11 @@
 
 import pytest
 
-from agents.da_admin_diff import build_timeline, diff_rulebooks, plain_diff_lines
+from agents.da_admin_diff import build_timeline, diff_rulebooks
 from agents.da_admin_labels import raw_names_in
 from agents.da_admin_metrics import health_report
 from agents.da_admin_overview import build_overview
+from agents.da_version_summary import summary_lines
 from db_table_functions.db_tbl_da_rulebook import get_active_version, get_version, save_new_version
 from layouts.da_admin_page import ADMIN_TABS, admin_page, history_view, overview_view, tab_content
 from pydantic_classes.da_rulebook_models import Rulebook
@@ -86,7 +87,7 @@ def _overview_and_history(settings):
     rows = build_timeline(settings.db_path)
     old, new = (get_version(settings.db_path, n).rulebook for n in (1, 2))
     drawn.append(history_view(
-        rows, selected=2, selected_changes=plain_diff_lines(diff_rulebooks(old, new)),
+        rows, selected=2, selected_changes=summary_lines(diff_rulebooks(old, new)),
     ))
     return drawn
 
