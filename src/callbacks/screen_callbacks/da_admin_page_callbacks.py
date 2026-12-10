@@ -5,6 +5,7 @@ and changed apart (spec 11-44). The logic is in plain functions (run_action, for
 tests call without Dash; the Dash wrappers at the bottom only read ids and values and pass them on.
 """
 
+import base64
 from contextvars import ContextVar
 from dataclasses import replace
 from functools import lru_cache
@@ -64,6 +65,7 @@ from agents.da_admin_review import (
     filter_ai_cards,
     filter_from_values,
 )
+from agents.da_admin_scheduler import sgt
 from agents.da_admin_sonar import load_snapshot, refresh_snapshot, source_pill
 from agents.da_admin_starter import ACTION_ALL, ACTION_ONE, remove_starter
 from agents.da_admin_suggestions import (
@@ -222,6 +224,7 @@ from layouts.da_admin_overview_tab import (
 from layouts.da_admin_page import (
     ACTION_CANCEL,
     ACTION_EDIT,
+    ACTION_MAP_REMOVE,
     ACTION_RELOAD,
     ACTION_SAVE,
     ADMIN_CONTENT_ID,
@@ -252,6 +255,7 @@ from layouts.da_admin_page import (
     HIST_UNDO,
     HIST_UNDO_OK,
     HIST_VIEW,
+    MAP_UPLOAD_TYPE,
     MODULE_COLUMNS,
     MODULE_TABLE,
     MOVE_TYPE,
@@ -335,6 +339,7 @@ from layouts.da_inbox_page import INBOX_PATH
 from layouts.da_tagger_try_panel import TRY_BTN
 from pydantic_classes.da_rulebook_models import next_advice_id
 from styles import da_styles
+from web.da_web_components import format_singapore_time
 
 NO_RULEBOOK_MESSAGE = (
     "No rulebook has been published yet. Run the loader (smoke check or app start-up) first."
@@ -462,6 +467,21 @@ def form_from_cells(tab: str, cells: list, fields: list, switches: list) -> tupl
     return form, note
 
 
+def with_map_upload(form: dict, uploads: list, who: str, when: str) -> dict:
+    """Upgrade I M1: `uploads` is [{"contents": data URL, "filename": name}] from the Upload
+    boxes. The file goes into the form as raw bytes; check_svg judges it when Save runs."""
+    for item in uploads:
+        if item.get("contents"):
+            raw = base64.b64decode(item["contents"].split(",", 1)[-1])
+            form = {
+                **form,
+                "arch_map_upload": {"data": raw, "filename": item.get("filename") or ""},
+                "arch_map_by": who,
+                "arch_map_at": when,
+            }
+    return form
+
+
 def _table_rows(table: str, cells: list):
     rows: dict[int, dict] = {}
     for item in cells:
@@ -526,6 +546,10 @@ def run_action(
             return draft_action(settings, tab, name, form, note, base_version, active, _content)
         if name == ACTION_SAVE:
             return _save(settings, tab, form, note, base_version, active)
+        if name == ACTION_MAP_REMOVE:  # Upgrade I M1: one version without the map
+            return _save(
+                settings, tab, {**form, "arch_map_remove": True}, note, base_version, active
+            )
         if name == ACTION_ALL or name.startswith(ACTION_ONE):
             text = remove_starter(settings, settings.developer_id, name)
             saved = get_active_version(settings.db_path)
@@ -1958,6 +1982,15 @@ def _register_tab(app, tab: str) -> None:
     def pattern(kind, *keys):
         return {"type": kind, "tab": tab, **{key: ALL for key in keys}}
 
+    if tab == TAB_CHARTER:
+        upload = {"type": MAP_UPLOAD_TYPE, "tab": tab, "name": ALL}
+
+        @app.callback(
+            Output(upload, "children"), Input(upload, "filename"), prevent_initial_call=True
+        )
+        def show_chosen_file(names):  # the file is kept until Save
+            return [dmc.Text(f"{name}: press Save to keep it", size="sm") for name in names]
+
     outputs = [Output(body_id(tab), "children", allow_duplicate=True)] + [
         Output(tab_button_id(name), "disabled", allow_duplicate=True) for name, _, _ in ADMIN_TABS
     ]
@@ -1974,9 +2007,13 @@ def _register_tab(app, tab: str) -> None:
         State(pattern("adm-switch", "name"), "checked"),
         State({"type": BASE_STORE_TYPE, "tab": tab}, "data"),
         State({"type": MOD_TYPE, "name": ALL}, "value"),
+        State({"type": MAP_UPLOAD_TYPE, "tab": tab, "name": ALL}, "contents"),
+        State({"type": MAP_UPLOAD_TYPE, "tab": tab, "name": ALL}, "filename"),
         prevent_initial_call=True,
     )
-    def on_click(_acts, _adds, _removes, _moves, _pats, cells, fields, switches, base_version, _m):
+    def on_click(
+        _acts, _adds, _removes, _moves, _pats, cells, fields, switches, base_version, _m, _c, _f
+    ):
         settings = get_admin_settings()
         triggered = ctx.triggered_id
         # Buttons that were just drawn also "trigger"; a real click has a click count.
@@ -1985,8 +2022,16 @@ def _register_tab(app, tab: str) -> None:
         if not is_admin(settings, settings.developer_id):
             raise PreventUpdate
         # ctx.states_list holds, per State, a list of {"id", "property", "value"} entries.
-        cell_states, field_states, switch_states, _base, mod_states = ctx.states_list
+        cell_states, field_states, switch_states, _base, mod_states, *upload_states = (
+            ctx.states_list
+        )
         form, note = form_from_cells(tab, cell_states, field_states, switch_states)
+        uploads = [
+            {"contents": c.get("value"), "filename": f.get("value")}
+            for c, f in zip(*upload_states, strict=True)
+        ]
+        when = format_singapore_time(sgt())
+        form = with_map_upload(form, uploads, settings.developer_id, when)
         inputs = {item["id"]["name"]: item.get("value") for item in mod_states}
         content, editing = run_action(settings, tab, triggered, form, note, base_version, inputs)
         return (content, *tabs_disabled(tab if editing else None))

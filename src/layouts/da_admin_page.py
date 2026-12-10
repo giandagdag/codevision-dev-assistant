@@ -482,7 +482,7 @@ def charter_view(
     return html.Div(
         [
             purpose_card,
-            _map_card(version),
+            _map_card(version, editable),
             _rules_card(charter, draft, editable),
             _pair(boxes[:2]),
             _pair(boxes[2:]),
@@ -536,17 +536,53 @@ MAP_NONE_TEXT = (
 )
 MAP_OPEN_LABEL = "Open full screen"
 MAP_FRAME_ID = "da-arch-map-frame"
+MAP_UPLOAD_TYPE = "adm-upload"
+MAP_UPLOAD_LABEL = "Choose an SVG file (up to 5 MB), then Save"
+MAP_REPLACE_LABEL = "Replace the map: choose an SVG file, then Save"
+MAP_REMOVE_LABEL = "Remove map"
+ACTION_MAP_REMOVE = "mapremove"
+# Upload id carries the tab so the charter tab's save callback finds it with the usual pattern.
+MAP_UPLOAD_ID = {"type": MAP_UPLOAD_TYPE, "tab": TAB_CHARTER, "name": "arch_map"}
 
 
-def _map_card(version: RulebookVersion):
+def _map_upload(has_map: bool):
+    """Upgrade I M1: upload / Replace / Remove, shown in edit mode only. The file is read when
+    Save is pressed, so the one version holds the map with every other change."""
+    upload = dcc.Upload(
+        dmc.Text(MAP_REPLACE_LABEL if has_map else MAP_UPLOAD_LABEL, size="sm"),
+        id=MAP_UPLOAD_ID,
+        accept=".svg,image/svg+xml",
+        multiple=False,
+        # a 5 MB file is about 6.7 MB as base64; the check itself runs in check_svg
+        max_size=-1,
+        style={
+            "border": "1px dashed", "borderRadius": "6px", "padding": "10px", "cursor": "pointer",
+        },
+    )
+    remove = (
+        dmc.Button(
+            MAP_REMOVE_LABEL, id=act_id(TAB_CHARTER, ACTION_MAP_REMOVE),
+            variant="default", color="red", mt="xs",
+        )
+        if has_map
+        else None
+    )
+    return html.Div([upload, remove] if remove else [upload])
+
+
+def _map_card(version: RulebookVersion, editable: bool = False):
     """Upgrade I M2, M3, M5: the map in a sandboxed iframe, cut off from the page."""
     charter = version.rulebook.charter
     if not charter.arch_map:
-        return admin_card(MAP_TITLE, dmc.Text(MAP_NONE_TEXT, size="sm"), "🗺️")
+        body = [dmc.Text(MAP_NONE_TEXT, size="sm")]
+        if editable:
+            body.append(_map_upload(False))
+        return admin_card(MAP_TITLE, html.Div(body), "🗺️")
     url = map_url(version.version_number)
     updated = " by ".join(part for part in (charter.arch_map_at, charter.arch_map_by) if part)
     body = html.Div(
         [
+            _map_upload(True) if editable else None,
             dmc.Group(
                 [
                     dmc.Text(f"Updated {updated}" if updated else "", size="xs", c=da_styles.MUTED),

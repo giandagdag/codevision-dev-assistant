@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 220" width="520" height="220">
   <style>
-    text { font-family: sans-serif; font-size: 14px; fill: #1f2937; }
+    text { font-family: sans-serif; font-size: 14px; fill: #1f2937; pointer-events: none; }
     rect { fill: #eef2ff; stroke: #4f46e5; stroke-width: 2; }
     line { stroke: #4f46e5; stroke-width: 2; }
     #card { display: none; }
