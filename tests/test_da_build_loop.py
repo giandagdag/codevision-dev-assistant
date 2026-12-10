@@ -246,7 +246,8 @@ def test_6_21_code_that_always_fails_uses_three_rounds_then_is_not_passing(
     code = [f for f in files_of(settings, request_id) if f.kind == "code"]
     assert {f.round for f in code} == {1, 2, 3}
     said = chat(settings, request_id, "assistant")[-1]
-    assert "used all 3 rounds" in said and "Not passing" in said
+    # G15 F2: three identical rounds end with the "same way" line, not the budget line
+    assert "failed the same way after 2 rounds" in said and "Not passing" in said
     assert "build_not_passing" in event_types(settings, request_id)
 
 

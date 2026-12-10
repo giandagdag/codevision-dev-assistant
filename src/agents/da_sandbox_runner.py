@@ -17,6 +17,7 @@ import traceback
 import unittest
 
 TRACEBACK_LINES = 20
+FRAMES_KEPT = 6
 
 
 class RecordingResult(unittest.TestResult):
@@ -38,7 +39,7 @@ class RecordingResult(unittest.TestResult):
 
     def addFailure(self, test, err):
         super().addFailure(test, err)
-        self._record(test, "fail", _message(err), _tail(err))
+        self._record(test, "fail", _message(err), _tail(err), err)
 
     def addError(self, test, err):
         super().addError(test, err)
@@ -60,7 +61,7 @@ class RecordingResult(unittest.TestResult):
         super().addSubTest(test, subtest, err)
         # A passing sub-test says nothing: the parent gets its own addSuccess if all pass.
         if err is not None:
-            self._record(test, "fail", _message(err), _tail(err))
+            self._record(test, "fail", _message(err), _tail(err), err)
 
     def _record(self, test, result: str, message: str, tail: list[str], err=None) -> None:
         # One row per test: the first non-pass outcome (a failing sub-test) is kept.
@@ -73,6 +74,9 @@ class RecordingResult(unittest.TestResult):
             "traceback_tail": tail,
             "evidence": _take_evidence(),
         }
+        if err:
+            row["exception_type"] = err[0].__name__
+            row["frames"] = _frames(err)
         row.update(_standin(test, err))
         self.outcomes.append(row)
         _write(os.path.join(self._root, "results.json"), json.dumps({"tests": self.outcomes}))
@@ -128,6 +132,16 @@ def _message(err) -> str:
 def _tail(err) -> list[str]:
     lines = "".join(traceback.format_exception(*err)).splitlines()
     return lines[-TRACEBACK_LINES:]
+
+
+def _frames(err) -> list[dict]:
+    """G15 R1: the last frames of the traceback (file, line, code line), without unittest's own."""
+    frames = [
+        {"file": item.filename, "line": item.lineno or 0, "code": (item.line or "")[:200]}
+        for item in traceback.extract_tb(err[2])
+        if os.sep + "unittest" + os.sep not in item.filename
+    ]
+    return frames[-FRAMES_KEPT:]
 
 
 def _write(path: str, text: str) -> None:

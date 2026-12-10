@@ -8,7 +8,7 @@ made-up values and no AI. Think of the contract as the agreed parameter list of 
 
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from pydantic_classes.da_models import REQUEST_ID_PATTERN
 from pydantic_classes.da_tester_models import TesterView
@@ -73,6 +73,18 @@ class ContractItem(_Shape):
     # Argument names in order. For a class: the arguments of __init__ (without self).
     args: list[str] = Field(default_factory=list, max_length=15)
     summary: str = Field(min_length=1, max_length=TEXT_LIMIT)
+    # G15 E1: how this function reports bad input: "returns <value>" or "raises <Type>". Empty in
+    # a contract saved before 9 Dec (E4: then nothing is checked and Approach says so).
+    error_contract: str = Field(default="", max_length=TEXT_LIMIT)
+    # For a CLI entry point only: what it prints and its exit behaviour.
+    cli_output: str = Field(default="", max_length=TEXT_LIMIT)
+
+    @field_validator("error_contract")
+    @classmethod
+    def _error_contract_words(cls, value: str) -> str:
+        if value and not value.startswith(("returns ", "raises ")):
+            raise ValueError('must start with "returns " or "raises "')
+        return value
 
 
 class ContractFile(_Shape):
@@ -135,6 +147,15 @@ class EvidenceLine(_Shape):
     cut: bool = False
 
 
+class ErrorFrame(_Shape):
+    """G15 R1: one line of the traceback, the way a job log names a program, a line and a statement.
+    `file` has no server path once da_load_errors.clean_result has run."""
+
+    file: str
+    line: int = 0
+    code: str = ""
+
+
 class TestOutcome(_Shape):
     """What one test did. The runner writes these into results.json."""
 
@@ -145,6 +166,10 @@ class TestOutcome(_Shape):
     message: str = ""
     # The last 20 lines of the traceback, cut by the runner.
     traceback_tail: list[str] = Field(default_factory=list, max_length=20)
+    # G15 R1: the exception class and the last frames. Empty on a row saved before 9 Dec 2026
+    # (it still loads) and on a pass, a skip.
+    exception_type: str = ""
+    frames: list[ErrorFrame] = Field(default_factory=list, max_length=10)
     # Fix D1: empty for a row saved before D1 (so it still loads) or a test that recorded none.
     evidence: list[EvidenceLine] = Field(default_factory=list)
 
@@ -230,6 +255,10 @@ class FailureItem(_Shape):
     expected: str  # one plain sentence from the test's docstring
     message: str
     traceback_tail: list[str] = Field(default_factory=list)
+    # G15 R2/R3: "error" or "fail" ("" on a report saved earlier), the exception class and frames.
+    result: str = ""
+    exception_type: str = ""
+    frames: list[ErrorFrame] = Field(default_factory=list)
     # Phase 9: a safety-net test is told in its own words ("Safety-net test S-4 ... now fails").
     note: str = ""
 
@@ -349,6 +378,9 @@ class TestRow(BaseModel):
     pending: str = ""
     # Fix D1: what the test recorded (empty for an old test).
     evidence: list[EvidenceLine] = Field(default_factory=list)
+    # G15 R2: set for an Error row; empty on a result saved before 9 Dec 2026.
+    exception_type: str = ""
+    frames: list[ErrorFrame] = Field(default_factory=list)
 
 
 class BuildFileRow(BaseModel):

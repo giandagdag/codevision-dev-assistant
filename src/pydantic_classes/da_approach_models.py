@@ -280,3 +280,7 @@ class ApproachView(BaseModel):
     # Phase 9: the accepted safety-net tests, shown read-only in the test plan ("Accepted in the
     # safety net"). Empty for a new-program request.
     safety_net_cases: list[SafetyCase] = Field(default_factory=list)
+    # G15 E1: "How errors are reported", read only. Plain lines from the frozen contract, or one
+    # sentence (`error_note`) when there is no agreement to show.
+    error_lines: list[str] = Field(default_factory=list)
+    error_note: str = ""

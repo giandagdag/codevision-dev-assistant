@@ -15,6 +15,7 @@ from pathlib import Path
 
 from agents.da_approach_checks import matches_any, normalise_path
 from agents.da_installed_packages import allowed
+from agents.da_load_errors import hide_sandbox
 from agents.da_understand_agent import strip_think_block
 from agents.da_workspace_checks import (
     apply_line_ending,
@@ -750,6 +751,14 @@ def build_failure_report(
                 expected=docstring.split("\n")[0] if docstring else "(no description)",
                 message=item.message or item.result,
                 traceback_tail=item.traceback_tail,
+                result=item.result,
+                exception_type=item.exception_type,
+                frames=[
+                    f.model_copy(
+                        update={"file": hide_sandbox(f.file), "code": hide_sandbox(f.code)}
+                    )
+                    for f in item.frames
+                ],
                 note=(safety_notes or {}).get(safety_id, ""),
             )
         )
@@ -780,9 +789,40 @@ def report_for_developer(report: FailureReport) -> str:
     return "\n".join(lines)
 
 
-def report_for_generator(report: FailureReport) -> str:
-    """The developer's lines plus the cut traceback lines of each failed test."""
+ERROR_ADVICE = (
+    "The test expected printed output but the code raised {type}. Catch it where the output is "
+    "printed, or change the callee to return a value, as the error contract says."
+)
+
+
+def _error_block(item: FailureItem, planned: list[str] | None) -> list[str]:
+    """G15 R3: one Error as the Generator reads it: test, criterion, expected, type and message, the
+    two innermost frames in planned files, and one plain sentence."""
+    where = [f for f in item.frames if _in_planned(f.file, planned)][-2:]
+    lines = [
+        f"Error in {item.test_id} ({item.criterion_id or 'no criterion'}): "
+        f"expected {item.expected}",
+        f"  {item.exception_type}: {item.message}",
+    ]
+    lines += [f"  in {f.file} line {f.line}: {f.code}" for f in reversed(where)]
+    lines.append(f"  {ERROR_ADVICE.format(type=item.exception_type)}")
+    return lines
+
+
+def _in_planned(file: str, planned: list[str] | None) -> bool:
+    shown = file.replace("\\", "/")
+    if planned is None:  # no plan given: any frame that is not in a test file
+        return "/tests/" not in shown and not shown.rsplit("/", 1)[-1].startswith("test_")
+    return any(shown.endswith("/" + normalise_path(path)) for path in planned)
+
+
+def report_for_generator(report: FailureReport, planned: list[str] | None = None) -> str:
+    """The developer's lines plus the cut traceback lines of each failed test. An Error with a
+    recorded type also gets its own block (R3); `planned` picks the frames that are the plan's."""
     lines = [report_for_developer(report)]
+    for item in report.items:
+        if item.result == "error" and item.exception_type and not item.note:
+            lines += _error_block(item, planned)
     for item in report.items:
         if item.traceback_tail:
             lines.append(f"Traceback for {item.test_id}:")

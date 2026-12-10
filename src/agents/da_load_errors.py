@@ -86,6 +86,9 @@ def clean_result(result: LayerBResult) -> None:
     for item in result.tests:
         item.message = hide_sandbox(item.message)
         item.traceback_tail = [hide_sandbox(line) for line in item.traceback_tail][-TAIL_LINES:]
+        for frame in item.frames:  # G15 R1
+            frame.file = hide_sandbox(frame.file)
+            frame.code = hide_sandbox(frame.code)
 
 
 def reason_lines(result: LayerBResult | None) -> list[str]:

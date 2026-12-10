@@ -9,7 +9,8 @@ from dash import dcc, html
 
 from agents.da_check_words import CHECK_BOX_TITLE, CHECK_KIND
 from agents.da_disabled_reasons import off_line, tests_reason
-from agents.da_load_errors import load_failed_text, reason_lines
+from agents.da_error_text import evidence_sentence, result_word, what_happened
+from agents.da_load_errors import hide_sandbox, load_failed_text, reason_lines
 from layouts.da_lock_buttons import explain_disabled
 from layouts.da_test_report_page import NO_REPORT_TEXT
 from layouts.da_tester_panel import layer_c_state, tester_lines, tester_report
@@ -384,11 +385,22 @@ def _failure_table(record: RoundRecord) -> dmc.Table:
                     dmc.TableTd(dmc.Text(name, size="xs", fw=600)),
                     dmc.TableTd(dmc.Text(item.criterion_id, size="xs")),
                     dmc.TableTd(dmc.Text(item.expected, size="xs")),
-                    dmc.TableTd(dmc.Text(item.message, size="xs", c="red")),
+                    dmc.TableTd(_what_happened_cell(item)),
                 ]
             )
         )
     return dmc.Table([head, dmc.TableTbody(body)], withTableBorder=True)
+
+
+def _what_happened_cell(item):
+    """G15 R2: an Error says its type and that it was raised; 'Show details' opens the traceback."""
+    if item.result != "error" or item.note:
+        return dmc.Text(item.message, size="xs", c="red")
+    text = dmc.Text(what_happened(item.exception_type, item.message), size="xs", c="red")
+    if not item.traceback_tail:
+        return text
+    tail = html.Pre(hide_sandbox("\n".join(item.traceback_tail)), style={"fontSize": "11px"})
+    return html.Div([text, html.Details([html.Summary("Show details"), tail])])
 
 
 def _files(view: BuildView) -> dmc.Table:
@@ -458,6 +470,10 @@ def _group_row(title: str) -> dmc.TableTr:
 
 def _evidence_cell(item: TestRow):
     """'3 checks', click to open the lines. Nothing recorded: say so (an old test)."""
+    if not item.evidence and item.result == "error" and item.exception_type:  # G15 R2
+        return dmc.Text(
+            evidence_sentence(item.exception_type, item.frames), size="xs", c=da_styles.MUTED
+        )
     if not item.evidence:
         return dmc.Text("Evidence not recorded", size="xs", c=da_styles.MUTED)
     lines = [
@@ -485,6 +501,8 @@ def _test_row(item: TestRow) -> dmc.TableTr:
 def _result_cell(item: TestRow) -> dmc.Text:
     if item.pending:
         return dmc.Text(item.pending, size="xs", c="orange")
+    if item.result == "error":  # G15 R2: never just "Error"
+        return dmc.Text(result_word("error", item.exception_type), size="xs", c="red")
     return dmc.Text(
         RESULT_TEXT.get(item.result, item.result), size="xs", c=RESULT_COLOUR.get(item.result)
     )

@@ -731,7 +731,7 @@ def _view(
     frozen = frozen or {}
     test_code = frozen["test"].text if "test" in frozen else ""
     results = _latest_results(rounds)
-    tests = _test_rows(cases, test_code, results, _latest_evidence(rounds))
+    tests = _test_rows(cases, test_code, results, _latest_evidence(rounds), _latest_errors(rounds))
     rows = _build_rows(approach, code or {}, known or {}, state)
     capped = bool(approach_state and approach_state.change_count >= MAX_CHANGES)
     server, browser = _build_buttons(state, capped, is_check_run(run))
@@ -802,6 +802,17 @@ def _latest_evidence(rounds) -> dict[str, list]:
     return found
 
 
+def _latest_errors(rounds) -> dict[str, tuple[str, list]]:
+    """G15 R2: test id -> (exception type, frames) of an Error in the newest tested round."""
+    last = newest_tested_round(rounds)
+    found: dict[str, tuple[str, list]] = {}
+    for item in last.layer_b.tests if last else []:
+        ids = case_ids_from_method(item.name)
+        if ids and item.result == "error":
+            found[ids[0]] = (item.exception_type, item.frames)
+    return found
+
+
 def _code_test_rows(rounds) -> list[TestRow]:
     """The C-n tests of the newest tested round (Fix D1): written again for each build."""
     last = newest_tested_round(rounds)
@@ -817,15 +828,22 @@ def _code_test_rows(rounds) -> list[TestRow]:
             else targets.get(case_id_of(item.name), "Checks the written code"),
             result=item.result,
             evidence=item.evidence,
+            exception_type=item.exception_type,
+            frames=item.frames,
         )
         for item in last.code_tests.tests
     ]
 
 
 def _test_rows(
-    cases, test_code: str, results: dict[str, str], evidence: dict[str, list] | None = None
+    cases,
+    test_code: str,
+    results: dict[str, str],
+    evidence: dict[str, list] | None = None,
+    errors: dict[str, tuple[str, list]] | None = None,
 ) -> list[TestRow]:
     evidence = evidence or {}
+    errors = errors or {}
     docs = {}
     if test_code:
         try:
@@ -843,6 +861,8 @@ def _test_rows(
             description=docs.get(case.test_id) or case.expect,
             result=results.get(case.test_id, ""),
             evidence=evidence.get(case.test_id, []),
+            exception_type=errors.get(case.test_id, ("", []))[0],
+            frames=errors.get(case.test_id, ("", []))[1],
         )
         for case in cases
     ]
