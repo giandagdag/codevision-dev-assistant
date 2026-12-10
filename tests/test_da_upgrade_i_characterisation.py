@@ -26,7 +26,7 @@ def test_charter_view_order_and_cards_are_as_before(published_rulebook):
     assert len(pair1.children) == 2 and len(pair2.children) == 2
     for title in ("Purpose", "Glossary", "In scope", "Constraints"):
         assert title in text
-    assert "Not set. An Admin can add layers" in text  # step 5: empty rules read as before, with a note
+    assert "Not set. An Admin can add layers" in text  # step 5: empty rules show a note
 
 
 def test_a_charter_save_makes_exactly_one_new_version(db_path, published_rulebook):
