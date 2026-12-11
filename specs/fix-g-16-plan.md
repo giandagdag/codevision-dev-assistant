@@ -264,6 +264,22 @@ whole change, and those tests are unedited. Commit 47427c6: `tests/test_da_works
 counts the callbacks of the page file; the draft callback (spec C8) is one more, so the expected
 number gets `+ 1` (spec line C8; the Reopen callback was replaced, not added).
 
+## #144 answered: option B (11 Dec)
+
+Gian chose B: while questions are open the chat composer's step buttons are off too, also after
+Answer later, with the ANSWER_FIRST tooltip; they come back when Finish sends the answers. Change:
+`is_step_button` (`da_lock_buttons.py`) is also true for every `da-choice` button except "I need help
+deciding"; `_with_popup` calls `block_step_buttons` on the chat composer before the card is placed.
+Right panel blocking from step 8 stays. Tests: two Playwright tests in `test_da_g16_answer_later.py`
+(Understand: the Confirm bar is not drawn at all while questions are open, so there the browser test
+shows no usable step button and no state change, and the unit test in `test_da_g16_blocked_buttons.py`
+pins that a drawn Confirm bar is off with the tooltip and help stays on; Approach: design buttons off
+with the tooltip on keyboard focus, a forced click changes no revision, after Finish they are on). The
+package question has no preselected answer, so the test picks one and types a reason. Run: all
+`tests/test_da_g[1-9]*.py` 492 passed (R2, R3, AF-2 and G15 label scans, G15 L4 redraw guard
+included), batch 3 1036 passed + 2 xpassed, popup/answers/workspace files 52 passed, ruff clean.
+Z3 reason: none beyond the touch list above. "Fix it" is still not on the step list (left as before).
+
 ## Code review log
 
 Round 1 (11 Dec): 3 Must fix, 4 Should fix, 4 FYI. Done:

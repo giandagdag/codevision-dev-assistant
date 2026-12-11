@@ -9,6 +9,7 @@ import pytest
 from agents import da_approach_flow as approach
 from agents.da_disabled_reasons import ANSWER_FIRST, STEP_BUTTON_LABELS
 from agents.da_package_question import ask_about_package
+from agents.da_question_popup import HELP_CHOICE
 from agents.da_understand_flow import PROCEED_OPTION
 from callbacks.screen_callbacks import da_developer_assistant_page_callbacks as cb
 from layouts import da_developer_assistant_page as page
@@ -48,6 +49,21 @@ def test_only_the_step_buttons_go_off_and_each_says_why():
     assert len(off) == 5 and {b.children for b in on} == {"Show details", "Copy"}
     tips = components(panel, "Tooltip")
     assert len(tips) == 5 and all(t.label == ANSWER_FIRST for t in tips)
+
+
+def test_the_composer_choices_go_off_with_the_reason_but_help_stays_on():
+    # #144 B: the Understand Confirm bar and the Approach design buttons are chat composer choices
+    bar = page._choices_bar([PROCEED_OPTION, "Add detail", HELP_CHOICE])
+    options = page._approach_bar([("a", "Existing upload screen"), ("b", "New screen")], "note")
+
+    for part in (bar, options):
+        block_step_buttons(part, ANSWER_FIRST)
+
+    buttons = [*components(bar, "Button"), *components(options, "Button")]
+    off = {b.children for b in buttons if getattr(b, "disabled", False)}
+    assert off == {PROCEED_OPTION, "Add detail", "Existing upload screen", "New screen"}
+    assert HELP_CHOICE not in off
+    assert len(components(bar, "Tooltip")) + len(components(options, "Tooltip")) == 4
 
 
 def test_a_finished_build_with_an_open_question_blocks_dispute_and_keeps_the_report_on(

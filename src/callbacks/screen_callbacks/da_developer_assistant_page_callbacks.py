@@ -536,8 +536,10 @@ def _with_popup(page: list, settings: Settings, view) -> list:
     side = getattr(page[-1], "children", None) if page else None
     if isinstance(side, list) and len(side) == 2:  # C9: grid = [chat, right panel]
         block_step_buttons(side[1], ANSWER_FIRST)
-    if chat_box_of(page) is None:
+    chat = chat_box_of(page)
+    if chat is None:
         return [*page, card]  # a page without a chat box still shows its questions
+    block_step_buttons(chat.children[-1], ANSWER_FIRST)  # #144 B: the composer choices too
     return place_question_card(page, card, view.open_questions)
 
 
