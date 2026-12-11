@@ -18,6 +18,16 @@ WRONG_STAGE = "at this stage of the request"
 NOT_REVIEWED = "because the tests did not pass, so the Tester did not review"
 QUESTIONS_OPEN = "while questions are open: answer them in the popup first"
 CHOOSE_FIRST = "until you choose one of the buttons"
+# G16 C9: while questions are open, the buttons that move the request on stay off and say why.
+# A test pins these words to the constants of the flows that draw the buttons.
+ANSWER_FIRST = "Answer the open questions first"
+STEP_BUTTON_LABELS = (
+    "Proceed with this understanding",  # Confirm
+    "Build",
+    "Dispute",
+    "Accept test plan",
+)
+SEND_TO_SENIOR_START, SEND_TO_SENIOR_END = "Send ", "my senior"  # "Send 2 disputes to my senior"
 
 ESCALATION_STATUS = "ESCALATION_REQUIRED"
 

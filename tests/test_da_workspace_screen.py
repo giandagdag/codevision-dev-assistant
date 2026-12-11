@@ -411,7 +411,9 @@ def test_register_attaches_the_workspace_hops():
     # then three at the very end (Fix G9: See the findings scroll, keep and restore the open tab)
     # then three at the very end (Fix G12 Q1: Next/Back, the answer box, the reopen button)
     # then one more at the very end (Upgrade I step 8: the "Where this goes" dropdown)
-    assert len(hops) == 8 + 3 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 3 + 3 + 1
+    # then one more at the very end (Fix G16 step 7: the question card draft; the Reopen callback
+    # was replaced by the Answer later one, so it adds none)
+    assert len(hops) == 8 + 3 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 3 + 3 + 1 + 1
     click_hop = hops[0]
     assert click_hop["prevent_initial_call"] is True
     assert click_hop["clientside_function"]["function_name"]

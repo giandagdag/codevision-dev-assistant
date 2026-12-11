@@ -68,6 +68,14 @@ SECONDARY_BUTTON_BORDER = {"borderColor": "#7C879B"}
 CHOICES_BAR = {"padding": "12px 16px 0", "borderTop": f"1px solid {LINE}"}
 COMPOSER = {"padding": "12px 16px", "borderTop": f"1px solid {LINE}"}
 
+# G16 C4 (Gian, #143): the question card in the chat column. It grows with its content up to 75%
+# of the chat panel (the percentage works because its wrapper is `display: contents`), then
+# scrolls inside itself. Its button row stays at the bottom of the scrolling part.
+QUESTION_CARD = {"maxHeight": "75%", "overflowY": "auto", "minHeight": 0, "flexShrink": 0}
+QUESTION_CARD_HIDDEN = {**QUESTION_CARD, "display": "none"}
+QUESTION_WRAP = {"display": "contents"}
+QUESTION_FOOTER = {"position": "sticky", "bottom": 0, "background": "white", "paddingTop": "8px"}
+
 # The scroll box of a right-panel tab. minHeight 0 lets it shrink below its content, which is what
 # makes the scroll bar appear instead of the panel growing past the window.
 PANEL_BODY = {"flex": 1, "minHeight": 0, "overflow": "auto", "padding": "14px 18px 18px"}
@@ -89,4 +97,5 @@ STEP_OTHER = {"color": MUTED}
 STEP_PILL = {"display": "flex", "gap": "8px", "alignItems": "center", "borderRadius": "999px"}
 
 # B2 S9: no fixed cap, the page uses the whole window width.
-PAGE = {"width": "100%", "padding": "20px 28px"}
+# G16 (Gian, #143): less top and bottom padding, so the request page fits 768 px tall.
+PAGE = {"width": "100%", "padding": "8px 28px 4px"}

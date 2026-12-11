@@ -341,6 +341,23 @@ def own_gap_answer_session_request(settings) -> str:
     return request_id
 
 
+def three_questions_popup_closed_request(settings) -> str:
+    """G16 Z6 (G16-3, G16-5): a session saved with 3 open gap questions, question 2 answered, the
+    popup closed at question 2 (index 1), as G12/G13 wrote it. Plain SQL; not part of the pack."""
+    request_id = confirmed_id(settings)
+    record = {"request_id": request_id, "rulebook_version": 1, "output_consumer": "person"}
+    gaps = [{"case": f"case {n}", "question": f"What for case {n}?",
+             "suggested_criterion": f"Given case {n}, when it runs, then it prints {n}"}
+            for n in (1, 2, 3)]  # fmt: skip
+    answer = {"key": "gap:case 2", "option": "Use the suggested wording", "text": ""}
+    fingerprint = record_fingerprint(RequestRecord.model_validate(record))
+    session = {"request_id": request_id, "record": record, "step": "correction", "gaps": gaps,
+               "rule_check_state": "ok", "rule_check_for": fingerprint,
+               "question_answers": [answer], "popup_index": 1, "popup_open": False}  # fmt: skip
+    _save_old_session(settings, request_id, session, STATUS_CLARIFICATION)
+    return request_id
+
+
 def stuck_impact_status(directory, updated: str = "2026-12-07T09:00:00") -> None:
     """G14 Z6 (I5): the job status file Upgrade H wrote for a report job that never ended: mode
     "impact", no `stage`, last heartbeat long ago. By plain JSON; not part of the pack."""

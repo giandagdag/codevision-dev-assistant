@@ -191,7 +191,7 @@ def test_the_popup_is_drawn_while_questions_are_open_and_the_box_follows_the_opt
 
     page = page_callbacks._with_popup([], settings, view)
 
-    assert len(page) == 1 and page[0].opened is True
+    assert len(page) == 1 and "display" not in page[0].style  # G16 C1/C7: shown = no display none
     label, style = box_for_option(settings, state, "Not needed")
     assert style == {} and "reason" in label
     assert box_for_option(settings, state, ADD)[1] == {"display": "none"}

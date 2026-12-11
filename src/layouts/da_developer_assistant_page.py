@@ -46,8 +46,16 @@ from agents.da_workspace_flow import CHANGE_FOLDER_KEY
 from layouts.da_approach_panel import approach_panel
 from layouts.da_build_panel import build_tab, poll_interval, tests_tab
 from layouts.da_capability_map_view import map_link
-from layouts.da_lock_buttons import off_hint
-from layouts.da_question_popup_layout import reopen_button, send_hint
+from layouts.da_lock_buttons import explain_disabled, off_hint
+from layouts.da_question_popup_layout import (
+    CARD_HIDDEN,
+    COMPOSER_SLOT_ID,
+    HIDDEN,
+    QUESTION_DRAFT_ID,
+    QUESTION_REOPEN_ID,
+    reopen_button,
+    send_hint,
+)
 from layouts.da_refine_panels import (
     approach_version_blocks,
     refine_build_blocks,
@@ -209,6 +217,7 @@ def layout() -> list:
     return [
         dcc.Store(id=REFRESH_ID, data=0),
         dcc.Store(id=KEYS_ID),
+        dcc.Store(id=QUESTION_DRAFT_ID, storage_type="memory"),  # C8: the card's unsent draft
         dcc.Store(id=TAB_MEMORY_ID),
         dcc.Download(id=REPORT_FILE_ID),
         *workspace_hop_stores(),
@@ -447,7 +456,7 @@ def _workspace(
             else parts.status_pill(status),
         ],
         justify="space-between",
-        mb="sm",
+        mb=4,
     )
     chat_head = dmc.Group(
         [
@@ -552,7 +561,7 @@ def _workspace(
         *(stores or []),
         *([poll] if poll is not None else []),
         parts.stepper(step),
-        dmc.Box(top, mt="sm"),
+        dmc.Box(top, mt=4),
         dmc.Box([chat, side], style=da_styles.WORKSPACE_GRID),
     ]
 
@@ -585,19 +594,76 @@ def replace_composer(page: list, line: str, note: str = "") -> list:
 
     Used for the chat lock of an open escalation (spec section 11) and for the senior's read-only
     view. `page` is what `_workspace` returned; a page of another shape is returned unchanged."""
+    chat = chat_box_of(page)
+    if chat is None:
+        return page
+    slot = _card_slot(chat.children[-1])
+    if slot is not None:  # G16: an open question card stays; only the composer under it is swapped
+        slot.children = _waiting_box(line, note)
+        slot.style = {}  # the waiting line shows next to the card
+        return page
+    chat.children[-1] = _waiting_box(line, note)
+    return page
+
+
+def chat_box_of(page):
+    """The chat box (grid -> first column) of a workspace page, or None for another shape."""
     grid = page[-1] if page else None
     boxes = getattr(grid, "children", None)
     chat = boxes[0] if isinstance(boxes, list) and boxes else None
-    if not isinstance(getattr(chat, "children", None), list):
+    return chat if isinstance(getattr(chat, "children", None), list) and chat.children else None
+
+
+def _card_slot(last):
+    """The composer slot of a chat box that carries a question card, else None."""
+    parts = getattr(last, "children", None)
+    slot = parts[-1] if isinstance(parts, list) and len(parts) == 2 else None
+    return slot if getattr(slot, "id", None) == COMPOSER_SLOT_ID else None
+
+
+def _find_id(component, wanted: str):
+    if component is None or isinstance(component, (str, int, float)):
+        return None
+    if isinstance(component, (list, tuple)):
+        return next((f for f in (_find_id(c, wanted) for c in component) if f is not None), None)
+    if getattr(component, "id", None) == wanted:
+        return component
+    return _find_id(getattr(component, "children", None), wanted)
+
+
+def place_question_card(page, card, open_questions: int = 0):
+    """G16 C1: the question card goes in the chat slot, over the composer. Both stay in the tree
+    (the callbacks name the composer's ids); the card's own `style` and the slot's `style` are the
+    two that flip. The Approach composer has no reopen button or Send hint yet, so they are added
+    here. A page of another shape is returned unchanged."""
+    chat = chat_box_of(page)
+    if chat is None:
         return page
+    composer = chat.children[-1]
+    if open_questions and _find_id(composer, QUESTION_REOPEN_ID) is None:
+        send, text = _find_id(composer, SEND_ID), _find_id(composer, TEXT_ID)
+        if send is not None and text is not None:
+            send.disabled = True
+            text.placeholder = send_hint(open_questions)
+            why = off_line("Send", QUESTIONS_OPEN)
+            explain_disabled(composer, lambda b: why if b is send else "")
+        composer = dmc.Box([reopen_button(open_questions), composer])
+    shown = getattr(card, "style", None) != CARD_HIDDEN
     chat.children[-1] = dmc.Box(
+        [card, dmc.Box(composer, id=COMPOSER_SLOT_ID, style=HIDDEN if shown else {})],
+        style=da_styles.QUESTION_WRAP,  # the card's 50% is then 50% of the chat box
+    )
+    return page
+
+
+def _waiting_box(line: str, note: str):
+    return dmc.Box(
         [
             dmc.Group([_lock(), dmc.Text(line, size="sm", fw=600)], id="da-waiting-line"),
             dmc.Text(note, size="xs", c=da_styles.MUTED) if note else None,
         ],
         style=da_styles.COMPOSER,
     )
-    return page
 
 
 def _tab_panel(content: list, value: str) -> dmc.TabsPanel:

@@ -6,6 +6,8 @@ Like the function keys of a 5250 panel: Enter (Next) saves the field and shows t
 call them; `register_da_question_popup_callbacks` attaches them.
 """
 
+import json
+
 from dash import Input, Output, State, ctx, no_update
 from dash.exceptions import PreventUpdate
 
@@ -16,9 +18,15 @@ from db_table_functions.da_db import DatabaseBusyError
 from db_table_functions.db_tbl_da_understand import UnderstandError, get_session
 from layouts.da_developer_assistant_page import BUSY_ID, MESSAGE_ID, REFRESH_ID, STATE_ID
 from layouts.da_question_popup_layout import (
+    CARD_HIDDEN,
+    CARD_SHOWN,
+    COMPOSER_SLOT_ID,
+    HIDDEN,
     QUESTION_BACK_ID,
+    QUESTION_DRAFT_ID,
     QUESTION_ERROR_ID,
     QUESTION_KEY_ID,
+    QUESTION_LATER_ID,
     QUESTION_MODAL_ID,
     QUESTION_NEXT_ID,
     QUESTION_OPTIONS_ID,
@@ -26,8 +34,89 @@ from layouts.da_question_popup_layout import (
     QUESTION_TEXT_ID,
     box_for,
 )
+from web.da_workspace_bridge import clientside_function
 
 SHOWN_ERRORS = (UnderstandError, DatabaseBusyError)
+HIDE_JSON = json.dumps(HIDDEN)
+CARD_SHOWN_JSON = json.dumps(CARD_SHOWN)
+CARD_HIDDEN_JSON = json.dumps(CARD_HIDDEN)
+# Answer later hides the card and shows the composer; Reopen does the reverse.
+FLIP_BODY = f"""
+const trigger = dash_clientside.callback_context.triggered[0];
+const nothing = window.dash_clientside.no_update;
+if (!trigger || !trigger.value) {{ return [nothing, nothing]; }}
+return trigger.prop_id.startsWith('{QUESTION_LATER_ID}')
+    ? [{CARD_HIDDEN_JSON}, {{}}]
+    : [{CARD_SHOWN_JSON}, {HIDE_JSON}];
+"""
+
+# C5: keys 1 to 9 pick that option while the focus is not in a text box; the focus goes to the
+# chosen option when a new question is drawn. Enter in the reason box adds a line (it is not the
+# chat box) and Enter on Next or Finish is the browser's own button press. Nothing is decided here
+# (R12): a key only clicks the radio, so the normal answer path runs. It runs inside the
+# Enter-to-send callback (ENTER_TO_SEND_JS), which already fires on every page redraw; a second
+# callback writing the same output is refused by Dash in the browser.
+KEYS_BODY = f"""
+const card = () => document.getElementById('{QUESTION_MODAL_ID}');
+const radios = () => Array.from(card() ? card().querySelectorAll('input[type=radio]') : []);
+if (!window.daCardKeys) {{
+    window.daCardKeys = true;
+    document.addEventListener('keydown', function (event) {{
+        const target = event.target;
+        if (!card() || card().offsetParent === null || !/^[1-9]$/.test(event.key)) {{ return; }}
+        if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) {{ return; }}
+        if (target && (target.tagName === 'TEXTAREA' || target.type === 'text')) {{ return; }}
+        const radio = radios()[Number(event.key) - 1];
+        if (radio) {{ radio.click(); radio.focus(); }}
+    }});
+}}
+const shown = card() && card().offsetParent !== null;
+const body = document.getElementById('da-question-body');
+const seen = shown && body ? card().firstChild.textContent + body.textContent : '';
+if (seen && seen !== window.daCardSeen) {{
+    window.daCardSeen = seen;
+    const pick = radios().find(r => r.checked) || radios()[0];
+    if (pick) {{ pick.focus(); }}
+}} else if (!seen) {{ window.daCardSeen = ''; }}
+"""
+
+# C8: the card remembers what was picked or typed and not yet sent. A user change saves the draft
+# with the question's key. When a card is drawn (the key input fired) and the saved key is the same
+# question, the draft is written back (a redraw); a different key means a new question, so the
+# server's values stand and become the new draft. One callback holds both jobs: Dash allows an id as
+# Input and Output together only inside one callback.
+DRAFT_BODY = """
+function(option, text, key, draft) {
+    const nothing = window.dash_clientside.no_update;
+    if (!window.daDraftListener) {
+        window.daDraftListener = true;
+        // the time of the user's last keystroke or pick inside the card ("change" on blur is left
+        // out: it comes with no new value)
+        document.addEventListener('input', function (event) {
+            const t = event.target;
+            if (t && t.closest && t.closest('#CARD_ID')) { window.daLastInput = Date.now(); }
+        }, true);
+    }
+    const now = Date.now();
+    const fired = window.dash_clientside.callback_context.triggered.map(t => t.prop_id);
+    // A card being drawn fires the key input (an edit never does).
+    const drawn = fired.some(id => id.startsWith('KEY_ID'));
+    // the store lives as long as the browser tab, so the draft also names the request (address)
+    const where = window.location.search;
+    const same = draft && draft.key === key && draft.where === where;
+    const differs = same && (draft.option !== option || draft.text !== text);
+    // Drawing the card fires the callback again as the first restored value lands, and the
+    // server's empty box can arrive after it: for a moment after a restore, the draft is written
+    // again unless the user has typed since.
+    const settling = window.daRestoredAt && now - window.daRestoredAt < 1500
+        && !(window.daLastInput >= window.daRestoredAt);
+    if (same && (drawn || (settling && differs))) {
+        if (drawn) { window.daRestoredAt = now; }
+        return [draft.option, draft.text, nothing];
+    }
+    return [nothing, nothing, {key: key, where: where, option: option, text: text}];
+}
+""".replace("CARD_ID", QUESTION_MODAL_ID).replace("KEY_ID", QUESTION_KEY_ID)
 
 
 def handle_popup(next_clicks, back_clicks, option, text, state, refresh, settings, key=""):
@@ -105,8 +194,24 @@ def register_da_question_popup_callbacks(app, get_settings) -> None:
         State(QUESTION_KEY_ID, "data"),
     )(lambda option, state, key: box_for_option(get_settings(), state, option, key))
 
-    app.callback(
-        Output(QUESTION_MODAL_ID, "opened", allow_duplicate=True),
+    app.clientside_callback(
+        DRAFT_BODY,
+        Output(QUESTION_OPTIONS_ID, "value"),
+        Output(QUESTION_TEXT_ID, "value"),
+        Output(QUESTION_DRAFT_ID, "data"),
+        Input(QUESTION_OPTIONS_ID, "value"),
+        Input(QUESTION_TEXT_ID, "value"),
+        Input(QUESTION_KEY_ID, "data"),
+        State(QUESTION_DRAFT_ID, "data"),
+    )
+
+    # C3: Answer later and Reopen only flip two styles in the browser. Nothing is saved, so the
+    # request revision stays right for the next Next or Back.
+    app.clientside_callback(
+        clientside_function("later, reopen", FLIP_BODY),
+        Output(QUESTION_MODAL_ID, "style", allow_duplicate=True),
+        Output(COMPOSER_SLOT_ID, "style", allow_duplicate=True),
+        Input(QUESTION_LATER_ID, "n_clicks"),
         Input(QUESTION_REOPEN_ID, "n_clicks"),
         prevent_initial_call=True,
-    )(lambda clicks: True if clicks else no_update)
+    )

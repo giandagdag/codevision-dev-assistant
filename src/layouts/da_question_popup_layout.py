@@ -10,6 +10,7 @@ from dash import dcc
 
 from agents.da_question_popup import Option, Question
 from pydantic_classes.da_request_record_models import QuestionAnswer
+from styles import da_styles
 
 QUESTION_MODAL_ID = "da-question-modal"
 QUESTION_OPTIONS_ID = "da-question-options"
@@ -18,9 +19,16 @@ QUESTION_ERROR_ID = "da-question-error"
 QUESTION_BACK_ID = "da-question-back"
 QUESTION_NEXT_ID = "da-question-next"
 QUESTION_REOPEN_ID = "da-question-reopen"
+QUESTION_LATER_ID = "da-question-later"
 QUESTION_KEY_ID = "da-question-key"
+QUESTION_DRAFT_ID = "da-question-draft"  # C8: option and text typed but not yet sent
+COMPOSER_SLOT_ID ="da-composer-slot"  # G16: the composer, hidden while the card shows
+HIDDEN = {"display": "none"}  # the composer slot while the card shows
+CARD_SHOWN = da_styles.QUESTION_CARD
+CARD_HIDDEN = da_styles.QUESTION_CARD_HIDDEN
 
 TITLE_TEXT = "Question {number} of {total}"
+ANSWER_LATER_LABEL = "Answer later"
 BACK_LABEL = "Back"
 NEXT_LABEL = "Next"
 FINISH_LABEL = "Finish"
@@ -76,8 +84,8 @@ def question_modal(
     answers: dict[str, QuestionAnswer],
     opened: bool = True,
     error: str = "",
-) -> dmc.Modal:
-    """The popup for question `index` (0-based) of `questions`. Recommended option is already
+) -> dmc.Paper:
+    """G16 C1: the card for question `index` (0-based) of `questions`. Recommended option is already
     first in `question.options`; "My own answer" is last."""
     question = questions[index]
     answer = answers.get(question.key)
@@ -103,18 +111,32 @@ def question_modal(
         dmc.Text(error, id=QUESTION_ERROR_ID, c="red", size="sm", mt="xs"),
         dmc.Group(
             [
-                dmc.Button(BACK_LABEL, id=QUESTION_BACK_ID, variant="default", disabled=index == 0),
-                dmc.Button(FINISH_LABEL if last else NEXT_LABEL, id=QUESTION_NEXT_ID),
+                dmc.Button(ANSWER_LATER_LABEL, id=QUESTION_LATER_ID, variant="subtle"),
+                dmc.Group(
+                    [
+                        dmc.Button(
+                            BACK_LABEL, id=QUESTION_BACK_ID, variant="default", disabled=index == 0
+                        ),
+                        dmc.Button(FINISH_LABEL if last else NEXT_LABEL, id=QUESTION_NEXT_ID),
+                    ]
+                ),
             ],
-            justify="flex-end",
+            justify="space-between",
             mt="sm",
+            style=da_styles.QUESTION_FOOTER,  # C4: stays visible while the card scrolls
         ),
     ]
-    return dmc.Modal(
+    # `opened` means "shown" (Z3: name kept). The card is always drawn; display none hides it.
+    return dmc.Paper(
+        [
+            dmc.Text(TITLE_TEXT.format(number=index + 1, total=len(questions)), fw=700, mb="xs"),
+            *[part for part in body if part is not None],
+        ],
         id=QUESTION_MODAL_ID,
-        opened=opened,
-        title=TITLE_TEXT.format(number=index + 1, total=len(questions)),
-        children=[part for part in body if part is not None],
+        withBorder=True,
+        radius="md",
+        p="sm",
+        style=CARD_SHOWN if opened else CARD_HIDDEN,
     )
 
 

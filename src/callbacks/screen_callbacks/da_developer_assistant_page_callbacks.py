@@ -27,7 +27,7 @@ from agents import da_tester_flow as tester_flow
 from agents import da_workspace_flow as workspace_flow
 from agents.da_admin_index import storage_line
 from agents.da_ai_lock import is_busy, locked_call
-from agents.da_disabled_reasons import AI_WORKING, off_line
+from agents.da_disabled_reasons import AI_WORKING, ANSWER_FIRST, off_line
 from agents.da_discover_flow import (
     add_hint_and_search,
     confirm_discovery,
@@ -75,6 +75,7 @@ from agents.da_understand_flow import (
 from agents.da_understand_rules import ASK_EXCEPTION_PREFIX, NOT_NEEDED_PREFIX
 from callbacks.screen_callbacks.da_handoff_callbacks import register_da_handoff_callbacks
 from callbacks.screen_callbacks.da_question_popup_callbacks import (
+    KEYS_BODY,
     register_da_question_popup_callbacks,
 )
 from callbacks.screen_callbacks.da_refine_callbacks import register_da_refine_callbacks, run_refine
@@ -122,7 +123,9 @@ from layouts.da_developer_assistant_page import (
     add_pill_note,
     add_rules_line,
     approach_buttons,
+    chat_box_of,
     discover_buttons,
+    place_question_card,
     render_approach_workspace,
     render_discover_workspace,
     render_home,
@@ -157,7 +160,7 @@ from layouts.da_enhance_panel import (
     test_plan_net_section,
 )
 from layouts.da_inbox_page import INBOX_PATH
-from layouts.da_lock_buttons import explain_disabled, lock_buttons
+from layouts.da_lock_buttons import block_step_buttons, explain_disabled, lock_buttons
 from layouts.da_question_popup_layout import question_modal
 from layouts.da_tester_panel import (
     FINDING_ACT_TYPE,
@@ -328,6 +331,7 @@ function(content) {{
             send.click();
         }});
     }}
+    {KEYS_BODY}
     return window.dash_clientside.no_update;
 }}
 """
@@ -528,7 +532,15 @@ def _with_popup(page: list, settings: Settings, view) -> list:
     questions = popup_questions(session)
     index = min(session.popup_index, len(questions) - 1)
     answers = {a.key: a for a in session.question_answers}
-    return [*page, question_modal(questions, index, answers, opened=view.popup_open)]
+    card = question_modal(questions, index, answers, opened=view.popup_open)
+    side = getattr(page[-1], "children", None) if page else None
+    if isinstance(side, list) and len(side) == 2:  # C9: grid = [chat, right panel]
+        block_step_buttons(side[1], ANSWER_FIRST)
+    chat = chat_box_of(page)
+    if chat is None:
+        return [*page, card]  # a page without a chat box still shows its questions
+    block_step_buttons(chat.children[-1], ANSWER_FIRST)  # #144 B: the composer choices too
+    return place_question_card(page, card, view.open_questions)
 
 
 def _draw_page(search: str | None, refresh: int | None):
