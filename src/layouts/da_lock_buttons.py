@@ -15,7 +15,7 @@ from agents.da_disabled_reasons import (
 from agents.da_question_popup import HELP_CHOICE
 
 CHOICE_BUTTON_TYPE = "da-choice"  # same value as CHOICE_TYPE in the page layout (it imports us)
-ALLOWED_LABELS =("Cancel build", "Cancel test")  # Home is a link, not a button
+ALLOWED_LABELS = ("Cancel build", "Cancel test")  # Home is a link, not a button
 OFF_CLASS = "da-off-hint"  # marks a hint already added, so a second walk skips it
 
 
@@ -38,8 +38,9 @@ def is_step_button(button) -> bool:
     text = str(button.children)
     button_id = getattr(button, "id", None)
     # G16 fix (#144 B): every choice in the chat composer bar moves the step, except the help one
+    # and the stop buttons (a person must always be able to cancel a build or a test)
     if isinstance(button_id, dict) and button_id.get("type") == CHOICE_BUTTON_TYPE:
-        return text != HELP_CHOICE
+        return text != HELP_CHOICE and text not in ALLOWED_LABELS
     return text in STEP_BUTTON_LABELS or (
         text.startswith(SEND_TO_SENIOR_START) and text.endswith(SEND_TO_SENIOR_END)
     )

@@ -53,7 +53,7 @@ def test_only_the_step_buttons_go_off_and_each_says_why():
 
 def test_the_composer_choices_go_off_with_the_reason_but_help_stays_on():
     # #144 B: the Understand Confirm bar and the Approach design buttons are chat composer choices
-    bar = page._choices_bar([PROCEED_OPTION, "Add detail", HELP_CHOICE])
+    bar = page._choices_bar([PROCEED_OPTION, "Add detail", HELP_CHOICE, "Cancel build"])
     options = page._approach_bar([("a", "Existing upload screen"), ("b", "New screen")], "note")
 
     for part in (bar, options):
@@ -62,7 +62,7 @@ def test_the_composer_choices_go_off_with_the_reason_but_help_stays_on():
     buttons = [*components(bar, "Button"), *components(options, "Button")]
     off = {b.children for b in buttons if getattr(b, "disabled", False)}
     assert off == {PROCEED_OPTION, "Add detail", "Existing upload screen", "New screen"}
-    assert HELP_CHOICE not in off
+    assert HELP_CHOICE not in off and "Cancel build" not in off  # stop buttons stay usable
     assert len(components(bar, "Tooltip")) + len(components(options, "Tooltip")) == 4
 
 

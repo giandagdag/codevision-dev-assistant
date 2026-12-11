@@ -280,6 +280,14 @@ package question has no preselected answer, so the test picks one and types a re
 included), batch 3 1036 passed + 2 xpassed, popup/answers/workspace files 52 passed, ruff clean.
 Z3 reason: none beyond the touch list above. "Fix it" is still not on the step list (left as before).
 
+Code review of this change (round 3, 11 Dec): 0 Must fix, 2 Should fix. Done (SO-4): "Cancel build"
+and "Cancel test" stay on even as `da-choice` buttons (the file's own rule: a person must always be
+able to cancel; test extended). "Get help" (escalate to a senior) is switched off like any other
+choice that changes the request status, as the instruction says; Gian may rule otherwise (PR body).
+FYI left: the Understand browser line `confirm.count() == 0 or ...` is always true (the unit test is
+the proof there); two tooltips may stack on an Approach button that has a G7 hint; Refine and Handoff
+buttons are not blocked; the block is browser-side only (no server refusal of a stale click).
+
 ## Code review log
 
 Round 1 (11 Dec): 3 Must fix, 4 Should fix, 4 FYI. Done:
