@@ -50,6 +50,31 @@ def test_only_the_step_buttons_go_off_and_each_says_why():
     assert len(tips) == 5 and all(t.label == ANSWER_FIRST for t in tips)
 
 
+def test_a_finished_build_with_an_open_question_blocks_dispute_and_keeps_the_report_on(
+    make_settings, monkeypatch
+):  # G16-12 on a real drawn page: Dispute is on the Tests tab, in the right panel
+    from agents import da_build_agent as agent
+    from agents import da_build_flow as build_flow
+    from agents import da_build_loop as loop
+
+    settings = make_settings()
+    monkeypatch.setattr(cb, "get_settings", lambda: settings)
+    request_id = ready_with_workspace(settings)[0]
+    monkeypatch.setattr(agent, "FAKE_SWITCHES", frozenset({"review_must_fix_always"}))
+    build_flow.start_build(settings, request_id, build_flow.get_revision(settings, request_id))
+    assert loop.run_build(settings, request_id) == "done"
+    ask_about_package(settings, request_id, "yaml2", datetime(2026, 12, 9, tzinfo=UTC))
+
+    side = cb.show_page(f"?request={request_id}", 0)[-1].children[1]
+
+    disputes = [b for b in components(side, "Button") if b.children == "Dispute"]
+    assert disputes and all(b.disabled for b in disputes)
+    tips = [t for t in components(side, "Tooltip") if t.label == ANSWER_FIRST]
+    assert len(tips) >= len(disputes)
+    report = [b for b in components(side, "Button") if b.children == "Download report (PDF)"]
+    assert report and not any(getattr(b, "disabled", False) for b in report)
+
+
 def test_a_drawn_build_page_with_a_package_question_blocks_its_right_panel(
     make_settings, monkeypatch
 ):
@@ -60,8 +85,8 @@ def test_a_drawn_build_page_with_a_package_question_blocks_its_right_panel(
 
     tree = cb.show_page(f"?request={request_id}", 0)
 
-    # WAITING #144: C9 names the right panel, but today the step buttons are in the chat composer,
-    # so the panel holds none of them; this pins the rule for any that appear there
+    # WAITING #144: the build here has no findings, so the Tests tab holds no Dispute yet (the test
+    # above draws one); Proceed, Build and Accept test plan are in the chat composer
     side = tree[-1].children[1]
     steps = [b for b in components(side, "Button") if is_step_button(b)]
     assert all(b.disabled for b in steps)

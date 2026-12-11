@@ -283,5 +283,11 @@ Round 1 (11 Dec): 3 Must fix, 4 Should fix, 4 FYI. Done:
   N of M" is the label with the count (C2 keeps all words; an extra line would also push 4 options
   past the 75% height, 399 of 403 px); said in the PR body. Wider G16-3/G16-11 browser cases left as
   known gaps, named in the PR body.
-- FYI left: focus on reopen, number keys inside non-text inputs, the 1.5 s restore window, reopen
+Round 2 (11 Dec): 0 Must fix, PASS. Two Should fix done (SO-4): new test
+`test_a_finished_build_with_an_open_question_blocks_dispute_and_keeps_the_report_on` draws a finished
+build with a Must fix and an open package question: Dispute is off with the ANSWER_FIRST tooltip and
+"Download report (PDF)" stays on (so the download gap above is closed at page level); the comment in
+the older test corrected. FYI added: the draft is keyed by `location.search`, so if CodeVision at
+work carries the request id in the path, re-check at the work test.
+- FYI left (round 1): focus on reopen, number keys inside non-text inputs, the 1.5 s restore window, reopen
   button above the composer.
