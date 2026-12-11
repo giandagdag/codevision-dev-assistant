@@ -49,6 +49,36 @@ return trigger.prop_id.startsWith('{QUESTION_LATER_ID}')
     : [{CARD_SHOWN_JSON}, {HIDE_JSON}];
 """
 
+# C5: keys 1 to 9 pick that option while the focus is not in a text box; the focus goes to the
+# chosen option when a new question is drawn. Enter in the reason box adds a line (it is not the
+# chat box) and Enter on Next or Finish is the browser's own button press. Nothing is decided here
+# (R12): a key only clicks the radio, so the normal answer path runs. It runs inside the
+# Enter-to-send callback (ENTER_TO_SEND_JS), which already fires on every page redraw; a second
+# callback writing the same output is refused by Dash in the browser.
+KEYS_BODY = f"""
+const card = () => document.getElementById('{QUESTION_MODAL_ID}');
+const radios = () => Array.from(card() ? card().querySelectorAll('input[type=radio]') : []);
+if (!window.daCardKeys) {{
+    window.daCardKeys = true;
+    document.addEventListener('keydown', function (event) {{
+        const target = event.target;
+        if (!card() || card().offsetParent === null || !/^[1-9]$/.test(event.key)) {{ return; }}
+        if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) {{ return; }}
+        if (target && (target.tagName === 'TEXTAREA' || target.type === 'text')) {{ return; }}
+        const radio = radios()[Number(event.key) - 1];
+        if (radio) {{ radio.click(); radio.focus(); }}
+    }});
+}}
+const shown = card() && card().offsetParent !== null;
+const body = document.getElementById('da-question-body');
+const seen = shown && body ? card().firstChild.textContent + body.textContent : '';
+if (seen && seen !== window.daCardSeen) {{
+    window.daCardSeen = seen;
+    const pick = radios().find(r => r.checked) || radios()[0];
+    if (pick) {{ pick.focus(); }}
+}} else if (!seen) {{ window.daCardSeen = ''; }}
+"""
+
 
 def handle_popup(next_clicks, back_clicks, option, text, state, refresh, settings, key=""):
     """Next, Finish or Back was pressed. Returns (refresh counter, message under the chat, the

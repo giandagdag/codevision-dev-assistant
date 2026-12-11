@@ -75,6 +75,7 @@ from agents.da_understand_flow import (
 from agents.da_understand_rules import ASK_EXCEPTION_PREFIX, NOT_NEEDED_PREFIX
 from callbacks.screen_callbacks.da_handoff_callbacks import register_da_handoff_callbacks
 from callbacks.screen_callbacks.da_question_popup_callbacks import (
+    KEYS_BODY,
     register_da_question_popup_callbacks,
 )
 from callbacks.screen_callbacks.da_refine_callbacks import register_da_refine_callbacks, run_refine
@@ -330,6 +331,7 @@ function(content) {{
             send.click();
         }});
     }}
+    {KEYS_BODY}
     return window.dash_clientside.no_update;
 }}
 """

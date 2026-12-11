@@ -82,3 +82,35 @@ def test_g16_6_the_chat_bottom_is_within_768_px_at_1366_x_768(
     page = _open_card(make_live_page, settings, serve, monkeypatch)
     assert page.evaluate(CARD_JS)["chatBottom"] <= 768
 
+
+def test_g16_7_number_keys_pick_an_option_and_the_focus_starts_on_the_options(
+    make_live_page, settings, serve, monkeypatch  # noqa: F811
+):
+    page = _open_card(make_live_page, settings, serve, monkeypatch)
+    radios = page.locator("#da-question-modal input[type=radio]")
+    page.wait_for_function("document.activeElement && document.activeElement.type === 'radio'")
+
+    page.keyboard.press("2")
+    assert radios.nth(1).is_checked()
+    page.keyboard.press("1")
+    assert radios.nth(0).is_checked()
+
+
+def test_g16_7_keys_do_nothing_in_the_text_box_and_enter_does_not_send(
+    make_live_page, settings, serve, monkeypatch  # noqa: F811
+):
+    page = _open_card(make_live_page, settings, serve, monkeypatch)
+    radios = page.locator("#da-question-modal input[type=radio]")
+    page.get_by_role("radio", name="Not needed").check()
+    box = page.get_by_label("Your reason (at least 10 characters)")
+    box.wait_for(timeout=WAIT_MS)
+    checked = [radios.nth(i).is_checked() for i in range(radios.count())]
+
+    box.click()
+    page.keyboard.type("1 and 2 then")
+    page.keyboard.press("Enter")
+
+    assert [radios.nth(i).is_checked() for i in range(radios.count())] == checked
+    assert box.input_value().startswith("1 and 2 then")
+    assert page.locator("#da-question-modal").is_visible()
+

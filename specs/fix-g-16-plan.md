@@ -208,6 +208,17 @@ went from 791 to 763 px. Spacing only: no content, words, colours, ids or callba
 (477 passed, includes R2, R3, the AF-2/G15 label scans, G15 L4 redraw guard and G15 colours).
 Before/after screenshots at 1366 and 1920 come with step 10 (the "before" from the step 4 commit).
 
+Step 6 (11 Dec): C5 keys. `KEYS_BODY` (in `da_question_popup_callbacks.py`) is a keydown listener (keys
+1 to 9 click that radio when the focus is not in a text box or textarea) plus a focus move to the
+checked option whenever a different question is drawn. It runs inside `ENTER_TO_SEND_JS` (page
+callbacks file, one added line), because a second callback writing `KEYS_ID` was refused by Dash in the
+browser ("Duplicate callback outputs"). Enter in the reason box adds a line (its id is not the chat
+box) and Enter on Next/Finish is the browser's button press, so no code for those. Tests G16-7 in
+`test_da_g16_card_browser.py` (2: keys 2 and 1 pick options with focus on a radio; keys and Enter in the
+reason box change nothing). Z3 reason for the extra file `da_developer_assistant_page_callbacks.py`:
+the only place that can run the script without a duplicate output. Z4: all `tests/test_da_g[1-9]*.py`
+(479 passed); batches 1, 2, 3 and 5 run in full before code review.
+
 ## Code review log
 
 (Filled after step 9.)
