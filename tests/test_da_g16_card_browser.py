@@ -116,6 +116,24 @@ def test_g16_11_the_draft_survives_tab_clicks_and_a_page_redraw(
     )
 
 
+def test_g16_9_an_open_card_left_alone_for_20_s_is_not_redrawn(
+    make_live_page, settings, serve, monkeypatch  # noqa: F811
+):
+    from callbacks.screen_callbacks import da_developer_assistant_page_callbacks as cb
+
+    page = _open_card(make_live_page, settings, serve, monkeypatch)
+    page.get_by_role("radio", name="Not needed").check()
+    page.get_by_label("Your reason (at least 10 characters)").fill("a draft reason long enough")
+    start = cb.SHOW_PAGE_CALLS
+    page.wait_for_timeout(20000)
+
+    assert cb.SHOW_PAGE_CALLS - start == 0
+    assert "Opening..." not in page.inner_text("body")
+    assert page.get_by_label("Your reason (at least 10 characters)").input_value() == (
+        "a draft reason long enough"
+    )
+
+
 def test_g16_7_keys_do_nothing_in_the_text_box_and_enter_does_not_send(
     make_live_page, settings, serve, monkeypatch  # noqa: F811
 ):

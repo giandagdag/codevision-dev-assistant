@@ -245,6 +245,12 @@ rule is only a guard there. After Answer later the composer shows again with tho
 page test therefore checks that the right panel's other buttons stay on, not that a step button exists.
 Z4: all `tests/test_da_g[1-9]*.py`: 483 passed (includes R2, R3, label scans and G15 guards).
 
+Step 9 (11 Dec): G16-9 added to `test_da_g16_card_browser.py` (card open with a typed draft, 20 s
+alone, `SHOW_PAGE_CALLS` unchanged, no "Opening...", draft still there). G16-8 in new
+`tests/test_da_g16_inbox.py` (help plus exception in one round, one Inbox row with one exception ask;
+same flow as G13-12, now named for G16). G16-10: the G15 label scan and colour tests ran green with the
+card in the tree. Run: those files plus the G15 redraw guard, 12 passed; ruff clean. No source change.
+
 ## Code review log
 
 (Filled after step 9.)
