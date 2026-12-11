@@ -175,6 +175,15 @@ reopen and Send off, locked chat keeps the card). Other listed old tests needed 
 batch 1 687, batch 2 867 (1 skip), batch 3 1036 (2 xpassed), batch 4 903 (includes R2 8 and R3 3 and
 the G13 popup Playwright tests), batch 5 1823; 0 failed. ruff clean.
 
+Step 4 (11 Dec): Answer later button (`QUESTION_LATER_ID`, `ANSWER_LATER_LABEL`) on the left of the
+button row, Back/Next in a group on the right. The step 3 server Reopen callback is replaced by one
+client-side callback (`FLIP_BODY`) for Answer later and Reopen: browser only, no save. Test
+`tests/test_da_g16_answer_later.py` (3 tests, the Playwright one is G16-3: Answer later, Reopen, Finish,
+no "changed elsewhere"; ran, not skipped). Z4 for this step: batch 4 in full (906 passed, includes R2
+and R3) plus the other files that import the changed popup code (168 passed); batches 1, 2, 3 and 5
+do not touch the popup and are run in full once more before code review. G16-2 and G16-4 are pinned
+already by the G13 popup tests and `test_da_g16_pinned.py`; G16-1's Playwright part comes with step 5.
+
 ## Code review log
 
 (Filled after step 9.)

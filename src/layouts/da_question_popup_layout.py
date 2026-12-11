@@ -18,11 +18,13 @@ QUESTION_ERROR_ID = "da-question-error"
 QUESTION_BACK_ID = "da-question-back"
 QUESTION_NEXT_ID = "da-question-next"
 QUESTION_REOPEN_ID = "da-question-reopen"
+QUESTION_LATER_ID = "da-question-later"
 QUESTION_KEY_ID = "da-question-key"
 COMPOSER_SLOT_ID = "da-composer-slot"  # G16: the composer, hidden while the card shows
 HIDDEN = {"display": "none"}
 
 TITLE_TEXT = "Question {number} of {total}"
+ANSWER_LATER_LABEL = "Answer later"
 BACK_LABEL = "Back"
 NEXT_LABEL = "Next"
 FINISH_LABEL = "Finish"
@@ -105,10 +107,17 @@ def question_modal(
         dmc.Text(error, id=QUESTION_ERROR_ID, c="red", size="sm", mt="xs"),
         dmc.Group(
             [
-                dmc.Button(BACK_LABEL, id=QUESTION_BACK_ID, variant="default", disabled=index == 0),
-                dmc.Button(FINISH_LABEL if last else NEXT_LABEL, id=QUESTION_NEXT_ID),
+                dmc.Button(ANSWER_LATER_LABEL, id=QUESTION_LATER_ID, variant="subtle"),
+                dmc.Group(
+                    [
+                        dmc.Button(
+                            BACK_LABEL, id=QUESTION_BACK_ID, variant="default", disabled=index == 0
+                        ),
+                        dmc.Button(FINISH_LABEL if last else NEXT_LABEL, id=QUESTION_NEXT_ID),
+                    ]
+                ),
             ],
-            justify="flex-end",
+            justify="space-between",
             mt="sm",
         ),
     ]
