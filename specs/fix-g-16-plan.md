@@ -85,6 +85,27 @@ and `replace_composer` (swaps the last child of the chat box; the pattern for pl
   client-side callback cannot reach `keydown`; if so, the file is added to the step 5 touch list in
   Notes before the edit.
 
+## Plan review (round 1 and 2)
+
+Round 1: 2 Must fix, all fixed above. Round 2: 0 Must fix, APPROVED. Its Should fix items, applied:
+- Step numbers in Decisions follow the table below: keyboard is step 6, draft callback step 7, the
+  Accept test plan label constant is named in step 8 Notes, code review starts after step 10.
+- Approach screen: `place_question_card` adds the reopen button and disables Send itself (with
+  `off_line("Send", QUESTIONS_OPEN)`), reading the count from the card it is given, so
+  `_approach_composer` and its three callers get no new argument.
+- Step 4 does not add a second Reopen callback: it replaces the step 3 Reopen callback with one
+  client-side callback for Answer later and Reopen (one writer per output, no duplicate-output error).
+  Step 3 therefore keeps the old server Reopen output on the card's `style` only until step 4.
+- The wrapper around the composer has id `da-composer-slot`; the card's `style` and the wrapper's
+  `style` are the two outputs toggled together.
+- Argument name `opened` of `question_modal` is kept (no rename, Z3); only its meaning is "shown".
+- C8 fallback: if Dash refuses the one-callback draft, STOP and open `needs-gian` (the restore after
+  a redraw is part of C8); do not ship the gap on my own.
+- Key picks (step 6) are done in the draft callback's JS or by clicking the radio, never by a second
+  callback that writes `QUESTION_OPTIONS_ID.value`.
+- PR body notes for Gian: `QUESTIONS_OPEN` wording; on the Approach screen the step buttons are in
+  the chat composer and stay usable after Answer later (C9 covers the right panel only).
+
 ## Z1 baseline (untouched branch, after the merge)
 
 Counts are written by step 1 (5 batches of the builder rule). Red before any G16 code = stop, open
