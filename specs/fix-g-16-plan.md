@@ -148,7 +148,17 @@ None yet.
 
 ## Notes
 
-(Filled per step: touch-list additions, named spec lines for edited old tests, cause statements.)
+Step 2 (11 Dec): Q1 to Q4 and G13 Q1/Q2, "I need help" to one Inbox item (G13-12) and the
+"Your answers:" message are already pinned by `test_da_question_popup*.py`, `test_da_g13_popup_*.py`,
+`test_da_g13_help.py`, `test_da_f1_decision_popup.py`; the G15 L4 redraw guard by
+`test_da_g15_redraw_browser.py`. Gaps filled in `tests/test_da_g16_pinned.py` (Send off with the
+placeholder hint and the U1 tooltip, the popup drawn hidden at question 2 when `popup_open` is false,
+three answers give one "Your answers:" message) and `tests/test_da_g16_old_shapes.py` (the closed-popup
+row: reopen button reads "(3)", question 2 kept). New helper
+`three_questions_popup_closed_request` in `tests/da_old_shapes.py` (not in the pack, whose size is
+pinned). All 4 new tests pass on untouched source; ruff clean. Step 3 must change
+`test_da_g16_pinned.py::test_the_popup_is_drawn_open_or_closed_from_popup_open` (reads Modal `title`)
+under spec lines C1 and C7.
 
 ## Code review log
 
