@@ -39,7 +39,11 @@ def opening_gone(page):
 
 def start(page):
     # 30 s: on a loaded CI runner a slow-server draw (0.5 s each, queued) outlasted 10 s once
-    page.locator("#da-start-card").click(timeout=30000)
+    try:
+        page.locator("#da-start-card").click(timeout=30000)
+    except Exception as error:  # CI-1: show the page, the log had only the timeout
+        body = page.locator("body").inner_text()[:300].replace("\n", " | ")
+        raise AssertionError(f"start card not clickable at {page.url}; page: {body}") from error
     page.locator("#da-text").wait_for(timeout=30000)  # the Understand page
     opening_gone(page)
 
