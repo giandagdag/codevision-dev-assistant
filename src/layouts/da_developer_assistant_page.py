@@ -48,6 +48,7 @@ from layouts.da_build_panel import build_tab, poll_interval, tests_tab
 from layouts.da_capability_map_view import map_link
 from layouts.da_lock_buttons import explain_disabled, off_hint
 from layouts.da_question_popup_layout import (
+    CARD_HIDDEN,
     COMPOSER_SLOT_ID,
     HIDDEN,
     QUESTION_REOPEN_ID,
@@ -645,9 +646,10 @@ def place_question_card(page, card, open_questions: int = 0):
             why = off_line("Send", QUESTIONS_OPEN)
             explain_disabled(composer, lambda b: why if b is send else "")
         composer = dmc.Box([reopen_button(open_questions), composer])
-    shown = getattr(card, "style", None) != HIDDEN
+    shown = getattr(card, "style", None) != CARD_HIDDEN
     chat.children[-1] = dmc.Box(
-        [card, dmc.Box(composer, id=COMPOSER_SLOT_ID, style=HIDDEN if shown else {})]
+        [card, dmc.Box(composer, id=COMPOSER_SLOT_ID, style=HIDDEN if shown else {})],
+        style=da_styles.QUESTION_WRAP,  # the card's 50% is then 50% of the chat box
     )
     return page
 

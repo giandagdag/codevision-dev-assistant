@@ -184,6 +184,19 @@ and R3) plus the other files that import the changed popup code (168 passed); ba
 do not touch the popup and are run in full once more before code review. G16-2 and G16-4 are pinned
 already by the G13 popup tests and `test_da_g16_pinned.py`; G16-1's Playwright part comes with step 5.
 
+Step 5 (11 Dec): style constants `QUESTION_CARD` (maxHeight 50%, overflowY auto), `QUESTION_CARD_HIDDEN`,
+`QUESTION_WRAP` (`display: contents`, so the 50% is of the chat box), `QUESTION_FOOTER` (sticky button
+row) in `da_styles.py`; the card's shown style is now `QUESTION_CARD`, not `{}` (the client-side flip
+writes the same JSON), so five old assertions that read `style == {}` now read `"display" not in
+style` (spec C4/C7). New `tests/test_da_g16_card_browser.py`: G16-1 (no modal, message box and Send
+hidden, card visible) and G16-6 (card at most half the chat box, 9 options scroll inside, Back/Next
+inside the chat box), at 1366 x 768, both ran and passed.
+**WAITING #143:** measured at 1366 x 768 the chat box is 538 px, so 50% is 269 px, while 4 options plus
+the reason box need 399 px; C4 and G16-6 cannot both hold, and the page is already 43 px taller than
+768 before G16 (chat bottom at 791). Recommendation: card max height 75%. The "4 options fit" assertion
+is left out until Gian answers. Z4: batch 4 in full (908 passed, includes R2 and R3) and the 109
+popup/page/label-scan tests in other batches.
+
 ## Code review log
 
 (Filled after step 9.)

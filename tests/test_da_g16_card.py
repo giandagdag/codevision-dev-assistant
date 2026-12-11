@@ -32,7 +32,7 @@ def test_the_card_is_in_the_chat_box_and_there_is_no_modal(make_settings, monkey
     assert card is not None and not components(tree, "Modal")
     assert by_id(chat.children[-1], popup.COMPOSER_SLOT_ID) is not None
     # closed popup: the card is hidden and the composer (with the reopen button) shows
-    assert card.style == popup.HIDDEN
+    assert card.style == popup.CARD_HIDDEN
     assert by_id(tree, popup.COMPOSER_SLOT_ID).style == {}
     assert by_id(tree, popup.QUESTION_REOPEN_ID) is not None
 

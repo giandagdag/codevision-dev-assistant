@@ -10,6 +10,7 @@ from dash import dcc
 
 from agents.da_question_popup import Option, Question
 from pydantic_classes.da_request_record_models import QuestionAnswer
+from styles import da_styles
 
 QUESTION_MODAL_ID = "da-question-modal"
 QUESTION_OPTIONS_ID = "da-question-options"
@@ -21,7 +22,9 @@ QUESTION_REOPEN_ID = "da-question-reopen"
 QUESTION_LATER_ID = "da-question-later"
 QUESTION_KEY_ID = "da-question-key"
 COMPOSER_SLOT_ID = "da-composer-slot"  # G16: the composer, hidden while the card shows
-HIDDEN = {"display": "none"}
+HIDDEN = {"display": "none"}  # the composer slot while the card shows
+CARD_SHOWN = da_styles.QUESTION_CARD
+CARD_HIDDEN = da_styles.QUESTION_CARD_HIDDEN
 
 TITLE_TEXT = "Question {number} of {total}"
 ANSWER_LATER_LABEL = "Answer later"
@@ -119,6 +122,7 @@ def question_modal(
             ],
             justify="space-between",
             mt="sm",
+            style=da_styles.QUESTION_FOOTER,  # C4: stays visible while the card scrolls
         ),
     ]
     # `opened` means "shown" (Z3: name kept). The card is always drawn; display none hides it.
@@ -131,7 +135,7 @@ def question_modal(
         withBorder=True,
         radius="md",
         p="sm",
-        style={} if opened else HIDDEN,
+        style=CARD_SHOWN if opened else CARD_HIDDEN,
     )
 
 

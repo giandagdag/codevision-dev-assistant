@@ -18,6 +18,8 @@ from db_table_functions.da_db import DatabaseBusyError
 from db_table_functions.db_tbl_da_understand import UnderstandError, get_session
 from layouts.da_developer_assistant_page import BUSY_ID, MESSAGE_ID, REFRESH_ID, STATE_ID
 from layouts.da_question_popup_layout import (
+    CARD_HIDDEN,
+    CARD_SHOWN,
     COMPOSER_SLOT_ID,
     HIDDEN,
     QUESTION_BACK_ID,
@@ -35,14 +37,16 @@ from web.da_workspace_bridge import clientside_function
 
 SHOWN_ERRORS = (UnderstandError, DatabaseBusyError)
 HIDE_JSON = json.dumps(HIDDEN)
+CARD_SHOWN_JSON = json.dumps(CARD_SHOWN)
+CARD_HIDDEN_JSON = json.dumps(CARD_HIDDEN)
 # Answer later hides the card and shows the composer; Reopen does the reverse.
 FLIP_BODY = f"""
 const trigger = dash_clientside.callback_context.triggered[0];
 const nothing = window.dash_clientside.no_update;
 if (!trigger || !trigger.value) {{ return [nothing, nothing]; }}
 return trigger.prop_id.startsWith('{QUESTION_LATER_ID}')
-    ? [{HIDE_JSON}, {{}}]
-    : [{{}}, {HIDE_JSON}];
+    ? [{CARD_HIDDEN_JSON}, {{}}]
+    : [{CARD_SHOWN_JSON}, {HIDE_JSON}];
 """
 
 
