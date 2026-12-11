@@ -19,6 +19,8 @@ QUESTION_BACK_ID = "da-question-back"
 QUESTION_NEXT_ID = "da-question-next"
 QUESTION_REOPEN_ID = "da-question-reopen"
 QUESTION_KEY_ID = "da-question-key"
+COMPOSER_SLOT_ID = "da-composer-slot"  # G16: the composer, hidden while the card shows
+HIDDEN = {"display": "none"}
 
 TITLE_TEXT = "Question {number} of {total}"
 BACK_LABEL = "Back"
@@ -76,8 +78,8 @@ def question_modal(
     answers: dict[str, QuestionAnswer],
     opened: bool = True,
     error: str = "",
-) -> dmc.Modal:
-    """The popup for question `index` (0-based) of `questions`. Recommended option is already
+) -> dmc.Paper:
+    """G16 C1: the card for question `index` (0-based) of `questions`. Recommended option is already
     first in `question.options`; "My own answer" is last."""
     question = questions[index]
     answer = answers.get(question.key)
@@ -110,11 +112,17 @@ def question_modal(
             mt="sm",
         ),
     ]
-    return dmc.Modal(
+    # `opened` means "shown" (Z3: name kept). The card is always drawn; display none hides it.
+    return dmc.Paper(
+        [
+            dmc.Text(TITLE_TEXT.format(number=index + 1, total=len(questions)), fw=700, mb="xs"),
+            *[part for part in body if part is not None],
+        ],
         id=QUESTION_MODAL_ID,
-        opened=opened,
-        title=TITLE_TEXT.format(number=index + 1, total=len(questions)),
-        children=[part for part in body if part is not None],
+        withBorder=True,
+        radius="md",
+        p="sm",
+        style={} if opened else HIDDEN,
     )
 
 

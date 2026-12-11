@@ -33,7 +33,7 @@ def _find(node, wanted_id):
 def test_q1_title_counts_and_recommended_first_own_last():
     modal = popup.question_modal(_questions(), 1, {})
 
-    assert modal.title == "Question 2 of 4"
+    assert modal.children[0].children == "Question 2 of 4"  # G16 C1: the card's first line
     radios = _find(modal, popup.QUESTION_OPTIONS_ID).children.children
     assert [r.label for r in radios] == [
         "Add the suggested criterion (Recommended)", "Not needed", OWN_ANSWER,

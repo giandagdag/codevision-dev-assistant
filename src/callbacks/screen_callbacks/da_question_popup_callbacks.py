@@ -16,6 +16,8 @@ from db_table_functions.da_db import DatabaseBusyError
 from db_table_functions.db_tbl_da_understand import UnderstandError, get_session
 from layouts.da_developer_assistant_page import BUSY_ID, MESSAGE_ID, REFRESH_ID, STATE_ID
 from layouts.da_question_popup_layout import (
+    COMPOSER_SLOT_ID,
+    HIDDEN,
     QUESTION_BACK_ID,
     QUESTION_ERROR_ID,
     QUESTION_KEY_ID,
@@ -106,7 +108,8 @@ def register_da_question_popup_callbacks(app, get_settings) -> None:
     )(lambda option, state, key: box_for_option(get_settings(), state, option, key))
 
     app.callback(
-        Output(QUESTION_MODAL_ID, "opened", allow_duplicate=True),
+        Output(QUESTION_MODAL_ID, "style", allow_duplicate=True),
+        Output(COMPOSER_SLOT_ID, "style", allow_duplicate=True),
         Input(QUESTION_REOPEN_ID, "n_clicks"),
         prevent_initial_call=True,
-    )(lambda clicks: True if clicks else no_update)
+    )(lambda clicks: ({}, HIDDEN) if clicks else (no_update, no_update))

@@ -160,6 +160,21 @@ pinned). All 4 new tests pass on untouched source; ruff clean. Step 3 must chang
 `test_da_g16_pinned.py::test_the_popup_is_drawn_open_or_closed_from_popup_open` (reads Modal `title`)
 under spec lines C1 and C7.
 
+Step 3 (11 Dec): `question_modal` returns a `dmc.Paper` (id `da-question-modal`, `style` display from
+`opened`, which means "shown"). New in the layout file: `COMPOSER_SLOT_ID`, `HIDDEN`. In the page
+file: `chat_box_of`, `place_question_card(page, card, open_questions)` (the count is a third argument
+because the card holds no count; the plan said "read from the card"), `_card_slot`, `_find_id`,
+`_waiting_box`. `replace_composer` now swaps only the slot's content when a card is present and clears
+the slot's `display: none` so card and waiting line both show. `_with_popup` places the card, and
+falls back to appending it for a page with no chat box (the old tests call it with `[]`). The Reopen
+callback outputs the card and slot styles. Old tests edited (spec lines C1, C7, they read Modal
+`opened`/`title`): `test_da_f1_decision_popup.py` (2), `test_da_question_popup.py` (1),
+`test_da_question_popup_layout.py` (1), `test_da_understand_answers.py` (1), `test_da_g16_pinned.py`
+(1). New `tests/test_da_g16_card.py` (3 tests: card in chat box and no Modal, package screen card with
+reopen and Send off, locked chat keeps the card). Other listed old tests needed no edit. Full run:
+batch 1 687, batch 2 867 (1 skip), batch 3 1036 (2 xpassed), batch 4 903 (includes R2 8 and R3 3 and
+the G13 popup Playwright tests), batch 5 1823; 0 failed. ruff clean.
+
 ## Code review log
 
 (Filled after step 9.)

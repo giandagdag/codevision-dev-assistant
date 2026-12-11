@@ -122,7 +122,9 @@ from layouts.da_developer_assistant_page import (
     add_pill_note,
     add_rules_line,
     approach_buttons,
+    chat_box_of,
     discover_buttons,
+    place_question_card,
     render_approach_workspace,
     render_discover_workspace,
     render_home,
@@ -528,7 +530,10 @@ def _with_popup(page: list, settings: Settings, view) -> list:
     questions = popup_questions(session)
     index = min(session.popup_index, len(questions) - 1)
     answers = {a.key: a for a in session.question_answers}
-    return [*page, question_modal(questions, index, answers, opened=view.popup_open)]
+    card = question_modal(questions, index, answers, opened=view.popup_open)
+    if chat_box_of(page) is None:
+        return [*page, card]  # a page without a chat box still shows its questions
+    return place_question_card(page, card, view.open_questions)
 
 
 def _draw_page(search: str | None, refresh: int | None):

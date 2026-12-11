@@ -41,7 +41,8 @@ def test_the_popup_is_drawn_open_or_closed_from_popup_open(make_settings, monkey
     request_id = da_old_shapes.three_questions_popup_closed_request(settings)
 
     closed = by_id(_draw(settings, monkeypatch, request_id), popup.QUESTION_MODAL_ID)
-    assert closed is not None and closed.title == "Question 2 of 3"
+    assert closed is not None and closed.style == {"display": "none"}  # G16 C1/C7: hidden
+    assert "Question 2 of 3" in all_text(closed)
     assert "case 2: What for case 2?" in all_text(closed)  # drawn, hidden, kept at question 2
 
 

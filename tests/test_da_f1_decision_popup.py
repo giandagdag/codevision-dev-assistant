@@ -151,7 +151,7 @@ def test_a_session_waiting_on_a_decision_opens_with_the_popup_and_only_help_as_a
     page = render_workspace(view)
     modal = page_callbacks._with_popup([], settings, view)
 
-    assert len(modal) == 1 and modal[0].opened is True
+    assert len(modal) == 1 and modal[0].style == {}  # G16 C1/C7
     assert [b.children for b in components(page, "Button") if is_choice(b)] == [flow.HELP_OPTION]
     assert "Question 1 of 1" in str(modal)
 
@@ -164,7 +164,7 @@ def test_an_old_session_saved_on_a_decision_opens_with_the_popup(settings):
     assert view.open_questions == 1 and view.popup_open
     page = render_workspace(view)
     modal = page_callbacks._with_popup([], settings, view)
-    assert modal[0].opened is True and DECISION_QUESTION in str(modal)
+    assert modal[0].style == {} and DECISION_QUESTION in str(modal)  # G16 C1/C7
     assert "Visible worksheets only (Recommended)" in str(modal)
     assert [b.children for b in components(page, "Button") if is_choice(b)] == [flow.HELP_OPTION]
     answer = DECISION_OPTIONS[0]

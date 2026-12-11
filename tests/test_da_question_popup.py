@@ -142,7 +142,7 @@ def test_old_button_style_session_reads_and_shows_its_gap(make_settings, publish
     view = get_understand_view(settings, request_id)  # the real screen path: the popup shows
     assert view.open_questions == 1 and view.popup_open
     page = _with_popup([], settings, view)
-    assert len(page) == 1 and page[0].opened is True
+    assert len(page) == 1 and page[0].style == {}  # G16 C1/C7: shown = no display none
 
 
 @pytest.mark.parametrize("kind", ["conflict", "gap"])
