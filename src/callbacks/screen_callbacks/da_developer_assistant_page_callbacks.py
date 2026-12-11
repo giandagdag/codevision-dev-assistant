@@ -27,7 +27,7 @@ from agents import da_tester_flow as tester_flow
 from agents import da_workspace_flow as workspace_flow
 from agents.da_admin_index import storage_line
 from agents.da_ai_lock import is_busy, locked_call
-from agents.da_disabled_reasons import AI_WORKING, off_line
+from agents.da_disabled_reasons import AI_WORKING, ANSWER_FIRST, off_line
 from agents.da_discover_flow import (
     add_hint_and_search,
     confirm_discovery,
@@ -160,7 +160,7 @@ from layouts.da_enhance_panel import (
     test_plan_net_section,
 )
 from layouts.da_inbox_page import INBOX_PATH
-from layouts.da_lock_buttons import explain_disabled, lock_buttons
+from layouts.da_lock_buttons import block_step_buttons, explain_disabled, lock_buttons
 from layouts.da_question_popup_layout import question_modal
 from layouts.da_tester_panel import (
     FINDING_ACT_TYPE,
@@ -533,6 +533,9 @@ def _with_popup(page: list, settings: Settings, view) -> list:
     index = min(session.popup_index, len(questions) - 1)
     answers = {a.key: a for a in session.question_answers}
     card = question_modal(questions, index, answers, opened=view.popup_open)
+    side = getattr(page[-1], "children", None)
+    if isinstance(side, list) and len(side) == 2:  # C9: grid = [chat, right panel]
+        block_step_buttons(side[1], ANSWER_FIRST)
     if chat_box_of(page) is None:
         return [*page, card]  # a page without a chat box still shows its questions
     return place_question_card(page, card, view.open_questions)

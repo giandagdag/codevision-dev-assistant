@@ -7,6 +7,12 @@ a person must always be able to cancel a build or a test.
 import dash_mantine_components as dmc
 from dash import html
 
+from agents.da_disabled_reasons import (
+    SEND_TO_SENIOR_END,
+    SEND_TO_SENIOR_START,
+    STEP_BUTTON_LABELS,
+)
+
 ALLOWED_LABELS = ("Cancel build", "Cancel test")  # Home is a link, not a button
 OFF_CLASS = "da-off-hint"  # marks a hint already added, so a second walk skips it
 
@@ -22,6 +28,34 @@ def lock_buttons(component) -> None:
     if isinstance(component, dmc.Button) and component.children not in ALLOWED_LABELS:
         component.disabled = True
     lock_buttons(getattr(component, "children", None))
+
+
+def is_step_button(button) -> bool:
+    """G16 C9: a button that moves the request on (Confirm, Build, Dispute, Send ... my senior,
+    Accept test plan). Show details, downloads, copy and the tabs are not on the list."""
+    text = str(button.children)
+    return text in STEP_BUTTON_LABELS or (
+        text.startswith(SEND_TO_SENIOR_START) and text.endswith(SEND_TO_SENIOR_END)
+    )
+
+
+def block_step_buttons(component, reason: str) -> None:
+    """G16 C9: turn off the step buttons under `component` and say why on hover and Tab. Touches
+    only those buttons, so reading and copying stay on (unlike `lock_buttons`)."""
+    _switch_off_steps(component)
+    explain_disabled(component, lambda button: reason if is_step_button(button) else "")
+
+
+def _switch_off_steps(component) -> None:
+    if component is None or isinstance(component, (str, int, float)):
+        return
+    if isinstance(component, (list, tuple)):
+        for part in component:
+            _switch_off_steps(part)
+        return
+    if isinstance(component, dmc.Button) and is_step_button(component):
+        component.disabled = True
+    _switch_off_steps(getattr(component, "children", None))
 
 
 def off_hint(button, reason: str):

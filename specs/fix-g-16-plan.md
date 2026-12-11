@@ -233,6 +233,18 @@ the flow, so the test uses Summary only. Z3: `da_developer_assistant_page.py` (o
 the id import). Z4: the G16 browser files, G13 popup browser tests, G15 redraw guard, R2 and R3: 24
 passed, then the step 6 and 7 browser tests again after the ruff fix.
 
+Step 8 (11 Dec): C9. `ANSWER_FIRST`, `STEP_BUTTON_LABELS` (Confirm = "Proceed with this
+understanding", Build, Dispute, "Accept test plan" = `approach_flow.ACCEPT_PLAN_OPTION`) and the
+"Send ... my senior" pattern in `da_disabled_reasons.py`; `is_step_button` and `block_step_buttons` in
+`da_lock_buttons.py`; `_with_popup` calls it on the right panel (grid child 2) when questions are open.
+A test pins the labels to the flow constants. Reading, copying and tabs are not touched (tested).
+**WAITING #144:** C9 says "in the right panel", but today every step button (Confirm, Build, Dispute,
+Send to my senior, Accept test plan) is in the chat composer, so the right panel holds none and the
+rule is only a guard there. After Answer later the composer shows again with those buttons on. Option A
+(built, as the spec says) or B (also switch off the composer's choice buttons, one more step). The drawn
+page test therefore checks that the right panel's other buttons stay on, not that a step button exists.
+Z4: all `tests/test_da_g[1-9]*.py`: 483 passed (includes R2, R3, label scans and G15 guards).
+
 ## Code review log
 
 (Filled after step 9.)
