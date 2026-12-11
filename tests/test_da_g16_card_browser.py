@@ -1,6 +1,8 @@
 """G16 in a real browser: the card sits in the chat slot with no modal (G16-1) and keeps its
 height sensible (G16-6). Skipped, not failed, when Playwright or its browser is missing."""
 
+import os
+
 import pytest
 
 from agents import da_rule_check_agent as rule_agent
@@ -132,6 +134,19 @@ def test_g16_9_an_open_card_left_alone_for_20_s_is_not_redrawn(
     assert page.get_by_label("Your reason (at least 10 characters)").input_value() == (
         "a draft reason long enough"
     )
+
+
+@pytest.mark.skipif(
+    not os.path.exists("logs/da_shots.flag"), reason="create logs/da_shots.flag to refresh images"
+)
+def test_g16_screenshots_for_the_docs(
+    make_live_page, settings, serve, monkeypatch  # noqa: F811
+):
+    page = _open_card(make_live_page, settings, serve, monkeypatch)
+    for width, height in ((1366, 768), (1920, 1080)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(400)
+        page.screenshot(path=f"docs/g16-card-{width}.png")
 
 
 def test_g16_7_keys_do_nothing_in_the_text_box_and_enter_does_not_send(
