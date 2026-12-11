@@ -52,12 +52,18 @@ def test_ui_1_the_demo_map_runs_inside_a_sandbox(make_live_page, base):
     frame = page.frame_locator(f"#{MAP_FRAME_ID}")
     dot = frame.locator("circle")
     dot.wait_for(timeout=10000)
+    # Scroll first: the browser pauses SVG animation in an off-screen frame, so the dot sat at 20.
+    frame_tag.evaluate("e => e.scrollIntoView({block: 'center'})")  # clear of the fixed header
+    moved = False
     first = float(dot.evaluate("e => e.cx.animVal.value"))
-    page.wait_for_timeout(700)
-    assert float(dot.evaluate("e => e.cx.animVal.value")) != first  # its animation runs
+    for _ in range(10):  # poll up to ~5 s instead of one fixed wait
+        page.wait_for_timeout(500)
+        if float(dot.evaluate("e => e.cx.animVal.value")) != first:
+            moved = True
+            break
+    assert moved  # its animation runs
     card = frame.locator("#card")
     assert card.evaluate("e => getComputedStyle(e).display") == "none"
-    frame_tag.evaluate("e => e.scrollIntoView({block: 'center'})")  # clear of the fixed header
     frame.locator("#service").click()  # its own script runs: a click shows the card
     assert card.evaluate("e => getComputedStyle(e).display") == "block"
     # the sandbox has no origin: the browser either refuses the read or gives an empty text
