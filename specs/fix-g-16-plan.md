@@ -197,6 +197,17 @@ the reason box need 399 px; C4 and G16-6 cannot both hold, and the page is alrea
 is left out until Gian answers. Z4: batch 4 in full (908 passed, includes R2 and R3) and the 109
 popup/page/label-scan tests in other batches.
 
+Step 5 rework (11 Dec, **#143 answered by Gian: option A plus the page height fix**, SO-4 style): C4 is
+now 75% of the chat box (`QUESTION_CARD` maxHeight 75%, 403 px at 1366 x 768). Test
+`test_g16_6_the_card_stays_within_75_percent_and_scrolls_inside_itself`: 4 options with the reason box
+fit with no inner scroll (assertion back on), 9 options scroll inside the card, Back and Next stay
+inside the chat box. Page height: `PAGE` padding "20px 28px" to "8px 28px 4px" (shared by the other
+pages' shells, only a smaller gap), the request page header `mt`/`mb` from "sm" to 4; the chat bottom
+went from 791 to 763 px. Spacing only: no content, words, colours, ids or callbacks changed. New test
+`test_g16_6_the_chat_bottom_is_within_768_px_at_1366_x_768`. Z4: all `tests/test_da_g[1-9]*.py`
+(477 passed, includes R2, R3, the AF-2/G15 label scans, G15 L4 redraw guard and G15 colours).
+Before/after screenshots at 1366 and 1920 come with step 10 (the "before" from the step 4 commit).
+
 ## Code review log
 
 (Filled after step 9.)

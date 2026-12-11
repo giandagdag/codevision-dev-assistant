@@ -56,7 +56,7 @@ def test_g16_1_the_card_replaces_the_message_box_and_there_is_no_modal(
     assert page.locator("#da-question-modal").is_visible()
 
 
-def test_g16_6_the_card_stays_within_half_the_chat_and_scrolls_inside_itself(
+def test_g16_6_the_card_stays_within_75_percent_and_scrolls_inside_itself(
     make_live_page, settings, serve, monkeypatch  # noqa: F811
 ):
     page = _open_card(make_live_page, settings, serve, monkeypatch)
@@ -64,13 +64,21 @@ def test_g16_6_the_card_stays_within_half_the_chat_and_scrolls_inside_itself(
     page.get_by_label("Your reason (at least 10 characters)").wait_for(timeout=WAIT_MS)
 
     four = page.evaluate(CARD_JS)
-    assert four["card"] <= four["chat"] * 0.5 + 1  # C4: at most half of the chat box
-    # WAITING #143: whether 4 options and the reason box must fit without scrolling inside the
-    # card (G16-6) is open; the card keeps its own scroll either way.
+    assert four["card"] <= four["chat"] * 0.75 + 1  # C4 (Gian, #143): at most 75% of the chat box
+    assert not four["scrolls"]  # G16-6: 4 options and the reason box fit with no inner scroll
 
     page.evaluate(MORE_OPTIONS_JS)  # 9 options
     nine = page.evaluate(CARD_JS)
     next_box = page.evaluate(BOX_JS, "da-question-next")
-    assert nine["card"] <= nine["chat"] * 0.5 + 1 and nine["scrolls"]
-    assert next_box["bottom"] <= nine["chatBottom"]  # Back/Next stay inside the chat box
+    back_box = page.evaluate(BOX_JS, "da-question-back")
+    assert nine["card"] <= nine["chat"] * 0.75 + 1 and nine["scrolls"]
+    # Back and Next stay visible inside the chat box (sticky footer)
+    assert next_box["bottom"] <= nine["chatBottom"] and back_box["bottom"] <= nine["chatBottom"]
+
+
+def test_g16_6_the_chat_bottom_is_within_768_px_at_1366_x_768(
+    make_live_page, settings, serve, monkeypatch  # noqa: F811
+):
+    page = _open_card(make_live_page, settings, serve, monkeypatch)
+    assert page.evaluate(CARD_JS)["chatBottom"] <= 768
 

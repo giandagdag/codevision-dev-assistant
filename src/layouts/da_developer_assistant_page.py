@@ -454,7 +454,7 @@ def _workspace(
             else parts.status_pill(status),
         ],
         justify="space-between",
-        mb="sm",
+        mb=4,
     )
     chat_head = dmc.Group(
         [
@@ -559,7 +559,7 @@ def _workspace(
         *(stores or []),
         *([poll] if poll is not None else []),
         parts.stepper(step),
-        dmc.Box(top, mt="sm"),
+        dmc.Box(top, mt=4),
         dmc.Box([chat, side], style=da_styles.WORKSPACE_GRID),
     ]
 
