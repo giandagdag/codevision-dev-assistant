@@ -533,7 +533,7 @@ def _with_popup(page: list, settings: Settings, view) -> list:
     index = min(session.popup_index, len(questions) - 1)
     answers = {a.key: a for a in session.question_answers}
     card = question_modal(questions, index, answers, opened=view.popup_open)
-    side = getattr(page[-1], "children", None)
+    side = getattr(page[-1], "children", None) if page else None
     if isinstance(side, list) and len(side) == 2:  # C9: grid = [chat, right panel]
         block_step_buttons(side[1], ANSWER_FIRST)
     if chat_box_of(page) is None:
