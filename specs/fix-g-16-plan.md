@@ -251,6 +251,37 @@ alone, `SHOW_PAGE_CALLS` unchanged, no "Opening...", draft still there). G16-8 i
 same flow as G13-12, now named for G16). G16-10: the G15 label scan and colour tests ran green with the
 card in the tree. Run: those files plus the G15 redraw guard, 12 passed; ruff clean. No source change.
 
+Step 10 (11 Dec): `docs/build-work-test.md` section "After the Fix G16 merge"; screenshots
+`docs/g16-card-1366.png` and `docs/g16-card-1920.png` made by `test_g16_screenshots_for_the_docs`
+(runs only when `logs/da_shots.flag` exists; the flag was left in `logs/`, so those two files are
+rewritten on each local run: the flag may be deleted). `CLAUDE.md` says "built, in code review". The
+smoke check lists no screens, so it is unchanged. The "before" screenshot was not taken (the step 4
+commit has no tool to redraw it): only "after" images exist.
+
+Fix commit 1ea3527 (Z3 reason): step 8's `_with_popup` read `page[-1]` and failed on the empty page
+that 3 old tests in `tests/test_da_f1_decision_popup.py` pass in; the guard `if page else None` is the
+whole change, and those tests are unedited. Commit 47427c6: `tests/test_da_workspace_screen.py`
+counts the callbacks of the page file; the draft callback (spec C8) is one more, so the expected
+number gets `+ 1` (spec line C8; the Reopen callback was replaced, not added).
+
 ## Code review log
 
-(Filled after step 9.)
+Round 1 (11 Dec): 3 Must fix, 4 Should fix, 4 FYI. Done:
+- Must 1 (draft carried across requests): the draft now stores `window.location.search` and is
+  restored only when it matches; new test `test_g16_11_a_draft_is_not_carried_into_another_request`
+  (checked: fails without the fix).
+- Must 2 (G16-12 proof): `test_g16_12_tabs_and_the_right_panel_stay_usable_with_the_card_open`
+  (right panel scrolls, every enabled tab opens, the card stays). At the Understand checkpoint only
+  Summary is enabled, and the Tests tab PDF button needs a finished build, so the report download is
+  not tried with an open question in a browser (known gap; the download callback does not read the
+  open question count).
+- Must 3: Notes above for step 10, 1ea3527 and 47427c6.
+- Should: docs button label fixed to "Answer the open questions (n)". #144 facts corrected here: the
+  Tests tab holds Dispute and "Send ... to my senior" (right panel, blocked while questions are open);
+  Proceed, Build and Accept test plan are in the chat composer. "Fix it" starts a fix build and is not
+  on `STEP_BUTTON_LABELS`: a question for Gian with #144. C6 "Questions" label: the title "Question
+  N of M" is the label with the count (C2 keeps all words; an extra line would also push 4 options
+  past the 75% height, 399 of 403 px); said in the PR body. Wider G16-3/G16-11 browser cases left as
+  known gaps, named in the PR body.
+- FYI left: focus on reopen, number keys inside non-text inputs, the 1.5 s restore window, reopen
+  button above the composer.

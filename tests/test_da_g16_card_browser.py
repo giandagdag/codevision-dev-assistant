@@ -118,6 +118,57 @@ def test_g16_11_the_draft_survives_tab_clicks_and_a_page_redraw(
     )
 
 
+def test_g16_11_a_draft_is_not_carried_into_another_request(
+    make_live_page, settings, serve, monkeypatch  # noqa: F811
+):
+    page = _open_card(make_live_page, settings, serve, monkeypatch)
+    page.get_by_role("radio", name="Not needed").check()
+    page.get_by_label("Your reason (at least 10 characters)").fill("typed on the first request")
+    page.wait_for_timeout(300)
+    other = da_play.to_checkpoint(settings).request.request_id
+    page.evaluate(
+        "(id) => { history.pushState(null, '', '/?request=' + id);"
+        " window.dispatchEvent(new PopStateEvent('popstate')); }",
+        other,
+    )
+    page.get_by_role("button", name=flow.PROCEED_OPTION, exact=True).click(timeout=WAIT_MS)
+    page.get_by_text("Question 1 of 1").wait_for(timeout=WAIT_MS)
+    page.wait_for_timeout(2000)
+
+    assert page.get_by_role("radio", name="Add the suggested criterion (Recommended)").is_checked()
+    assert not page.get_by_role("radio", name="Not needed").is_checked()
+
+
+SCROLL_JS = """() => {
+    const card = document.getElementById('da-question-modal');
+    const panel = Array.from(document.querySelectorAll('*')).find(e => {
+        const s = getComputedStyle(e);
+        return /auto|scroll/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 20
+            && !card.contains(e) && !e.contains(card) && e.getBoundingClientRect().left > 600;
+    });
+    if (!panel) { return null; }
+    panel.scrollTop = 150;
+    return panel.scrollTop;
+}"""
+
+
+def test_g16_12_tabs_and_the_right_panel_stay_usable_with_the_card_open(
+    make_live_page, settings, serve, monkeypatch  # noqa: F811
+):
+    page = _open_card(make_live_page, settings, serve, monkeypatch)
+
+    assert (page.evaluate(SCROLL_JS) or 0) > 0  # the right panel scrolls
+    tabs = page.get_by_role("tab")
+    enabled = [tabs.nth(i) for i in range(tabs.count()) if tabs.nth(i).is_enabled()]
+    assert enabled  # at this step only Summary is open; the later tabs are locked
+    for tab in enabled:  # every enabled tab opens and the card stays as it was
+        tab.click()
+        assert tab.get_attribute("aria-selected") == "true"
+        assert page.locator("#da-question-modal").is_visible()
+    # the step buttons live in the chat composer, which the card hides: none is clickable now
+    assert page.get_by_role("button", name=flow.PROCEED_OPTION, exact=True).is_hidden()
+
+
 def test_g16_9_an_open_card_left_alone_for_20_s_is_not_redrawn(
     make_live_page, settings, serve, monkeypatch  # noqa: F811
 ):

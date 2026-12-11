@@ -294,7 +294,7 @@ server already does this.
 2. Press **1** to **9**: that option is picked (not while you type in the reason box). Enter in the
    reason box adds a line and does not send. Tab to **Next** or **Finish** and press Enter.
 3. Press **Answer later**: the card folds away and the message box returns. Press the
-   "Open questions (n)" button: the card is back on the same question. Finish all questions: one
+   "Answer the open questions (n)" button: the card is back on the same question. Finish all questions: one
    "Your answers:" message appears and the message box stays.
 4. Pick an option, type a reason, click the Summary tab and back: your option and reason are still
    there. Leave the page alone for a minute: nothing redraws.
@@ -302,8 +302,9 @@ server already does this.
 6. Look at the card on a 1366 x 768 laptop: it is at most three quarters of the chat box, long option
    lists scroll inside it, and Back and Next always stay in view.
 7. Known wording: the disabled Send hint still says "answer them in the popup first". The step buttons
-   (Proceed, Build, Dispute, Send to my senior, Accept test plan) are in the chat composer, so they are
-   usable again after Answer later (see the plan, #144).
+   Proceed, Build and Accept test plan are in the chat composer, so they are usable again after
+   Answer later; Dispute and "Send ... to my senior" are on the Tests tab (right panel) and stay off
+   while questions are open (see the plan, #144).
 
 ## Clean up
 

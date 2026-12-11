@@ -101,7 +101,9 @@ function(option, text, key, draft) {
     const fired = window.dash_clientside.callback_context.triggered.map(t => t.prop_id);
     // A card being drawn fires the key input (an edit never does).
     const drawn = fired.some(id => id.startsWith('KEY_ID'));
-    const same = draft && draft.key === key;
+    // the store lives as long as the browser tab, so the draft also names the request (address)
+    const where = window.location.search;
+    const same = draft && draft.key === key && draft.where === where;
     const differs = same && (draft.option !== option || draft.text !== text);
     // Drawing the card fires the callback again as the first restored value lands, and the
     // server's empty box can arrive after it: for a moment after a restore, the draft is written
@@ -112,7 +114,7 @@ function(option, text, key, draft) {
         if (drawn) { window.daRestoredAt = now; }
         return [draft.option, draft.text, nothing];
     }
-    return [nothing, nothing, {key: key, option: option, text: text}];
+    return [nothing, nothing, {key: key, where: where, option: option, text: text}];
 }
 """.replace("CARD_ID", QUESTION_MODAL_ID).replace("KEY_ID", QUESTION_KEY_ID)
 
