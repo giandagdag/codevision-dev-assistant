@@ -66,6 +66,37 @@ class GlossaryEntry(_RulebookPart):
     meaning: str = Field(min_length=1)
 
 
+class ArchLayer(_RulebookPart):
+    layer_id: str = Field(min_length=1)  # for example L1
+    name: str = Field(min_length=1)
+    owns: str = ""  # one line: what this layer owns
+
+
+class ArchComponent(_RulebookPart):
+    name: str = Field(min_length=1)
+    layer_id: str = Field(min_length=1)
+    role: str = ""
+    path_patterns: list[str] = Field(default_factory=list)
+    capabilities: list[str] = Field(default_factory=list)
+
+
+class ArchAllowedCall(_RulebookPart):
+    from_layer: str = Field(min_length=1)
+    to_layer: str = Field(min_length=1)
+
+
+class ArchGatewayRule(_RulebookPart):
+    external: str = Field(min_length=1)  # an import name or URL prefix, for example "requests"
+    component: str = Field(min_length=1)  # the only component allowed to call it
+
+
+class ArchRules(_RulebookPart):
+    layers: list[ArchLayer] = Field(default_factory=list)
+    components: list[ArchComponent] = Field(default_factory=list)
+    allowed_calls: list[ArchAllowedCall] = Field(default_factory=list)
+    gateway_rules: list[ArchGatewayRule] = Field(default_factory=list)
+
+
 class Charter(_RulebookPart):
     purpose: str = Field(min_length=1)
     in_scope: list[str]
@@ -73,6 +104,12 @@ class Charter(_RulebookPart):
     architecture_principles: list[str]
     constraints: list[str]
     glossary: list[GlossaryEntry]
+    # Upgrade I: empty for older versions ("Not set"). arch_map is the uploaded SVG text, kept
+    # exactly as uploaded; it is never counted in the size meter and never sent to an AI.
+    arch_map: str = ""
+    arch_map_by: str = ""
+    arch_map_at: str = ""
+    arch_rules: ArchRules = Field(default_factory=ArchRules)
 
 
 class Rule(_RulebookPart):

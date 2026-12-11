@@ -22,6 +22,7 @@ from agents.da_approach_checks import (
     question_key,
 )
 from agents.da_approach_cut import cut_reply, was_cut
+from agents.da_approach_placement import clean_components, placement_prompt_lines
 from agents.da_approach_reasons import plain_shape_problems, rejected_message
 from agents.da_guidance import guidance_block
 from agents.da_llm_client import LLMClient, LLMClientError, LLMReply, get_llm_client
@@ -221,6 +222,7 @@ def build_prompt(call: str, context: ApproachContext) -> str:
         + exception_prompt_lines(context.record)
         + advice_prompt_lines(context.record)
         + guidance_block(context.senior_guidance)
+        + placement_prompt_lines(charter.arch_rules)
     )
 
 
@@ -370,6 +372,7 @@ def parse_reply(
         reply = ApproachReply.model_validate(cut_reply(data))
     except ValidationError as error:
         return None, plain_shape_problems(error)
+    reply = clean_components(reply, context.charter.arch_rules)  # never trust the AI's names
     return reply, find_approach_problems(
         reply, context.policy, context.discovery, answered, call, context.record.targets
     )

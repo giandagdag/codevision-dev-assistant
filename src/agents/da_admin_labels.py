@@ -23,6 +23,9 @@ LABELS = {
     "workspace_markers": "Workspace markers",
     "workspace_max_file_kb": "Workspace max file size (KB)",
     "new_file_name_pattern": "New file name pattern",
+    "arch_map": "Architecture map",
+    "arch_map_by": "Architecture map uploaded by",
+    "arch_map_at": "Architecture map uploaded at",
 }
 
 # A raw name: a DA_ setting, or a lower-case word with an underscore (a field name).

@@ -82,6 +82,10 @@ def cut_reply(data):
         for number, item in _each(data, key):
             if isinstance(item, dict):
                 _cut_field(item, field, TEXT_LIMIT, full, f"{prefix}_{number}")
+                if key == "files":  # Upgrade I: the planner's one line why, cut like purpose
+                    _cut_field(
+                        item, "component_reason", TEXT_LIMIT, full, f"component_reason_{number}"
+                    )
     data["design_choices"] = _copy_items(data, "design_choices")
     for _number, choice in _each(data, "design_choices"):
         if not isinstance(choice, dict):

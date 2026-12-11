@@ -29,6 +29,9 @@ ACTION_LABELS = {"create": "New", "modify": "Change"}
 
 
 FOUND_IN_WORKSPACE = "Checked: found in your workspace"
+WHERE_TYPE = "da-where"  # Upgrade I B1: the id type of the "Where this goes" dropdowns
+WHERE_HEAD = "Where this goes"
+NOT_SET = "Not set"
 
 
 def _full_on_hover(component, full: str):
@@ -101,6 +104,7 @@ def _file_plan(view: ApproachView, approach: ApproachVersion, check: CheckResult
     hit_names = {hit.hit_id: hit.symbol or hit.source_path for hit in _hits(view.discovery)}
     rows = []
     for number, item in enumerate(plan.files):  # the cut keys purposes by 0-based position
+        where = [dmc.TableTd(_where_cell(view, item, plan, number))] if view.arch_components else []
         notes = []
         if item.reuses:
             notes.append("Reuses " + ", ".join(hit_names.get(n, f"hit {n}") for n in item.reuses))
@@ -128,17 +132,16 @@ def _file_plan(view: ApproachView, approach: ApproachVersion, check: CheckResult
                     ),
                     dmc.TableTd(dmc.Text("; ".join(notes), size="xs", c=da_styles.MUTED)),
                 ]
+                + where
             )
         )
-    head = dmc.TableThead(
-        dmc.TableTr(
-            [dmc.TableTh("File"), dmc.TableTh("Action"), dmc.TableTh("Why"), dmc.TableTh("Note")]
-        )
-    )
+    heads = ["File", "Action", "Why", "Note"] + ([WHERE_HEAD] if view.arch_components else [])
+    head = dmc.TableThead(dmc.TableTr([dmc.TableTh(title) for title in heads]))
     count = len(plan.files)
     noun = "code file" if count == 1 else "code files"
     return dmc.Box(
         [
+            dmc.Text(view.where_line, size="xs", c=da_styles.MUTED, mb=4, id="da-where-line"),
             _full_on_hover(
                 dmc.Text(plan.summary, size="sm", mb=6), plan.full_text.get("summary", "")
             ),
@@ -151,6 +154,26 @@ def _file_plan(view: ApproachView, approach: ApproachVersion, check: CheckResult
             ),
         ]
     )
+
+
+def _where_cell(view: ApproachView, item, plan, number: int):
+    """One file's component: a dropdown at the review step, plain text otherwise, and the
+    planner's reason underneath."""
+    chosen = view.placements.get(item.path, "")
+    if view.step == "review":
+        pick = dmc.Select(
+            id={"type": WHERE_TYPE, "path": item.path},
+            data=view.arch_components,
+            value=chosen or None,
+            placeholder=NOT_SET,
+            size="xs",
+            clearable=True,
+            w=170,
+        )
+    else:
+        pick = dmc.Text(chosen or NOT_SET, size="xs")
+    reason = plan.full_text.get(f"component_reason_{number}") or item.component_reason
+    return dmc.Box([pick, dmc.Text(reason, size="xs", c=da_styles.MUTED)] if reason else [pick])
 
 
 def _hits(discovery: DiscoveryResult | None):

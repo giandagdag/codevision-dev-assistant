@@ -145,6 +145,7 @@ def run_smoke_check(settings: Settings) -> int:
             _run_admin_steps(Path(folder) / "smoke_admin.db")
             _run_code_index_step(Path(folder))
             _run_rule_impact_step(Path(folder) / "smoke_admin.db", Path(folder))
+            _run_arch_step()
     except (
         ConfigError,
         LLMClientError,
@@ -318,6 +319,25 @@ def _run_rule_impact_step(db_path: Path, folder: Path) -> None:
     if published.kind != KIND_PUBLISHED or not pdf.startswith(b"%PDF"):
         raise RulebookError(f"The rule publish check failed: {published.kind} {published.message}")
     print(f"41. Rule draft published as v{published.version_number}; report PDF {len(pdf)} bytes")
+
+
+def _run_arch_step() -> None:
+    """Item 42 (Upgrade I): the made-up Harbour Loans map passes the SVG check, its rules have no
+    problems and the map route is registered. No AI, no network."""
+    from flask import Flask
+
+    from agents.da_arch_demo import DEMO_RULES, DEMO_SVG
+    from agents.da_arch_map import check_svg, find_arch_problems, rules_text
+    from web.da_charter_map_route import register_charter_map_route
+
+    server = Flask("smoke_arch")
+    register_charter_map_route(server)
+    refusal = check_svg(DEMO_SVG.encode("utf-8"))
+    problems = find_arch_problems(DEMO_RULES)
+    routes = [rule.rule for rule in server.url_map.iter_rules()]
+    if refusal or problems or not rules_text(DEMO_RULES) or not any("/map/" in r for r in routes):
+        raise RulebookError(f"The architecture check failed: {refusal} {problems} {routes}")
+    print("42. Architecture demo map and rules pass; the map route is registered")
 
 
 def _run_code_index_step(folder: Path) -> None:

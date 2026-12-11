@@ -19,6 +19,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from agents.da_approach_agent import fill_template, load_json
+from agents.da_arch_map import layer_block
 from agents.da_build_checks import (
     TOO_BIG_MESSAGE,
     clean_code_reply,
@@ -111,6 +112,8 @@ class BuildContext:
     golden_examples: tuple = ()
     brand_constants: tuple = ()  # fix 3, D-F: for Screen files only
     ui_rules: tuple = ()
+    # Upgrade I B2: path -> component name (developer's choice or planner's). Empty: no rules.
+    placements: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -476,6 +479,7 @@ def build_code_prompt(
         + golden_block(context.golden_examples, path, current_text)
         + ui_block(context.brand_constants, context.ui_rules, path, current_text)
         + guidance_block(senior_guidance)
+        + layer_block(context.charter.arch_rules, context.placements.get(path, ""))
     )
 
 

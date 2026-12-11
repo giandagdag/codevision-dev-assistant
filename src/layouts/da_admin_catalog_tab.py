@@ -33,6 +33,7 @@ from agents.da_admin_tag_store import last_tagged, read_tags
 from agents.da_advice_decisions import card_id
 from agents.da_advice_suggestions import SUGGESTION_TITLE
 from agents.da_capability_suggest_job import BUTTON as SUGGEST_BUTTON
+from layouts.da_admin_arch_bar import arch_report_bar
 from layouts.da_admin_card import admin_card
 from layouts.da_admin_catalog_meaning import CAP_MEANING_ID, SEARCH_PLACEHOLDER
 from layouts.da_admin_catalog_panels import modules_modal, patterns_panel
@@ -205,7 +206,12 @@ def catalog_view(
     catalog = admin_card(
         "Capabilities",
         html.Div(
-            [dmc.Text(CATALOG_HINT, size="xs", c=da_styles.MUTED, mb="xs"), map_link(), table]
+            [
+                dmc.Text(CATALOG_HINT, size="xs", c=da_styles.MUTED, mb="xs"),
+                map_link(),
+                *([] if editable else [arch_report_bar("catalog")]),
+                table,
+            ]
         ),
         "🧩",
         count=len(rows),

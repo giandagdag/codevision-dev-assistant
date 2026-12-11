@@ -24,6 +24,7 @@ from agents.da_admin_watch import IDLE_MS, START_STATE
 from agents.da_installed_packages import installed_packages
 from agents.da_sonar_client import NOT_CONNECTED, sonar_configured
 from configs.da_config import load_settings
+from layouts.da_admin_arch_bar import arch_report_bar
 from layouts.da_admin_build_tab import (  # noqa: F401 (callbacks and tests import these)
     NUMBER_LABELS,
     SEVERITY_HANDOFF,
@@ -163,6 +164,7 @@ from pydantic_classes.da_rulebook_models import (
 )
 from styles import da_admin_styles as admin_styles
 from styles import da_styles
+from web.da_charter_map_route import map_url
 
 ADMIN_PATH = "/admin"
 ADMIN_CONTENT_ID = "da-admin-content"
@@ -478,9 +480,123 @@ def charter_view(
     boxes = [_charter_box(charter, draft, editable, *entry) for entry in CHARTER_LISTS]
     # Fix G4 L5: Purpose, two pairs side by side (equal height), Glossary; they stack when narrow.
     return html.Div(
-        [purpose_card, _pair(boxes[:2]), _pair(boxes[2:]), glossary_card],
+        [
+            purpose_card,
+            _map_card(version, editable),
+            _rules_card(charter, draft, editable),
+            _pair(boxes[:2]),
+            _pair(boxes[2:]),
+            glossary_card,
+        ],
         style=admin_styles.CARD_STACK,
     )
+
+
+RULES_TITLE = "Architecture rules"
+RULES_NONE_TEXT = "Not set. An Admin can add layers and components (Edit)."
+# table id -> (heading, columns); the ids are the form names of agents/da_admin_forms.ARCH_TABLES.
+ARCH_TABLE_VIEW = {
+    "arch_layers": ("Layers", ("layer_id", "name", "owns")),
+    "arch_components": (
+        "Components", ("name", "layer_id", "role", "path_patterns", "capabilities"),
+    ),
+    "arch_calls": (
+        "Allowed calls (anything not listed is not allowed)", ("from_layer", "to_layer"),
+    ),
+    "arch_gateway": (
+        "Gateway rules (calls to an outside system only through one component)",
+        ("external", "component"),
+    ),
+}
+
+
+def _rules_card(charter: Charter, draft: dict | None, editable: bool):
+    """Upgrade I R1, R2: layers, components, calls, gateway rules. Saved with the charter."""
+    rules = charter.arch_rules
+    saved = {
+        "arch_layers": rules.layers,
+        "arch_components": rules.components,
+        "arch_calls": rules.allowed_calls,
+        "arch_gateway": rules.gateway_rules,
+    }
+    if not editable and not any(saved.values()):
+        return admin_card(RULES_TITLE, dmc.Text(RULES_NONE_TEXT, size="sm"), "🧱")
+    parts = [] if editable else [arch_report_bar("charter")]
+    for table, (heading, columns) in ARCH_TABLE_VIEW.items():
+        rows = _draft(draft, table, [item.model_dump() for item in saved[table]])
+        parts.append(dmc.Text(heading, size="sm", fw=600, mt="sm"))
+        parts.append(list_table(TAB_CHARTER, table, columns, rows, editable))
+    return admin_card(RULES_TITLE, html.Div(parts), "🧱")
+
+
+MAP_TITLE = "Architecture map"
+MAP_NONE_TEXT = "No architecture map yet. Admin can upload one in edit mode."
+MAP_OPEN_LABEL = "Open full screen"
+MAP_FRAME_ID = "da-arch-map-frame"
+MAP_UPLOAD_TYPE = "adm-upload"
+MAP_UPLOAD_LABEL = "Choose an SVG file (up to 5 MB), then Save"
+MAP_REPLACE_LABEL = "Replace the map: choose an SVG file, then Save"
+MAP_REMOVE_LABEL = "Remove map"
+ACTION_MAP_REMOVE = "mapremove"
+# Upload id carries the tab so the charter tab's save callback finds it with the usual pattern.
+MAP_UPLOAD_ID = {"type": MAP_UPLOAD_TYPE, "tab": TAB_CHARTER, "name": "arch_map"}
+
+
+def _map_upload(has_map: bool):
+    """Upgrade I M1: upload / Replace / Remove, shown in edit mode only. The file is read when
+    Save is pressed, so the one version holds the map with every other change."""
+    upload = dcc.Upload(
+        dmc.Text(MAP_REPLACE_LABEL if has_map else MAP_UPLOAD_LABEL, size="sm"),
+        id=MAP_UPLOAD_ID,
+        accept=".svg,image/svg+xml",
+        multiple=False,
+        # a 5 MB file is about 6.7 MB as base64; the check itself runs in check_svg
+        max_size=-1,
+        style={
+            "border": "1px dashed", "borderRadius": "6px", "padding": "10px", "cursor": "pointer",
+        },
+    )
+    remove = (
+        dmc.Button(
+            MAP_REMOVE_LABEL, id=act_id(TAB_CHARTER, ACTION_MAP_REMOVE),
+            variant="default", color="red", mt="xs",
+        )
+        if has_map
+        else None
+    )
+    return html.Div([upload, remove] if remove else [upload])
+
+
+def _map_card(version: RulebookVersion, editable: bool = False):
+    """Upgrade I M2, M3, M5: the map in a sandboxed iframe, cut off from the page."""
+    charter = version.rulebook.charter
+    if not charter.arch_map:
+        body = [dmc.Text(MAP_NONE_TEXT, size="sm")]
+        if editable:
+            body.append(_map_upload(False))
+        return admin_card(MAP_TITLE, html.Div(body), "🗺️")
+    url = map_url(version.version_number)
+    updated = " by ".join(part for part in (charter.arch_map_at, charter.arch_map_by) if part)
+    body = html.Div(
+        [
+            _map_upload(True) if editable else None,
+            dmc.Group(
+                [
+                    dmc.Text(f"Updated {updated}" if updated else "", size="xs", c=da_styles.MUTED),
+                    html.A(MAP_OPEN_LABEL, href=url, target="_blank", rel="noopener"),
+                ],
+                justify="space-between",
+            ),
+            # No allow-same-origin: the map gets its own empty origin, so it cannot read the page.
+            html.Iframe(
+                src=url,
+                id=MAP_FRAME_ID,
+                sandbox="allow-scripts",
+                style={"width": "100%", "height": "80vh", "border": "0"},
+            ),
+        ]
+    )
+    return admin_card(MAP_TITLE, body, "🗺️")
 
 
 def _pair(cards: list):

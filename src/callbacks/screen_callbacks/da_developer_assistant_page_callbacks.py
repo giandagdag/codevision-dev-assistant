@@ -91,6 +91,7 @@ from db_table_functions.db_tbl_da_understand import (
     get_session,
 )
 from layouts.da_admin_page import ADMIN_PATH
+from layouts.da_approach_panel import WHERE_TYPE
 from layouts.da_build_panel import POLL_ID, POLL_MS
 from layouts.da_busy_text import BUSY_JS
 from layouts.da_capability_map_view import MAP_PATH
@@ -692,6 +693,25 @@ def handle_action(send_clicks, choice_clicks, skip_clicks, text, state, refresh)
     return perform_action(get_settings(), trigger, text, state, refresh)
 
 
+def handle_where(values, state, refresh):
+    """Save the component picked for one planned file. The engine checks the step, the path, the
+    component and the revision. A redraw that only sets the saved value changes nothing."""
+    trigger = ctx.triggered_id
+    state = state or {}
+    if not isinstance(trigger, dict) or not state.get("approach"):
+        raise PreventUpdate
+    settings, request_id = get_settings(), state.get("request_id")
+    path, picked = trigger["path"], ctx.triggered[0]["value"] or ""
+    view = approach_flow.get_approach_view(settings, request_id)
+    if view.placements.get(path, "") == picked:
+        raise PreventUpdate
+    try:
+        approach_flow.choose_placement(settings, request_id, path, picked, state.get("revision"))
+    except SHOWN_ERRORS as error:
+        return no_update, str(error)
+    return (refresh or 0) + 1, ""
+
+
 def perform_action(settings: Settings, trigger, text, state, refresh):
     """One AI call at a time per request (B2 S5): a busy request gets a plain message."""
     return locked_call(
@@ -1248,3 +1268,12 @@ def register_da_developer_assistant_page_callbacks(app) -> None:
     )
     # Fix G12 Q1: the three question-popup callbacks, last so the order tests above still hold.
     register_da_question_popup_callbacks(app, lambda: get_settings())
+    # Upgrade I B1: a pick in a "Where this goes" dropdown is saved at once (last, same reason).
+    app.callback(
+        Output(REFRESH_ID, "data", allow_duplicate=True),
+        Output(MESSAGE_ID, "children", allow_duplicate=True),
+        Input({"type": WHERE_TYPE, "path": ALL}, "value"),
+        State(STATE_ID, "data"),
+        State(REFRESH_ID, "data"),
+        prevent_initial_call=True,
+    )(handle_where)

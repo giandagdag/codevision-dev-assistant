@@ -58,6 +58,7 @@ from layouts.da_inbox_page import (  # noqa: E402
     inbox_shell,
 )
 from styles import da_styles  # noqa: E402
+from web.da_charter_map_route import register_charter_map_route  # noqa: E402
 from web.da_part_boundary import add_boundary  # noqa: E402
 
 # Local only (rule R13): nobody else on the network can reach this server.
@@ -122,6 +123,7 @@ def create_app() -> Dash:
             padding=0,
         )
     )
+    register_charter_map_route(app.server)  # Upgrade I M2: the map file for the charter iframe
     configure_admins(get_settings())  # G13 Q5: escalations with no senior go to the Admins
     configure_packages(get_settings())  # G13 K2: the installed list decides what is allowed
     register_da_developer_assistant_page_callbacks(app)

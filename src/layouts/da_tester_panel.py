@@ -10,6 +10,7 @@ import dash_mantine_components as dmc
 from dash import html
 
 from agents.da_model_label import model_label
+from agents.da_tester_review import ARCH_HEADING, ARCH_PREFIX
 from pydantic_classes.da_tester_models import (
     ACCEPT_MAX_CHARS,
     ACCEPT_MIN_CHARS,
@@ -132,7 +133,9 @@ def tester_report(report: TesterView | None, can_act: bool, can_fix: bool = Fals
         blocks.append(_findings_table(report.rows, can_act, can_fix, report.cite_notes))
         blocks += _send_disputes(report.rows, can_act)
     for warning in review.zone_warnings:
-        blocks.append(dmc.Text(warning, size="sm", c="orange"))
+        if not warning.startswith(ARCH_PREFIX):
+            blocks.append(dmc.Text(warning, size="sm", c="orange"))
+    blocks += _architecture(review.zone_warnings)
     blocks += _dropped(report)
     blocks.append(
         dmc.Text(
@@ -147,6 +150,17 @@ def tester_report(report: TesterView | None, can_act: bool, can_fix: bool = Fals
 
 
 # --- pieces ---
+
+
+def _architecture(warnings: list[str]) -> list:
+    """B4: the architecture warnings under their own heading. Nothing when there are none."""
+    lines = [w.removeprefix(ARCH_PREFIX) for w in warnings if w.startswith(ARCH_PREFIX)]
+    if not lines:
+        return []
+    return [
+        dmc.Text(ARCH_HEADING, fw=600, size="sm", id="da-tester-arch"),
+        *[dmc.Text(line, size="sm", c="orange") for line in lines],
+    ]
 
 
 def _checks_table(report: TesterView) -> dmc.Table:

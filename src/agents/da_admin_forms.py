@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 from agents.da_admin_tag_requeue import requeue_for_removed
 from agents.da_approach_checks import library_name
+from agents.da_arch_map import check_svg, find_arch_problems, map_rule_warnings
 from agents.da_rule_draft import DraftExistsError, write_draft
 from db_table_functions.db_tbl_da_rulebook import (
     RulebookError,
@@ -28,6 +29,7 @@ from db_table_functions.db_tbl_da_rulebook import (
 from pydantic_classes.da_rulebook_models import (
     MAX_JUDGEMENT_RULES,
     AdviceRule,
+    ArchRules,
     Charter,
     GoldenExample,
     Policy,
@@ -168,6 +170,8 @@ def save_from_form(
     except RulebookError as error:
         return _result_from_refusal(str(error))
     warnings = _warnings(edited)
+    if tab == TAB_CHARTER:  # R3: a warning only, the save already happened
+        warnings += map_rule_warnings(edited.charter.arch_map, edited.charter.arch_rules)
     if tab == TAB_CAPABILITY:
         warnings += pattern_warnings(edited.policy)
         # C4: programs approved into a removed capability return to the queue
@@ -238,7 +242,61 @@ def _charter_from_form(current: Charter, form: dict) -> Charter:
             data[name] = _clean_list(form[name])
     if "glossary" in form:
         data["glossary"] = _glossary_rows(form["glossary"])
+    data.update(_arch_map_changes(current, form))
+    if any(table in form for table in ARCH_TABLES):
+        data["arch_rules"] = _arch_rules_from_form(current.arch_rules, form)
     return Charter.model_validate(data)
+
+
+# Upgrade I R1, R2: form table name -> (ArchRules field, its columns). Option A (Gian, 10 Dec):
+# the rules save at once with the charter, no draft.
+ARCH_TABLES = {
+    "arch_layers": ("layers", ("layer_id", "name", "owns")),
+    "arch_components": (
+        "components", ("name", "layer_id", "role", "path_patterns", "capabilities"),
+    ),
+    "arch_calls": ("allowed_calls", ("from_layer", "to_layer")),
+    "arch_gateway": ("gateway_rules", ("external", "component")),
+}
+_ARCH_LIST_COLUMNS = ("path_patterns", "capabilities")
+
+
+def _arch_rules_from_form(current: ArchRules, form: dict) -> ArchRules:
+    """A table missing from the form keeps its saved rows; a row with nothing typed is dropped."""
+    data = current.model_dump()
+    for table, (name, columns) in ARCH_TABLES.items():
+        if table not in form:
+            continue
+        rows = []
+        for row in form[table]:
+            cleaned = {
+                col: _clean_list(row.get(col, [])) if col in _ARCH_LIST_COLUMNS
+                else str(row.get(col, "")).strip()
+                for col in columns
+            }
+            if any(cleaned.values()):
+                rows.append(cleaned)
+        data[name] = rows
+    return ArchRules.model_validate(data)
+
+
+def _arch_map_changes(current: Charter, form: dict) -> dict:
+    """Upgrade I M1: "arch_map_upload" is the file as raw bytes, "arch_map_remove" clears the map.
+
+    The text is stored exactly as uploaded. Who and when come from the screen's callback."""
+    if form.get("arch_map_remove"):
+        return {"arch_map": "", "arch_map_by": "", "arch_map_at": ""}
+    upload = form.get("arch_map_upload")
+    if upload is None:
+        return {}
+    message = check_svg(upload["data"], upload.get("filename", ""))
+    if message:
+        raise FormError([message])
+    return {
+        "arch_map": upload["data"].decode("utf-8"),
+        "arch_map_by": str(form.get("arch_map_by", "")),
+        "arch_map_at": str(form.get("arch_map_at", "")),
+    }
 
 
 def _glossary_rows(rows: list[dict]) -> list[dict]:
@@ -547,6 +605,8 @@ def library_overlap_problems(policy: Policy) -> list[str]:
 
 def _tab_problems(tab: str, rulebook: Rulebook) -> list[str]:
     """Checks that belong to one tab only, so they can never lock a save on another tab."""
+    if tab == TAB_CHARTER:
+        return find_arch_problems(rulebook.charter.arch_rules)
     if tab != TAB_CODING:
         return []
     titles: set[str] = set()

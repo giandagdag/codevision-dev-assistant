@@ -90,6 +90,8 @@ class SummaryFacts(_Shape):
     accepted_risks: list[str] = Field(default_factory=list)
     no_negative_reason: str = ""  # B2 S8: shown in the summary only when set
     zones: list[str] = Field(default_factory=list)
+    # Upgrade I B4: layer-rule warnings of the build, listed as accepted risks. Empty: not shown.
+    architecture_warnings: list[str] = Field(default_factory=list)
     gaps: list[str] = Field(default_factory=list)
     impact_unchecked: bool = False
     senior_involvement: list[str] = Field(default_factory=list)

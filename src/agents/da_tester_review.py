@@ -199,6 +199,10 @@ def check_files_match_plan(
 
 # A dropped wrong code test is saved as a warning line (it caps the label) but is not a zone.
 DROPPED_TEST_PREFIX = "Code test dropped as a wrong test"
+# Upgrade I B4: an architecture warning is saved the same way (it caps the label at Ready with
+# warnings, shows under its own heading, and is listed in the Handoff as an accepted risk).
+ARCH_PREFIX = "Architecture warning: "
+ARCH_HEADING = "Architecture warnings"
 
 
 def zone_warnings(zones: list[str]) -> list[str]:
