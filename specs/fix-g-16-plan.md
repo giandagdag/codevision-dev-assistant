@@ -219,6 +219,20 @@ reason box change nothing). Z3 reason for the extra file `da_developer_assistant
 the only place that can run the script without a duplicate output. Z4: all `tests/test_da_g[1-9]*.py`
 (479 passed); batches 1, 2, 3 and 5 run in full before code review.
 
+Step 7 (11 Dec): C8 draft. New store `da-question-draft` (`QUESTION_DRAFT_ID`, in the layout, memory)
+and one client-side callback `DRAFT_BODY` in `da_question_popup_callbacks.py`: Inputs options, text and
+key, State draft, Outputs options value, text value and the draft: one callback, so Dash accepted the
+ids as Input and Output together (the Decisions fallback was not needed). A real edit (an `input`
+event inside the card) is only timed; a card drawn (the key input fired) with the same key gets the
+draft written back, and for 1.5 s after that the draft is written back again if the server's empty box
+lands later, unless the user typed since; every other call saves the draft. Earlier tries failed
+because a blur `change` passed for an edit and because fast typing merged calls (a test caught
+that: typed text was cut to "1 a"); found with a console print, since removed. New test G16-11 (type, click Summary, redraw by
+`set_props('da-refresh')`, option and text are back); the Approach tab is still locked at that point of
+the flow, so the test uses Summary only. Z3: `da_developer_assistant_page.py` (one `dcc.Store` line and
+the id import). Z4: the G16 browser files, G13 popup browser tests, G15 redraw guard, R2 and R3: 24
+passed, then the step 6 and 7 browser tests again after the ruff fix.
+
 ## Code review log
 
 (Filled after step 9.)

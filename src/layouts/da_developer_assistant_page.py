@@ -51,6 +51,7 @@ from layouts.da_question_popup_layout import (
     CARD_HIDDEN,
     COMPOSER_SLOT_ID,
     HIDDEN,
+    QUESTION_DRAFT_ID,
     QUESTION_REOPEN_ID,
     reopen_button,
     send_hint,
@@ -216,6 +217,7 @@ def layout() -> list:
     return [
         dcc.Store(id=REFRESH_ID, data=0),
         dcc.Store(id=KEYS_ID),
+        dcc.Store(id=QUESTION_DRAFT_ID, storage_type="memory"),  # C8: the card's unsent draft
         dcc.Store(id=TAB_MEMORY_ID),
         dcc.Download(id=REPORT_FILE_ID),
         *workspace_hop_stores(),

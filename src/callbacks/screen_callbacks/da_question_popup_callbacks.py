@@ -23,6 +23,7 @@ from layouts.da_question_popup_layout import (
     COMPOSER_SLOT_ID,
     HIDDEN,
     QUESTION_BACK_ID,
+    QUESTION_DRAFT_ID,
     QUESTION_ERROR_ID,
     QUESTION_KEY_ID,
     QUESTION_LATER_ID,
@@ -78,6 +79,42 @@ if (seen && seen !== window.daCardSeen) {{
     if (pick) {{ pick.focus(); }}
 }} else if (!seen) {{ window.daCardSeen = ''; }}
 """
+
+# C8: the card remembers what was picked or typed and not yet sent. A user change saves the draft
+# with the question's key. When a card is drawn (the key input fired) and the saved key is the same
+# question, the draft is written back (a redraw); a different key means a new question, so the
+# server's values stand and become the new draft. One callback holds both jobs: Dash allows an id as
+# Input and Output together only inside one callback.
+DRAFT_BODY = """
+function(option, text, key, draft) {
+    const nothing = window.dash_clientside.no_update;
+    if (!window.daDraftListener) {
+        window.daDraftListener = true;
+        // the time of the user's last keystroke or pick inside the card ("change" on blur is left
+        // out: it comes with no new value)
+        document.addEventListener('input', function (event) {
+            const t = event.target;
+            if (t && t.closest && t.closest('#CARD_ID')) { window.daLastInput = Date.now(); }
+        }, true);
+    }
+    const now = Date.now();
+    const fired = window.dash_clientside.callback_context.triggered.map(t => t.prop_id);
+    // A card being drawn fires the key input (an edit never does).
+    const drawn = fired.some(id => id.startsWith('KEY_ID'));
+    const same = draft && draft.key === key;
+    const differs = same && (draft.option !== option || draft.text !== text);
+    // Drawing the card fires the callback again as the first restored value lands, and the
+    // server's empty box can arrive after it: for a moment after a restore, the draft is written
+    // again unless the user has typed since.
+    const settling = window.daRestoredAt && now - window.daRestoredAt < 1500
+        && !(window.daLastInput >= window.daRestoredAt);
+    if (same && (drawn || (settling && differs))) {
+        if (drawn) { window.daRestoredAt = now; }
+        return [draft.option, draft.text, nothing];
+    }
+    return [nothing, nothing, {key: key, option: option, text: text}];
+}
+""".replace("CARD_ID", QUESTION_MODAL_ID).replace("KEY_ID", QUESTION_KEY_ID)
 
 
 def handle_popup(next_clicks, back_clicks, option, text, state, refresh, settings, key=""):
@@ -154,6 +191,17 @@ def register_da_question_popup_callbacks(app, get_settings) -> None:
         State(STATE_ID, "data"),
         State(QUESTION_KEY_ID, "data"),
     )(lambda option, state, key: box_for_option(get_settings(), state, option, key))
+
+    app.clientside_callback(
+        DRAFT_BODY,
+        Output(QUESTION_OPTIONS_ID, "value"),
+        Output(QUESTION_TEXT_ID, "value"),
+        Output(QUESTION_DRAFT_ID, "data"),
+        Input(QUESTION_OPTIONS_ID, "value"),
+        Input(QUESTION_TEXT_ID, "value"),
+        Input(QUESTION_KEY_ID, "data"),
+        State(QUESTION_DRAFT_ID, "data"),
+    )
 
     # C3: Answer later and Reopen only flip two styles in the browser. Nothing is saved, so the
     # request revision stays right for the next Next or Back.

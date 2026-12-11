@@ -96,6 +96,26 @@ def test_g16_7_number_keys_pick_an_option_and_the_focus_starts_on_the_options(
     assert radios.nth(0).is_checked()
 
 
+def test_g16_11_the_draft_survives_tab_clicks_and_a_page_redraw(
+    make_live_page, settings, serve, monkeypatch  # noqa: F811
+):
+    page = _open_card(make_live_page, settings, serve, monkeypatch)
+    page.get_by_role("radio", name="Not needed").check()
+    box = page.get_by_label("Your reason (at least 10 characters)")
+    box.fill("a draft reason that is long enough")
+
+    page.get_by_role("tab", name="Summary").click()  # the other tabs are still locked here
+    assert page.locator("#da-question-modal").is_visible()
+
+    # a redraw from the server (as a poll makes) builds the card again with the saved values
+    page.evaluate("window.dash_clientside.set_props('da-refresh', {data: 99})")
+    page.wait_for_timeout(1500)
+    assert page.get_by_role("radio", name="Not needed").is_checked()
+    assert page.get_by_label("Your reason (at least 10 characters)").input_value() == (
+        "a draft reason that is long enough"
+    )
+
+
 def test_g16_7_keys_do_nothing_in_the_text_box_and_enter_does_not_send(
     make_live_page, settings, serve, monkeypatch  # noqa: F811
 ):
