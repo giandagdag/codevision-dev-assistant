@@ -310,6 +310,13 @@ the server side and the page buttons are tested. Z4 (steps 7 and 8, one run): ba
 pass 1 skip; batch 3 `[b-c]` 432 pass + 2 xpass, `[d-f]` 604 pass; batch 4 `[g-l]` 818 pass (R2, R3 inside),
 `[m-q]` 147 pass; batch 5 `[r-s]` 1082 pass, `[t-z]` + db 741 pass. 0 fail. Ruff clean. Smoke check passed.
 
+Step 9 (14 Dec): no source change needed. `_perform_finding_action` already bumps the refresh counter after
+Accept, and since step 6 both boxes read `handoff_state_of`, so the redraw gives C-S2. Tests added in
+`tests/test_da_g17_accept.py` (2 pass): G17-13 (accepting every open Should fix gives "Ready for handoff", no
+unlock line, request not handed off) and G17-17 (a second Accept is refused by the flow guard; the escalation
+lock and NOT_PASSING checks live in `handoff_state_of`/`findings_check`, pinned by steps 6 and 8 tests). Old
+tests changed: none. Files outside Touch: none (tests only).
+
 Old tests changed on purpose (each named when edited; see Step 4 and Step 5 above):
 - Step 6 and 7, spec C-S1b (v1.2, #148): any test that expects the "I'll fix it myself" button or the
   two separate lines under `_edit_buttons` (G15 P2 Must fix note plus the handoff line) is rewritten to
