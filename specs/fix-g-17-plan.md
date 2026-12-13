@@ -292,6 +292,24 @@ Old test changed on purpose: `test_da_refine_check.py::test_8_4` (spec C1: the o
 `src/agents/da_refine_edit.py` (one user line). The Z4 5-batch run for steps 7 and 8 is done once after
 step 8 (the same rule as steps 2 and 3); targeted runs of the touched files are green.
 
+Step 8 (14 Dec): built. `ready_for_handoff(settings, request_id, base_revision, facts, build_revision,
+now)` is the one server function (guard, compare, hand off, or save his edits as a Re-scan does in the same
+transaction and say `FOLDER_DIFFERS_LINE`); `final_check` is deleted with every caller, `h_checking` and
+`h_blocked_folder` are never written (older rows open like `h_start`, `HANDOFF_OPEN_STEPS`);
+`fingerprints_from_facts` moved to `da_handoff_checks.py`; Ready for handoff is a browser button
+(`handoff_ready`, JS key renamed, label unchanged in download mode with the hint "Asks you to upload your
+folder."); "Check my folder" and "Upload folder to check in" are gone; the server `ready` click is gone
+(old windows get PreventUpdate). Smoke check (`da_smoke_check.py` Handoff step) uses the new call; the new
+re-scanned-edit smoke path is step 10. Old tests changed on purpose (spec C6): `test_da_handoff_flow.py`
+(final_check tests become one-click tests; `facts_of_tested_code` helper), `test_da_handoff_screen.py`,
+`test_da_g17_pinned.py` (10-x rows), `test_da_screen_hints.py`, `test_da_g9_label_scan.py` (hint constants
+moved). New tests (in `tests/test_tmp_debug.py`): G17-15 (edit found, Run tests, second Ready hands off),
+G17-21 (no old word in C-S1, C-S2, C-S3). Not browser-run: the C8 permission prompt (G17-16) and the
+download upload (G17-20) are JS paths of the same `scan` and `upload` functions the old button used; only
+the server side and the page buttons are tested. Z4 (steps 7 and 8, one run): batch 1 687 pass; batch 2 867
+pass 1 skip; batch 3 `[b-c]` 432 pass + 2 xpass, `[d-f]` 604 pass; batch 4 `[g-l]` 818 pass (R2, R3 inside),
+`[m-q]` 147 pass; batch 5 `[r-s]` 1082 pass, `[t-z]` + db 741 pass. 0 fail. Ruff clean. Smoke check passed.
+
 Old tests changed on purpose (each named when edited; see Step 4 and Step 5 above):
 - Step 6 and 7, spec C-S1b (v1.2, #148): any test that expects the "I'll fix it myself" button or the
   two separate lines under `_edit_buttons` (G15 P2 Must fix note plus the handoff line) is rewritten to
