@@ -27,6 +27,7 @@ from agents import da_tester_flow as tester_flow
 from agents import da_workspace_flow as workspace_flow
 from agents.da_admin_index import storage_line
 from agents.da_ai_lock import is_busy, locked_call
+from agents.da_approach_questions import approach_questions, card_answers, card_index
 from agents.da_disabled_reasons import AI_WORKING, ANSWER_FIRST, off_line
 from agents.da_discover_flow import (
     add_hint_and_search,
@@ -543,6 +544,29 @@ def _with_popup(page: list, settings: Settings, view) -> list:
     return place_question_card(page, card, view.open_questions)
 
 
+CARD_AT_CHOICES = False  # G17 step 4: built and tested, switched on (then deleted) in step 5
+
+
+def _with_approach_card(page: list, settings: Settings, request_id: str, approach) -> list:
+    """G17 A1: at the `choices` step the design questions use the same card as Understand, in the
+    same place. Drafts picked earlier are shown again (A4)."""
+    if not CARD_AT_CHOICES or approach.step != "choices":
+        return page
+    state = approach_flow.get_card_state(settings, request_id)
+    questions = approach_questions(state)
+    if not questions:
+        return page
+    card = question_modal(questions, card_index(state), card_answers(state))
+    side = getattr(page[-1], "children", None) if page else None
+    if isinstance(side, list) and len(side) == 2:  # C9: grid = [chat, right panel]
+        block_step_buttons(side[1], ANSWER_FIRST)
+    chat = chat_box_of(page)
+    if chat is None:
+        return [*page, card]
+    block_step_buttons(chat.children[-1], ANSWER_FIRST)
+    return place_question_card(page, card, len(questions))
+
+
 def _draw_page(search: str | None, refresh: int | None):
     settings = get_settings()
     params = parse_qs((search or "").lstrip("?"))
@@ -614,6 +638,7 @@ def _draw_page(search: str | None, refresh: int | None):
                     handoff=handoff,
                 )
                 page = [*(dmc.Text(text, c="red", mb="sm") for text in notices), *page]
+                page = _with_approach_card(page, settings, request_id, approach)
                 return _with_popup(page, settings, view)  # G13 K3: the package question
             # A requirement lane runs Discover again; the Refine bar replaces its buttons.
             lane_bar = get_refine_bar(settings, request_id)

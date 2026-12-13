@@ -206,7 +206,23 @@ Steps 6 and 7 were asked for in the 13 Dec instruction, but they follow steps 4 
 plan and use the Part A card and the `handoff_state_of` code; they were NOT built out of order.
 This run built steps 1, 2 and 3 (the 3-step cap). Next: step 4.
 
-Old tests changed on purpose (each named when edited, with its spec line; none edited yet):
+Step 4 (13 Dec, second run): built. `Option.detail` and `Question.impact` (both default empty, Understand
+unchanged); `da_approach_questions.py` (`approach_questions`, `card_answers`, `card_index`, key prefix
+`approach:` + question text, kept stable when earlier answers are applied); `DraftAnswer`,
+`ApproachState.draft_answers`/`draft_index`; `flow.save_card_draft`, `flow.card_back` (server write, no AI
+call, own answers refused by `custom_answer_problem` before any save), `flow.get_card_state`; popup
+callbacks branch on the prefix (`_perform_popup`, `box_for_option`); one clientside callback keeps Next
+disabled and shows "Pick an answer" until a pick (approach keys only); `_with_approach_card` behind
+`CARD_AT_CHOICES = False`. Radio detail uses Mantine's `description`. New tests:
+`tests/test_da_g17_approach_card.py` (12 pass). Old test edited on purpose: `tests/test_da_workspace_screen.py`
+`test_register_attaches_the_workspace_hops` counts one more callback (spec A3, the Next-disabled one).
+Files outside Touch: none. Z4: batch 1 687 pass; batch 2 867 pass 1 skip; batch 3 `[b-c]` 432 pass + 2
+xpass, `[d-f]` 604 pass; batch 4 `[g-l]` 811 pass (R2 and R3 inside), `[m-q]` 147 pass; batch 5 `[r-s]` 1082
+pass, `[t-z]` + db 740 pass and 1 fail (the callback count above, fixed, file re-run 28 pass). Ruff clean.
+Smoke check passed. Not browser-run in this step: the card is not drawn on the page yet (step 5), so the
+clientside Next callback is proved in a browser in step 5.
+
+Old tests changed on purpose (each named when edited, with its spec line; one edited so far, see Step 4):
 - Step 6 and 7, spec C-S1b (v1.2, #148): any test that expects the "I'll fix it myself" button or the
   two separate lines under `_edit_buttons` (G15 P2 Must fix note plus the handoff line) is rewritten to
   the C-S1b set and the single merged line (test G17-24). Each test is named here when found.

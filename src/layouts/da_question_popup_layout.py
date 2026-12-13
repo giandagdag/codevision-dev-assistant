@@ -22,6 +22,7 @@ QUESTION_REOPEN_ID = "da-question-reopen"
 QUESTION_LATER_ID = "da-question-later"
 QUESTION_KEY_ID = "da-question-key"
 QUESTION_DRAFT_ID = "da-question-draft"  # C8: option and text typed but not yet sent
+QUESTION_HINT_ID = "da-question-hint"  # G17 A3: "Pick an answer" while nothing is picked
 COMPOSER_SLOT_ID ="da-composer-slot"  # G16: the composer, hidden while the card shows
 HIDDEN = {"display": "none"}  # the composer slot while the card shows
 CARD_SHOWN = da_styles.QUESTION_CARD
@@ -37,6 +38,7 @@ OWN_BOX_LABEL = "Your own answer"
 HELP_BOX_LABEL = "Note for the senior (optional)"
 DETAIL_LABEL = "Suggested wording"
 REOPEN_LABEL = "Answer the open questions ({count})"
+PICK_HINT = "Pick an answer"
 SEND_HINT = "Answer the {count} open questions first"
 SEND_HINT_ONE = "Answer the open question first"
 
@@ -97,6 +99,9 @@ def question_modal(
     body = [
         dcc.Store(id=QUESTION_KEY_ID, data=question.key),  # G13 Q1: answers go to this question
         dmc.Text(question.text, id="da-question-body", size="sm", fw=600, mb="xs"),
+        dmc.Text(question.impact, size="xs", c=da_styles.MUTED, mb="xs")
+        if question.impact.strip()
+        else None,
         dmc.Text(f"{DETAIL_LABEL}: {question.detail}", size="sm", mb="xs")
         if question.detail.strip()
         else None,
@@ -104,11 +109,16 @@ def question_modal(
             id=QUESTION_OPTIONS_ID,
             value=shown.label if shown is not None else None,
             children=dmc.Stack(
-                [dmc.Radio(label=o.shown, value=o.label) for o in question.options], gap="xs"
+                [
+                    dmc.Radio(label=o.shown, value=o.label, description=o.detail or None)
+                    for o in question.options
+                ],
+                gap="xs",
             ),
         ),
         _text_box(chosen, answer),
         dmc.Text(error, id=QUESTION_ERROR_ID, c="red", size="sm", mt="xs"),
+        dmc.Text("", id=QUESTION_HINT_ID, size="xs", c=da_styles.MUTED),
         dmc.Group(
             [
                 dmc.Button(ANSWER_LATER_LABEL, id=QUESTION_LATER_ID, variant="subtle"),

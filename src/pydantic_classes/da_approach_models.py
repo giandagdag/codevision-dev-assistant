@@ -221,6 +221,14 @@ class TestPlanVersion(_Shape):
 # --- the working state and the view ---
 
 
+class DraftAnswer(_Shape):
+    """G17 A4: one design answer picked in the question card, kept until Finish."""
+
+    question: str
+    option: str
+    text: str = ""
+
+
 class ApproachState(_Shape):
     """The working state of one request in Approach (a row in da_approach_state)."""
 
@@ -241,6 +249,9 @@ class ApproachState(_Shape):
     revision: int = Field(default=1, ge=1)
     # Upgrade I B1: the developer's component choice per planned file path.
     placements: dict[str, str] = Field(default_factory=dict)
+    # G17 A4: answers picked in the card and not yet applied; empty in rows saved before G17.
+    draft_answers: list[DraftAnswer] = Field(default_factory=list)
+    draft_index: int = Field(default=0, ge=0)
 
 
 class GateCheck(_Shape):

@@ -43,6 +43,7 @@ from agents.da_approach_checks import (
     scope_problem_paths,
 )
 from agents.da_approach_placement import resolved_placements, where_line
+from agents.da_approach_questions import approach_questions
 from agents.da_approach_reasons import REJECTED_FOOTER, kept_problems
 from agents.da_discover_flow import INDEX_NOW_AVAILABLE_LINE, search_again_offered
 from agents.da_error_text import how_errors_are_reported
@@ -52,6 +53,7 @@ from agents.da_escalation_triggers import get_help, out_of_scope_approach
 from agents.da_guidance import USED_APPROACH, take_guidance
 from agents.da_index_builds import current_build
 from agents.da_llm_client import LLMClient, LLMClientError
+from agents.da_question_popup import APPROACH_PREFIX, answer_problem
 from agents.da_refine_hooks import approach_lane_plan_of, finish_revision, revision_plan_of
 from agents.da_tester_agent import (
     CASE_STEP,
@@ -106,6 +108,7 @@ from pydantic_classes.da_approach_models import (
     ApproachStep,
     ApproachVersion,
     ApproachView,
+    DraftAnswer,
     TestCase,
     TestPlanVersion,
 )
@@ -173,7 +176,8 @@ TYPING_PROMPTS: dict[str, str] = {
     "tests": "Type a test case in plain words, then press Add a test case.",
 }
 SEND_LABELS: dict[str, str] = {"review": "Change something", "tests": "Add a test case"}
-START_FAILED_NOTE = "The plan could not be made. Press Try again"
+CARD_QUESTION_GONE = "This question is not open any more. The page will show what is open now."
+START_FAILED_NOTE ="The plan could not be made. Press Try again"
 START_LEGACY_NOTE = "Press Proceed to Approach to plan how it will be built"
 CASE_CAP_MESSAGE = (
     f"You already added {MAX_DEVELOPER_CASES} test cases of your own. That is the limit."
@@ -307,6 +311,56 @@ def choose_design_option(
             f"{', '.join([*pending.button_labels(), HELP_DECIDING_OPTION])}."
         )
     return get_approach_view(settings, request_id)
+
+
+def save_card_draft(
+    settings: Settings,
+    request_id: str,
+    key: str,
+    option: str,
+    text: str,
+    base_revision: int,
+    now: datetime | None = None,
+) -> None:
+    """G17 A4: Next in the question card. Keeps the pick as a draft and moves to the next question.
+    No AI call: the answers are applied together at Finish. A bad own answer is refused before
+    anything is saved, so the card stays on its question."""
+    now = now or datetime.now(UTC)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        state = turn.state
+        questions = approach_questions(state)
+        index = next((i for i, q in enumerate(questions) if q.key == key), -1)
+        if index < 0:
+            raise ApproachError(CARD_QUESTION_GONE)
+        problem = answer_problem(questions[index], option, text)
+        if problem:
+            raise ApproachError(problem)
+        own = next(o for o in questions[index].options if o.label == option).own
+        if own and (problem := custom_answer_problem(text)):
+            raise ApproachError(problem)
+        asked = questions[index].key.removeprefix(APPROACH_PREFIX)
+        kept = [d for d in state.draft_answers if d.question != asked]
+        typed = text.strip() if own else ""
+        state.draft_answers = [*kept, DraftAnswer(question=asked, option=option, text=typed)]
+        state.draft_index = min(index + 1, len(questions) - 1)
+
+
+def get_card_state(settings: Settings, request_id: str) -> ApproachState | None:
+    """G17 A1: the working state the question card is drawn from (None before Approach starts)."""
+    with open_db(settings.db_path) as conn:
+        ensure_approach_tables(conn)
+        return read_approach_state(conn, request_id)
+
+
+def card_back(
+    settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
+) -> None:
+    """G17 A4: Back in the question card (a server write like Next, no AI call)."""
+    now = now or datetime.now(UTC)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        if turn.state.step != "choices":
+            raise ApproachError(CARD_QUESTION_GONE)
+        turn.state.draft_index = max(turn.state.draft_index - 1, 0)
 
 
 def submit_text(
