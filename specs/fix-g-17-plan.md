@@ -1,4 +1,4 @@
-# Fix G17 plan (spec `specs/fix-g-17.md` v1.1)
+# Fix G17 plan (spec `specs/fix-g-17.md` v1.2)
 
 Branch `phase-g-fix-17`, cut from `auto/phases-7-10` (G16 merged, PR #146). Commit subjects "G17 step N".
 Runs of at most 3 steps; each step is committed and pushed to `phase-g-fix-17`. Tests use the `fake`
@@ -85,8 +85,8 @@ Build on what exists (reuse), read in this planning pass:
   a finished tested run (not `last_tested_build`, which moves back after a Restore). Restore shows
   when there is more than one tested version and that newest one has kind `check` (his edits) or
   `refine` (an AI rebuild). After a Restore the set that was put back is not "newest", so by this
-  reading Restore hides again after a restore; if Gian wants it kept, it is a one-line change. This is
-  the plain reading of C5 and is noted in the PR body.
+  reading (review round 2) a restore writes no new build number, so the newest tested version stays the
+  same and Restore stays shown after a restore. A test proves it. Noted in the PR body.
 - **Finish detail (F5).** `apply_card_answers` reads the Approach revision again before each answer
   (each turn raises it). `_answer_choice` gets a `quiet` flag that suppresses both the
   `turn.say("developer", choice)` line and the next-question `_ask_text` line. If the settle call
@@ -103,9 +103,15 @@ Build on what exists (reuse), read in this planning pass:
   Understand card keeps its preselected Recommended option.
 - **Browser check for B2 (FYI).** The Playwright check of the button colours is required, not
   optional: if the harness cannot run it, step 3 stops and says so.
-- Questions for Gian: **#147** (Z1: one baseline test is red before any G17 code) and **#148** (do the
-  three edit buttons and the Must fix note stay in C-S1). Open decisions D1 and D2 are decided in the
-  spec.
+- Questions for Gian: **#147** and **#148** are both answered (see Open questions). D1 and D2 are
+  decided in the spec.
+- Round 2 Should fix, applied in step 6: remove `_lead_with_must_fix` line 256 in `da_refine_actions.py`
+  (it hides "My edit is right" when tests pass but a Must fix is open; C-S1b keeps it, 5 buttons, test
+  G17-24 covers that case). Tests that expect `fix_myself` are in step 6's Touch:
+  `tests/test_da_refine_actions.py` (lines ~87, 96, 189-199); `tests/test_da_refine_check.py:180-185`
+  stays in step 7. The `fix_myself` server action and `rflow.fix_myself` stay for old windows (like
+  `CHOOSE_KEY`); only the button goes. The one line when a C2 run really failed its tests: the existing
+  `NOT_PASSING_LINE` merged with the handoff line (single line; chosen here, spec gives no other text).
 
 ## Plan review
 
@@ -116,12 +122,23 @@ Decisions and the step rows. FYI items applied (Next disabled for approach keys 
 check is required; the `approach:` key prefix is kept and explained). Round 2 (the one allowed fix
 round) is run after #147 is answered, because Z1 stops the build first.
 
+Round 2 (13 Dec, after #147 and #148 were answered and spec v1.2 was committed): **APPROVED, 0 Must
+fix.** Should fix items applied (Decisions: Restore wording, step 4 wording, step 6 `_lead_with_must_fix`
+and `fix_myself` tests; FYI: header v1.2, questions answered). Plan is approved; build may start.
+
+## Known baseline red (#147, option A)
+
+`tests/test_da_admin_screens_browser.py::test_g1_8_capability_map_pictures` is red on the untouched
+branch (before G17) and G17 does not touch the capability map; it is fixed separately as Fix G18. It is
+listed as red **before** (Z1 table below) and **after** (final run) in this plan and in the PR body.
+Any other red test still stops the build (Z1).
+
 ## Z1 baseline (untouched branch)
 
 | Batch | Command | Pass | Fail | Skip |
 |---|---|---|---|---|
 | 1 | `pytest tests/ops` | 687 | 0 | 0 |
-| 2 | `pytest tests/test_da_a*.py` | 866 | **1** | 1 |
+| 2 | `pytest tests/test_da_a*.py` | 866 | **1** (the known red #147, `test_g1_8_capability_map_pictures`) | 1 |
 | 3 | `pytest tests/test_da_[b-f]*.py` | | | |
 | 4 | `pytest tests/test_da_[g-q]*.py` | | | |
 | 5 | `pytest tests/test_da_[r-z]*.py tests/test_db_tbl_*.py` | | | |
@@ -135,9 +152,9 @@ round) is run after #147 is answered, because Z1 stops the build first.
 | 1 | **Z1 baseline.** Full pytest in 5 batches on the untouched branch; counts above. No code change | this plan | counts |
 | 2 | **Z2 characterisation + old-data rows.** New tests that pass on untouched source: Approach `choices` step (buttons, prompt, one settle call after the last answer, help waits, custom answer rules), `make_refine_box` (8-1/8-2/8-12), `make_handoff_box` (10-1 to 10-10), the G16 card (G16-1 to G16-12 mapped to the existing tests; gaps filled). Old-data rows (G17-19): the five shapes of the spec table are built as helpers in `tests/da_old_shapes.py` (not in the pinned-size pack), and each shape gets a test that only checks it loads (green now). The assertion of how each opens is added in the step that builds it: choices card row in step 5, `h_start`/`h_blocked_findings`/`h_checking`/`h_blocked_folder` and re-scanned-edits rows in steps 6 and 8 (plan review F11) | `tests/test_da_g17_pinned.py`, `tests/da_old_shapes.py`, `tests/test_da_g17_old_shapes.py`, this plan | green on untouched source |
 | 3 | **Part B (B1 to B4).** `USE_BODY` writes `'Use /' + chip.name`; same callback sets both buttons' style (Use filled, Choose light); no tooltip | `src/callbacks/screen_callbacks/da_workspace_callbacks.py`, `tests/test_da_g17_workspace_buttons.py` (string + Playwright if the harness allows) | G17-6 |
-| 4 | **Part A1 to A3 and A4 (drafts only): the card for design choices, buttons kept.** `Option.detail`; `da_approach_questions.py`; the card is drawn at `choices` **next to** the existing choice buttons, which stay until step 5 (plan review F4: the page stays usable after every pushed step); Next/Back save drafts with no AI call; Next disabled until a pick (approach keys only); `ApproachState.draft_answers`/`draft_index` (empty by default). So that no half-working screen is pushed, step 4 does not draw the card on the page yet: the card builder and the draft functions exist and are tested by unit tests, and the page callbacks that draw it are switched on in step 5 (a module constant `CARD_AT_CHOICES = False` in `da_developer_assistant_page_callbacks.py` that step 5 sets to True and then deletes) | `src/agents/da_question_popup.py` (one field), `src/agents/da_approach_questions.py` (new), `src/layouts/da_question_popup_layout.py`, `src/pydantic_classes/da_approach_models.py`, `src/agents/da_approach_flow.py` (draft save/read), `src/callbacks/screen_callbacks/da_developer_assistant_page_callbacks.py`, `src/callbacks/screen_callbacks/da_question_popup_callbacks.py` (`box_for_option`, `_perform_popup`: approach branch), tests (unit: card built, drafts saved and read, old rows load) | G17-3 (drafts kept, no AI call) |
+| 4 | **Part A1 to A3 and A4 (drafts only): the card for design choices, buttons kept.** `Option.detail`; `da_approach_questions.py`; the existing choice buttons stay untouched until step 5 (plan review F4: the page stays usable after every pushed step); Next/Back save drafts with no AI call; Next disabled until a pick (approach keys only); `ApproachState.draft_answers`/`draft_index` (empty by default). So that no half-working screen is pushed, step 4 does not draw the card on the page yet: the card builder and the draft functions exist and are tested by unit tests, and the page callbacks that draw it are switched on in step 5 (a module constant `CARD_AT_CHOICES = False` in `da_developer_assistant_page_callbacks.py` that step 5 sets to True and then deletes) | `src/agents/da_question_popup.py` (one field), `src/agents/da_approach_questions.py` (new), `src/layouts/da_question_popup_layout.py`, `src/pydantic_classes/da_approach_models.py`, `src/agents/da_approach_flow.py` (draft save/read), `src/callbacks/screen_callbacks/da_developer_assistant_page_callbacks.py`, `src/callbacks/screen_callbacks/da_question_popup_callbacks.py` (`box_for_option`, `_perform_popup`: approach branch), tests (unit: card built, drafts saved and read, old rows load) | G17-3 (drafts kept, no AI call) |
 | 5 | **Part A4 to A6: Finish and the switch-over.** `apply_card_answers` (F5 detail in Decisions), one "Your answers:" message, one settle call, help stops processing and keeps later drafts, own-answer error line. The flag turns on: `_screen_for` drops the choice buttons and the prompt at `choices`; the card shows (G17-1) | `src/agents/da_approach_flow.py`, `src/callbacks/screen_callbacks/da_question_popup_callbacks.py`, `src/callbacks/screen_callbacks/da_developer_assistant_page_callbacks.py`, `src/layouts/da_question_popup_layout.py`, `tests/test_da_g17_approach_card.py`; old tests changed on purpose (spec A1, A6): `tests/test_da_approach_screen.py`, `tests/test_da_approach_flow_choices.py` (the choice buttons at `choices`; each edit named in Notes) | G17-1, G17-2, G17-4, G17-5 |
-| 6 | **Part C screen decision (C-S1/2/3, C5, C11).** Waits on #148 for the C-S1 button set. Constants (`READY_LABEL`, `RUN_TESTS_LABEL`, `DISCARD_LABEL`, `HANDOFF_LOCKED_LINE`, `NO_CHANGES_MADE_LINE`, `FOLDER_DIFFERS_LINE`, `HANDOFF_HINT`); `handoff_state_of`; `make_refine_box` and `make_handoff_box` use it; hidden-not-disabled buttons; Restore shown per C5 (the restore buttons come from `_restore_buttons` and `get_bar` in `da_refine_actions.py`, so that file is here, plan review F8) | `src/agents/da_handoff_screen.py`, `src/agents/da_refine_screen.py`, `src/agents/da_refine_actions.py`, `src/agents/da_refine_flow.py` (labels), `src/agents/da_handoff_flow.py` (constants), `src/layouts/da_developer_assistant_page.py` (`_build_bar`), old tests that hold the old words, each named in Notes with its spec line: `tests/test_da_handoff_screen.py`, `tests/test_da_refine_screen.py`, `tests/test_da_refine_restore_bar.py`, `tests/test_da_g15_restore_bar.py`, `tests/test_da_g15_pinned.py`, `tests/test_da_g15_old_shapes.py`, `tests/test_da_screen_hints.py` | G17-7, G17-18 |
+| 6 | **Part C screen decision (C-S1/2/3, C-S1b, C5, C11).** #148 is answered: C-S1b (spec v1.2): Re-scan, Fix my edit, My edit is right, Restore (per C5), Get help; "I'll fix it myself" button removed; one merged line under the buttons (G15 P2 note + handoff line); the G15 P1 confirm kept; test G17-24. Constants (`READY_LABEL`, `RUN_TESTS_LABEL`, `DISCARD_LABEL`, `HANDOFF_LOCKED_LINE`, `NO_CHANGES_MADE_LINE`, `FOLDER_DIFFERS_LINE`, `HANDOFF_HINT`); `handoff_state_of`; `make_refine_box` and `make_handoff_box` use it; hidden-not-disabled buttons; Restore shown per C5 (the restore buttons come from `_restore_buttons` and `get_bar` in `da_refine_actions.py`, so that file is here, plan review F8) | `src/agents/da_handoff_screen.py`, `src/agents/da_refine_screen.py`, `src/agents/da_refine_actions.py`, `src/agents/da_refine_flow.py` (labels), `src/agents/da_handoff_flow.py` (constants), `src/layouts/da_developer_assistant_page.py` (`_build_bar`), old tests that hold the old words, each named in Notes with its spec line: `tests/test_da_handoff_screen.py`, `tests/test_da_refine_screen.py`, `tests/test_da_refine_actions.py`, `tests/test_da_refine_restore_bar.py`, `tests/test_da_g15_restore_bar.py`, `tests/test_da_g15_pinned.py`, `tests/test_da_g15_old_shapes.py`, `tests/test_da_screen_hints.py` | G17-7, G17-18, G17-24 |
 | 7 | **C1 to C4: Re-scan, Run tests, Discard, Restore.** "No changes made" line; `RUN_TESTS_LABEL`; clean = tests pass and no open fixes (C9); Discard as its own button with the restore preview as confirm; "Undo my edits" leaves the picker | `src/agents/da_refine_flow.py`, `src/agents/da_refine_actions.py`, `src/agents/da_build_loop.py` only if the clean test needs it (Notes), page layout and callbacks of the Refine buttons, old tests that hold the old words: `tests/test_da_refine_e2e.py`, `tests/test_da_refine_check.py`, `tests/test_da_poll_browser.py`, `tests/test_da_refine_restore_bar.py` (each edit named in Notes with its spec line), new tests | G17-8 to G17-12, G17-23 |
 | 8 | **C6, C8: Ready for handoff in one click.** One server function taking `FolderFacts` (Decisions F1); browser button reads the planned files (Reconnect path first; download mode opens the upload); equal hands off, different saves scanned edits and goes to C-S3; `h_checking`, `final_check` and "Check my folder" removed with every caller, including the smoke check (F6) | `src/agents/da_handoff_flow.py`, `src/agents/da_handoff_screen.py`, `src/callbacks/screen_callbacks/da_handoff_callbacks.py`, `src/callbacks/screen_callbacks/da_workspace_callbacks.py`, `src/web/da_workspace.js`, `src/layouts/da_developer_assistant_page.py`, `src/da_smoke_check.py` (lines 745, 753: the Handoff call only), old tests: `tests/test_da_handoff_flow.py`, `tests/test_da_handoff_storage.py`, `tests/test_da_handoff_screen.py`, `tests/test_da_refine_e2e.py` (each edit named in Notes), new tests | G17-14 to G17-17, G17-20, G17-21 (no old word anywhere on the page) |
 | 9 | **C7, C10: Accept clears the screen, guards kept.** Accept on the last open finding gives C-S2 with no reload; escalation lock and NOT_PASSING checked | `src/callbacks/screen_callbacks/da_developer_assistant_page_callbacks.py` (the Accept callback near line 960, calls `tester_flow.accept_finding`), tests | G17-13, G17-17 |
@@ -148,7 +165,7 @@ the reviewer prompt: "Does this change the behaviour of anything this spec does 
 
 ## Open questions
 
-None yet.
+None open. #147 answered (option A, known red). #148 answered (C-S1b, middle option).
 
 ## Notes
 
@@ -157,3 +174,11 @@ Step 1 (13 Dec): **STOPPED by Z1.** Batch 2 has one red test on the untouched br
 the map crumb never shows " > " within 15 s, line 159). It failed in the batch and again alone, so it
 is not a flake. No G17 code exists. Opened #147 (needs-gian, recommendation: keep it as a known red
 and go on). Batches 3 to 5 were not run. No build step is started until #147 is answered.
+
+Step 1 resumed (13 Dec): #147 answered option A (known red, see above). Batches 3 to 5 run next.
+
+Old tests changed on purpose (each named when edited, with its spec line; none edited yet):
+- Step 6 and 7, spec C-S1b (v1.2, #148): any test that expects the "I'll fix it myself" button or the
+  two separate lines under `_edit_buttons` (G15 P2 Must fix note plus the handoff line) is rewritten to
+  the C-S1b set and the single merged line (test G17-24). Each test is named here when found.
+- Other changes: named per step as in the step rows.
