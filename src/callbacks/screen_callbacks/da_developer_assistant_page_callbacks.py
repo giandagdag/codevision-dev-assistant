@@ -544,13 +544,10 @@ def _with_popup(page: list, settings: Settings, view) -> list:
     return place_question_card(page, card, view.open_questions)
 
 
-CARD_AT_CHOICES = False  # G17 step 4: built and tested, switched on (then deleted) in step 5
-
-
 def _with_approach_card(page: list, settings: Settings, request_id: str, approach) -> list:
     """G17 A1: at the `choices` step the design questions use the same card as Understand, in the
     same place. Drafts picked earlier are shown again (A4)."""
-    if not CARD_AT_CHOICES or approach.step != "choices":
+    if approach.step != "choices":
         return page
     state = approach_flow.get_card_state(settings, request_id)
     questions = approach_questions(state)
@@ -638,7 +635,8 @@ def _draw_page(search: str | None, refresh: int | None):
                     handoff=handoff,
                 )
                 page = [*(dmc.Text(text, c="red", mb="sm") for text in notices), *page]
-                page = _with_approach_card(page, settings, request_id, approach)
+                if view.open_questions == 0:  # one card at a time: a package question comes first
+                    page = _with_approach_card(page, settings, request_id, approach)
                 return _with_popup(page, settings, view)  # G13 K3: the package question
             # A requirement lane runs Discover again; the Refine bar replaces its buttons.
             lane_bar = get_refine_bar(settings, request_id)

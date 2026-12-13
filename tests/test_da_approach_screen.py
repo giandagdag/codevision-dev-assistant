@@ -155,7 +155,8 @@ def test_the_composer_opens_the_text_box_only_where_the_step_takes_text(settings
     proposed(settings, request_id)
     tree = draw(settings, request_id)
     assert by_id(tree, page.TEXT_ID).disabled is False
-    assert by_id(tree, page.TEXT_ID).placeholder == "Other, type here"
+    # G17 A1: the question card is drawn over the composer, whose box shows the card's hint
+    assert by_id(tree, page.TEXT_ID).placeholder == "Answer the open question first"
     assert labels(tree) == ["Existing upload screen", "New upload screen", "I need help deciding"]
 
     view = flow.get_approach_view(settings, request_id)

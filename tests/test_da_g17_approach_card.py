@@ -11,9 +11,11 @@ from callbacks.screen_callbacks.da_question_popup_callbacks import (
     perform_popup,
 )
 from db_table_functions.db_tbl_da_approach import ApproachError
-from layouts.da_question_popup_layout import QUESTION_NEXT_ID, question_modal
+from layouts.da_developer_assistant_page import CHOICE_TYPE
+from layouts.da_question_popup_layout import QUESTION_MODAL_ID, QUESTION_NEXT_ID, question_modal
 from pydantic_classes.da_approach_models import ApproachState
-from tests.da_approach_play import Tweaked, discovery_confirmed_id, proposed
+from tests.da_approach_play import Tweaked, discovery_confirmed_id, proposed, texts
+from tests.da_tree import all_text, by_id, components
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
 
@@ -75,14 +77,19 @@ def test_no_questions_outside_the_choices_step():
     assert approach_questions(ApproachState(request_id="CVDA-2026-0001")) == []
 
 
-def test_the_card_draws_title_detail_and_waits_for_a_pick(settings, request_id, view):
+def test_the_card_draws_title_full_text_and_waits_for_a_pick(settings, request_id):
+    longer = "Reuse the existing upload screen and add the new column to its table " + "x" * 120
+    proposed(settings, request_id, lambda d: d["design_choices"][0].update(
+        options=[longer, "New upload screen"]
+    ))
     state = state_of(settings, request_id)
     card = question_modal(approach_questions(state), card_index(state), card_answers(state))
 
     parts = list(walk(card))
     radios = [p for p in parts if type(p).__name__ == "Radio"]
-    assert "Question 1 of 2" in [getattr(p, "children", None) for p in parts]
-    assert all(r.description for r in radios[:2])
+    assert "Question 1 of 1" in [getattr(p, "children", None) for p in parts]
+    assert radios[0].description == longer  # A2: the full text under the cut label
+    assert radios[1].description is None  # a short option says it all in its label
     group = next(p for p in parts if type(p).__name__ == "RadioGroup")
     assert group.value is None  # nothing preselected
     assert any(getattr(p, "id", None) == QUESTION_NEXT_ID for p in parts)
@@ -178,15 +185,126 @@ def test_drafts_survive_a_redraw_and_the_old_buttons_still_work(settings, reques
     assert settle.prompts == [] and again.step == "choices"
 
 
-def test_the_card_is_not_drawn_until_step_5_switches_it_on(settings, request_id, view, monkeypatch):
-    page = ["page"]
+def test_the_page_draws_the_card_at_choices_and_blocks_the_old_buttons(
+    settings, request_id, view, monkeypatch
+):
+    monkeypatch.setattr(page_cb, "get_settings", lambda: settings)
 
-    assert page_cb.CARD_AT_CHOICES is False
-    assert page_cb._with_approach_card(page, settings, request_id, view) is page
+    tree = page_cb.show_page(f"?request={request_id}", 0)
 
-    monkeypatch.setattr(page_cb, "CARD_AT_CHOICES", True)
-    approach_cut = view.model_copy(update={"step": "review"})
-    assert page_cb._with_approach_card(page, settings, request_id, approach_cut) is page
+    assert by_id(tree, QUESTION_MODAL_ID) is not None
+    assert "Question 1 of 2" in all_text(tree)
+    old = [
+        b for b in components(tree, "Button")
+        if isinstance(getattr(b, "id", None), dict) and b.id["type"] == CHOICE_TYPE
+    ]
+    # the card is the way to answer (A1); the help button stays on, as in G16 (#144 B)
+    assert old and all(b.disabled for b in old if all_text(b) != HELP_CHOICE)
+    assert [b.disabled for b in old][:2] == [True, True]
+
+
+def test_the_page_draws_no_card_after_the_choices_step(settings, request_id, view, monkeypatch):
+    monkeypatch.setattr(page_cb, "get_settings", lambda: settings)
+    for answer in (EXISTING, "All sheets"):
+        view = flow.choose_design_option(
+            settings, request_id, answer, view.revision, generator=Tweaked("settle")
+        )
+
+    tree = page_cb.show_page(f"?request={request_id}", 0)
+
+    assert view.step == "review" and "Question 1 of" not in all_text(tree)
+
+
+def answer_messages(view):
+    return [t for t in texts(view, "developer") if t.startswith("Your answers:")]
+
+
+def finish(settings, request_id, picks, generator=None):
+    """Next on each question in turn with (option, text) picks; Finish is the last Next."""
+    for option, text in picks:
+        state = state_of(settings, request_id)
+        key = approach_questions(state)[state.draft_index].key
+        flow.card_next(
+            settings, request_id, key, option, text, state.revision, generator=generator
+        )
+    return flow.get_approach_view(settings, request_id)
+
+
+def test_finish_makes_one_settle_call_and_one_chat_message(settings, request_id, view):
+    settle = Tweaked("settle")
+
+    done = finish(settings, request_id, [(EXISTING, ""), ("All sheets", "")], settle)
+
+    assert len(settle.prompts) == 1 and done.step == "review"
+    mine = answer_messages(done)
+    assert len(mine) == 1 and EXISTING not in texts(done, "developer")  # no line per answer
+    assert "Which sheets are read?: All sheets" in mine[0]  # the full text, not only the label
+    assert len(done.approach.decisions) == 2 and done.approach.decisions[1].choice == "All sheets"
+    assert state_of(settings, request_id).draft_answers == []
+
+
+def test_next_before_the_last_question_makes_no_settle_call(settings, request_id, view):
+    settle = Tweaked("settle")
+
+    done = finish(settings, request_id, [(EXISTING, "")], settle)
+
+    assert settle.prompts == [] and done.step == "choices"
+    assert answer_messages(done) == []  # nothing is said until Finish
+
+
+def test_an_own_answer_is_applied_and_marked_in_the_message(settings, request_id, view):
+    done = finish(
+        settings, request_id, [(EXISTING, ""), (OWN_ANSWER, "Only the first sheet")],
+        Tweaked("settle"),
+    )  # fmt: skip
+
+    assert "Only the first sheet (my own answer)" in answer_messages(done)[0]
+    assert [d.custom for d in done.approach.decisions] == [False, True]
+
+
+def test_help_on_the_first_question_applies_nothing_and_keeps_the_later_draft(
+    settings, request_id, view
+):
+    settle = Tweaked("settle")
+
+    done = finish(settings, request_id, [(HELP_CHOICE, ""), ("All sheets", "")], settle)
+
+    state = state_of(settings, request_id)
+    assert settle.prompts == [] and done.step == "choices" and done.open_item
+    assert len(state.pending_choices) == 2 and len(state.decisions) == 0
+    assert [d.option for d in state.draft_answers] == [HELP_CHOICE, "All sheets"]
+
+
+def test_help_on_the_last_question_applies_the_answers_before_it(settings, request_id, view):
+    settle = Tweaked("settle")
+
+    done = finish(settings, request_id, [(EXISTING, ""), (HELP_CHOICE, "")], settle)
+
+    state = state_of(settings, request_id)
+    assert settle.prompts == [] and done.open_item
+    assert len(state.decisions) == 1 and len(state.pending_choices) == 1
+    assert len(answer_messages(done)) == 1
+
+
+def test_a_failed_settle_keeps_the_last_answer_as_a_draft_and_the_others_saved(
+    settings, request_id, view
+):
+    bad = Tweaked("settle", lambda data: data["design_choices"].append(SECOND))
+    finish(settings, request_id, [(EXISTING, "")])
+    state = state_of(settings, request_id)
+    key = approach_questions(state)[state.draft_index].key
+
+    with pytest.raises(ApproachError, match="press Finish to try again"):
+        flow.card_next(settings, request_id, key, "All sheets", "", state.revision, generator=bad)
+
+    after = state_of(settings, request_id)
+    assert len(after.decisions) == 1 and len(after.pending_choices) == 1
+    assert [d.option for d in after.draft_answers] == ["All sheets"]  # only the last is a draft
+    assert after.step == "choices"
+    done = flow.card_next(  # the retry is one Finish again
+        settings, request_id, key, "All sheets", "", after.revision, generator=Tweaked("settle")
+    )
+    assert done is None and state_of(settings, request_id).step == "review"
 
 
 def test_an_old_row_without_drafts_loads_empty(settings, request_id, view):

@@ -110,7 +110,12 @@ def question_modal(
             value=shown.label if shown is not None else None,
             children=dmc.Stack(
                 [
-                    dmc.Radio(label=o.shown, value=o.label, description=o.detail or None)
+                    # the full text, only when it says more than the label (a short option has none)
+                    dmc.Radio(
+                        label=o.shown,
+                        value=o.label,
+                        description=o.detail if o.detail != o.label else None,
+                    )
                     for o in question.options
                 ],
                 gap="xs",

@@ -43,7 +43,7 @@ from agents.da_approach_checks import (
     scope_problem_paths,
 )
 from agents.da_approach_placement import resolved_placements, where_line
-from agents.da_approach_questions import approach_questions
+from agents.da_approach_questions import approach_questions, card_answers, question_key
 from agents.da_approach_reasons import REJECTED_FOOTER, kept_problems
 from agents.da_discover_flow import INDEX_NOW_AVAILABLE_LINE, search_again_offered
 from agents.da_error_text import how_errors_are_reported
@@ -53,7 +53,7 @@ from agents.da_escalation_triggers import get_help, out_of_scope_approach
 from agents.da_guidance import USED_APPROACH, take_guidance
 from agents.da_index_builds import current_build
 from agents.da_llm_client import LLMClient, LLMClientError
-from agents.da_question_popup import APPROACH_PREFIX, answer_problem
+from agents.da_question_popup import APPROACH_PREFIX, OWN_ANSWER, answer_problem
 from agents.da_refine_hooks import approach_lane_plan_of, finish_revision, revision_plan_of
 from agents.da_tester_agent import (
     CASE_STEP,
@@ -176,7 +176,9 @@ TYPING_PROMPTS: dict[str, str] = {
     "tests": "Type a test case in plain words, then press Add a test case.",
 }
 SEND_LABELS: dict[str, str] = {"review": "Change something", "tests": "Add a test case"}
-CARD_QUESTION_GONE = "This question is not open any more. The page will show what is open now."
+ANSWERS_HEAD = "Your answers:"
+CARD_RETRY_LINE = "Your answers are kept in the card, so press Finish to try again."
+CARD_QUESTION_GONE ="This question is not open any more. The page will show what is open now."
 START_FAILED_NOTE ="The plan could not be made. Press Try again"
 START_LEGACY_NOTE = "Press Proceed to Approach to plan how it will be built"
 CASE_CAP_MESSAGE = (
@@ -342,7 +344,74 @@ def save_card_draft(
         kept = [d for d in state.draft_answers if d.question != asked]
         typed = text.strip() if own else ""
         state.draft_answers = [*kept, DraftAnswer(question=asked, option=option, text=typed)]
-        state.draft_index = min(index + 1, len(questions) - 1)
+        answered = {d.question for d in state.draft_answers}
+        missing = [
+            i for i, q in enumerate(questions)
+            if q.key.removeprefix(APPROACH_PREFIX) not in answered
+        ]  # fmt: skip
+        # the last question goes back to one still without an answer, so Finish never skips one
+        state.draft_index = missing[0] if index == len(questions) - 1 and missing else min(
+            index + 1, len(questions) - 1
+        )
+
+
+def card_next(
+    settings: Settings,
+    request_id: str,
+    key: str,
+    option: str,
+    text: str,
+    base_revision: int,
+    generator: LLMClient | None = None,
+    now: datetime | None = None,
+) -> None:
+    """G17 A4: Next or Finish in the card. Next only keeps the draft (no AI call). Finish, on the
+    last question once every question has an answer, applies all the answers (A5, A6)."""
+    save_card_draft(settings, request_id, key, option, text, base_revision, now)
+    state = get_card_state(settings, request_id)
+    questions = approach_questions(state)
+    if questions and questions[-1].key == key and len(card_answers(state)) == len(questions):
+        apply_card_answers(settings, request_id, generator, now)
+
+
+def apply_card_answers(
+    settings: Settings,
+    request_id: str,
+    generator: LLMClient | None = None,
+    now: datetime | None = None,
+) -> None:
+    """G17 A4 to A6: the drafts, in order, through the same code as the old buttons, so the one
+    settle call still comes after the last answer. One "Your answers:" chat message, posted with
+    the last applied answer. Processing stops at the first "I need help deciding": answers
+    before it are applied, answers after it stay as drafts for when the help is resolved."""
+    now = now or datetime.now(UTC)
+    state = get_card_state(settings, request_id)
+    drafts = card_answers(state)
+    todo = []  # (the pending choice, the full answer text, typed on its own?)
+    for choice in state.pending_choices:
+        draft = drafts[question_key(choice)]
+        if draft.option == HELP_DECIDING_OPTION:
+            break
+        own = draft.option == OWN_ANSWER
+        full = draft.text if own else _detail_for(choice, draft.option)
+        if full is None:  # the option is not on this question any more
+            raise ApproachError(CARD_QUESTION_GONE)
+        todo.append((choice, full, own))
+    mark = " (my own answer)"
+    lines = [ANSWERS_HEAD] + [
+        f"{choice.question}: {full}{mark if own else ''}" for choice, full, own in todo
+    ]
+    for number, (_, full, own) in enumerate(todo, start=1):
+        snap = _snapshot(settings, request_id, get_card_state(settings, request_id).revision)
+        last = number == len(todo)
+        _answer_choice(
+            settings, snap, full, own, snap.state.revision, generator, now,
+            card_summary="\n".join(lines) if last else "",
+        )  # fmt: skip
+    if len(todo) < len(state.pending_choices):  # the next one is a help answer
+        after = get_card_state(settings, request_id)
+        snap = _snapshot(settings, request_id, after.revision)
+        _ask_for_help(settings, snap, after.pending_choices[0].question, after.revision, now)
 
 
 def get_card_state(settings: Settings, request_id: str) -> ApproachState | None:
@@ -749,8 +818,11 @@ def _answer_choice(
     base_revision: int,
     generator: LLMClient | None,
     now: datetime,
+    card_summary: str | None = None,
 ) -> None:
-    """Record one design answer. After the LAST one, ONE settle call makes the next version."""
+    """Record one design answer. After the LAST one, ONE settle call makes the next version.
+    `card_summary` is set only for the question card (G17): the chat then gets that one message
+    (empty = none yet) instead of this answer's own lines, and its draft is dropped."""
     request_id = snap.request.request_id
     pending = snap.state.pending_choices[0]
     decision = ApproachDecision(
@@ -770,23 +842,31 @@ def _answer_choice(
                 _failure_text(
                     result,
                     "settle the plan from your answers",
-                    "Nothing was saved, so choose again to retry.",
+                    CARD_RETRY_LINE
+                    if card_summary is not None
+                    else "Nothing was saved, so choose again to retry.",
                 )
             )
         settled = (result, pinned)
 
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         state = turn.state
-        turn.say("developer", choice)
+        if card_summary is None:
+            turn.say("developer", choice)
+        elif card_summary:
+            turn.say("developer", card_summary)
         state.decisions = decisions
         state.pending_choices = remaining
         state.open_item = ""
+        state.draft_answers = [d for d in state.draft_answers if d.question != pending.question]
+        state.draft_index = 0
         turn.audit(
             "developer", "design_choice_recorded",
             {"question": pending.question, "choice": choice, "custom": custom},
         )
         if settled is None:
-            turn.say("assistant", _ask_text(remaining[0]))
+            if card_summary is None:
+                turn.say("assistant", _ask_text(remaining[0]))
             return
         result, pinned = settled
         version = _new_version(
@@ -1385,6 +1465,8 @@ def _screen_for(
         pending = state.pending_choices[0] if state and state.pending_choices else None
         if pending is None:
             return [], "", ""
+        # G17 A1: the page draws the question card over these and blocks them (they stay for the
+        # engine and for windows opened before G17)
         buttons = [(CHOOSE_KEY, label) for label in pending.button_labels()]
         return [*buttons, (DECIDE_HELP_KEY, HELP_DECIDING_OPTION)], prompt, ""
     if step == "review":

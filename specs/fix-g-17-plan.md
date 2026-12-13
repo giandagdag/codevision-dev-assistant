@@ -222,7 +222,38 @@ pass, `[t-z]` + db 740 pass and 1 fail (the callback count above, fixed, file re
 Smoke check passed. Not browser-run in this step: the card is not drawn on the page yet (step 5), so the
 clientside Next callback is proved in a browser in step 5.
 
-Old tests changed on purpose (each named when edited, with its spec line; one edited so far, see Step 4):
+Step 5 (14 Dec): built. `flow.card_next` (Next saves a draft; Finish on the last question with every
+question answered calls `apply_card_answers`), `apply_card_answers` (drafts applied in order through
+`_answer_choice` with the new `card_summary` argument: no per-answer chat lines, one "Your answers:"
+message posted with the last applied answer, so it is atomic with the settle; one settle call; the first
+"I need help deciding" stops processing, the answers after it stay drafts), the draft of an applied
+question is dropped and `draft_index` reset, `CARD_RETRY_LINE` on a failed settle ("Your answers are kept
+in the card, so press Finish to try again": earlier answers are saved, the last stays a draft). The
+`save_card_draft` on the last question moves back to the first question still without a draft. The
+`CARD_AT_CHOICES` flag is deleted: `_with_approach_card` draws the card at `choices`, only when Understand
+has no open question or package question (one card at a time, found by test G16 answer-later).
+Deviation from the plan (decided here, reason): `_screen_for` still returns the choice buttons and prompt
+at `choices` (engine and old windows keep working, and about 20 old tests read them). The page draws the
+card over them and `block_step_buttons` turns them off, exactly as G16 does for Understand; the composer
+box shows the card's hint "Answer the open question first". Another deviation: the "Your answers:"
+message is not posted before a failed settle (the plan said it holds only the saved answers); on a retry
+it lists the answers applied in that Finish. Old tests changed on purpose: `tests/test_da_approach_screen.py`
+`test_the_composer_opens_the_text_box_only_where_the_step_takes_text` (placeholder is the card's hint, spec
+A1); `tests/test_da_approach_tooltip_browser.py` (spec A2: the card's text under the label replaces the
+W21-25 tooltip; rewritten, test renamed `test_the_design_options_show_in_the_question_card`);
+`tests/test_da_double_click_browser.py` (waits for the help radio in the card, A1);
+`tests/test_da_g16_answer_later.py` `test_approach_choices_are_off_after_answer_later_and_back_after_finish`
+(after the package answer the design card shows, A1). The radio detail is drawn only when it says more
+than the label. New tests: `tests/test_da_g17_approach_card.py` (20 pass) and
+`tests/test_da_g17_approach_card_browser.py` (1 pass, ran in a real browser: card, Next disabled until a
+pick, hint, Question 2 of 2, Finish, "Your answers:" in the chat). Z4: batch 1 687 pass; batch 2 867 pass
+1 skip; batch 3 `[b-c]` 432 pass + 2 xpass, `[d-f]` 604 pass; batch 4 `[g-l]` 819 pass (R2 and R3
+inside), `[m-q]` 147 pass; batch 5 `[r-s]` 1082 pass, `[t-z]` + db 741 pass. 0 fail. Ruff clean. Smoke check
+passed. G17-1, G17-2, G17-4, G17-5 covered. Still to do in step 6 onward: the old-data row for the
+`choices` card (G17-19: an old state without drafts opens the card, covered by
+`test_an_old_row_without_drafts_loads_empty` and the page test).
+
+Old tests changed on purpose (each named when edited; see Step 4 and Step 5 above):
 - Step 6 and 7, spec C-S1b (v1.2, #148): any test that expects the "I'll fix it myself" button or the
   two separate lines under `_edit_buttons` (G15 P2 Must fix note plus the handoff line) is rewritten to
   the C-S1b set and the single merged line (test G17-24). Each test is named here when found.

@@ -155,7 +155,7 @@ def _perform_popup(settings, trigger, option, text, state, refresh, key=""):
             if trigger == QUESTION_BACK_ID:
                 approach_flow.card_back(settings, request_id, revision)
             else:
-                approach_flow.save_card_draft(
+                approach_flow.card_next(
                     settings, request_id, key, option or "", text or "", revision
                 )
             return (refresh or 0) + 1, "", ""

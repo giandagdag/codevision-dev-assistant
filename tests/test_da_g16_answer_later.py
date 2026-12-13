@@ -153,9 +153,11 @@ def test_approach_choices_are_off_after_answer_later_and_back_after_finish(
         page.wait_for_timeout(500)
     assert flow.get_understand_view(settings, request_id).open_questions == 0
     page.goto(f"{serve()}/?request={request_id}")
-    page.get_by_text("Choose an option", exact=False).first.wait_for(timeout=WAIT_MS)
-    assert page.evaluate(DISABLED_CHOICES_JS) == []
-    assert page.get_by_role("button", name=name, exact=True).is_enabled()
+    # G17 A1 (edited on purpose): the design question is now asked in its own card, and the old
+    # choice buttons stay blocked under it, so "back on after Finish" is the card showing again
+    page.get_by_text("Question 1 of 1").wait_for(timeout=WAIT_MS)
+    assert page.get_by_role("radio", name=name).is_enabled()
+    assert page.locator("#da-text").is_hidden()
 
 
 def test_the_answer_of_question_one_is_kept_in_the_card_drawn_again():
