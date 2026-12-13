@@ -1,6 +1,8 @@
 # Fix G17: AI questions in the card, folder buttons, and one clear path to Handoff
 
-Version 1.1 APPROVED, 13 Dec 2026 15:32 SGT (Gian: "go ahead proceed. i give you full authority").
+Version 1.2 APPROVED, 13 Dec 2026 18:37 SGT: adds C-S1b (answer to #148, Gian: "go ahead with
+your recommendations") and the #147 known red. Version 1.1 APPROVED 15:32 (Gian: "go ahead
+proceed. i give you full authority").
 Version 1.0 written 15:20 after Gian: "Go ahead and write the specs so that we can start the build."
 D1 and D2 are decided on their defaults (see the end); D2 is written into C5. Source: home test
 13 Dec (`claude/home-test-2026-12-13-findings.md`, H13-1 to H13-4; H13-3 is replaced by H13-4).
@@ -15,6 +17,11 @@ characterisation tests first for: the Approach `choices` step as it is today; th
 (`make_refine_box`, 8-1/8-2/8-12); the Handoff box (`make_handoff_box`, 10-1 to 10-10); the G16
 card (G16-1 to G16-12). Tests that this spec changes on purpose are rewritten in the step that
 changes them, each named in the plan with the reason.
+
+**Known baseline red (#147, Gian 13 Dec 18:37: option A).** `tests/test_da_admin_screens_browser.py::
+test_g1_8_capability_map_pictures` is red on the untouched branch. G17 does not touch the
+capability map. List it as red before and after in the plan and in the PR body, and carry on. It is
+fixed separately as **Fix G18** (queued after G17). Any other red test still stops the build (Z1).
 
 Three parts, built in this order: A (small), B (small), C (largest).
 
@@ -81,6 +88,7 @@ stays as today on every state (cap rules unchanged).
 | State | When | Buttons (left to right) | Line above / under the buttons |
 |---|---|---|---|
 | **C-S1 Case 1** | Open fixes, no edits waiting | **Re-scan** (filled), Restore an earlier version (only per C5), Get help | Under: "Handoff unlocks when F-1 and F-2 are fixed or accepted." (the open items by ID; for a label blocker its existing text). Hint for Re-scan stays: "Reads your own edits so the Tester checks them." |
+| **C-S1b Case 1 after the developer's own edits failed** (a C2 run ended NOT_PASSING; today's `_edit_buttons`) | Open fixes, the newest run is a check run of his edits that did not pass | **Re-scan** (filled), **Fix my edit**, **My edit is right, the requirement was wrong**, Restore an earlier version (per C5), Get help. **"I'll fix it myself" is removed** (it only said "Edit the file, then press Re-scan", which Re-scan already is). At most 5 buttons | **One line only** under the buttons: the G15 P2 Must fix note and the handoff line are merged, e.g. "Your edits pass all tests. Handoff unlocks when F-1 (Must fix) is fixed: see the Tests tab." The G15 P1 confirm ("Build N did not pass... Restore anyway?") is kept as it is |
 | **C-S2 Case 2** | No open fixes, no edits waiting | **Ready for handoff** (filled), Restore an earlier version (only per C5), Get help | Hint: "Last step: checks your folder still matches the tested version, then hands off." |
 | **C-S3 Your edits found** | Edits waiting (after Re-scan, or after Ready for handoff found a difference) | **Run tests on my changes** (filled), **Discard my changes**, Get help | Above: "I found your edits in a.py, b.py. They are not tested yet." No Re-scan, no Restore, no Ready for handoff |
 
@@ -132,6 +140,7 @@ C-S3. "Check my folder" and "Check my edits" are gone (C6, C2).
 | G17-21 | No text on the page says "Check my edits", "Check my folder" or "Undo my edits"; AF-2 label scan and the G15 L5 colour test pass |
 | G17-22 | The characterisation tests listed at the top still pass, except the ones the plan names as changed on purpose |
 | G17-23 | Given an AI rebuild (Fix it) after the first build, then Restore an earlier version is shown (D2) |
+| G17-24 | Given a C2 run of the developer's edits ended NOT_PASSING, then C-S1b: Re-scan, Fix my edit, My edit is right, Restore, Get help; "I'll fix it myself" is not in the page; exactly one line under the buttons names what is left. Fix my edit and My edit is right behave as today (8-6, 8-8) |
 
 ## Smoke check
 
@@ -156,6 +165,7 @@ handoff -> HANDED_OFF.
 | # | Question | Decision |
 |---|---|---|
 | D1 | Do the Refine lane choice ("Change what it does / Change how it's built / It's not working as agreed", with a Suggested tag) and the Enhance switch offer ("Switch to Enhance or fix / No, this is new") also move to the card? | **No.** They pick which path the request takes (an action), not an answer the AI needs to build the plan. Can be a later fix |
+| #148 | After the developer's own edits fail, do the three R3 buttons and the Must fix note stay? (plan review F2) | **Middle option** (Gian 18:37): keep Fix my edit and My edit is right, remove I'll fix it myself, merge the note into the one line. Written as C-S1b; test G17-24 |
 | D2 | After an AI rebuild (Fix it, a lane, a typed change), is Restore an earlier version shown? | **Yes**, when more than one tested version exists: an AI rebuild can make things worse, and Restore is how to go back. Written into C5; test G17-23 |
 
 ## Out of scope
