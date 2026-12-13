@@ -3,7 +3,7 @@ every check lives in `agents/da_handoff_flow.py`.
 
 The functions are at the top so tests can call them; `register_da_handoff_callbacks` attaches them.
 The folder check (the browser reads the planned files) arrives through the Workspace chain as the
-event kind `handoff_facts`; `final_check_from_facts` is what that chain calls.
+event kind `handoff_facts`; `ready_from_facts` is what that chain calls.
 
 AS400 picture: the function-key program of the promotion screen. A key press names an action, the
 program calls the one routine for it and redraws the screen.
@@ -13,8 +13,7 @@ from dash import ALL, Input, Output, State, ctx, no_update
 from dash.exceptions import PreventUpdate
 
 from agents import da_handoff_flow as flow
-from agents.da_handoff_screen import FOLLOW_UP_KEY, READY_KEY
-from agents.da_workspace_checks import fingerprint
+from agents.da_handoff_screen import FOLLOW_UP_KEY
 from db_table_functions.da_db import DatabaseBusyError
 from db_table_functions.db_tbl_da_understand import UnderstandError
 from layouts.da_developer_assistant_page import (
@@ -45,23 +44,12 @@ function(clicks) {{
 """
 
 
-def fingerprints_from_facts(facts: FolderFacts) -> dict[str, str]:
-    """path -> fingerprint of each planned file the browser found. The server hashes the text
-    itself when it has it; a file too big to read keeps the browser's hash."""
-    seen: dict[str, str] = {}
-    for item in facts.files:
-        if not item.exists:
-            continue
-        if item.text is not None:
-            seen[item.path] = fingerprint(item.text)
-        elif item.fingerprint:
-            seen[item.path] = item.fingerprint
-    return seen
-
-
-def final_check_from_facts(settings, request_id: str, facts: FolderFacts, revision: int) -> None:
-    """H4/H5 from the browser's folder read (event kind `handoff_facts`)."""
-    flow.final_check(settings, request_id, revision, fingerprints_from_facts(facts))
+def ready_from_facts(
+    settings, request_id: str, facts: FolderFacts, revision: int, build_revision: int
+) -> None:
+    """Ready for handoff from the browser's folder read (event kind `handoff_facts`): one click,
+    one server call. Both revisions come from the page, as for Re-scan (G17 C6)."""
+    flow.ready_for_handoff(settings, request_id, revision, facts, build_revision)
 
 
 def handle_handoff_button(settings, trigger, clicks_value, state, refresh):
@@ -70,12 +58,10 @@ def handle_handoff_button(settings, trigger, clicks_value, state, refresh):
     state = state or {}
     if not isinstance(trigger, dict) or not clicks_value or not state.get("handoff"):
         raise PreventUpdate
-    request_id, revision = state.get("request_id"), state.get("handoff_revision", 0)
+    request_id = state.get("request_id")
     key = trigger["index"]
     try:
-        if key == READY_KEY:
-            flow.ready_for_handoff(settings, request_id, revision)
-        elif key == FOLLOW_UP_KEY:
+        if key == FOLLOW_UP_KEY:
             new = flow.start_follow_up(settings, request_id, settings.developer_id)
             return no_update, f"?request={new.request_id}", ""
         else:

@@ -43,7 +43,6 @@ from agents.da_understand_flow import (
     set_functions_in_scope,
     submit_form,
 )
-from agents.da_workspace_checks import fingerprint
 from configs.da_config import DEFAULT_ENV_FILE, ConfigError, Settings, load_settings
 from da_llm_ping import ping
 from da_load_starter_rulebook import load_starter_rulebook
@@ -742,15 +741,11 @@ def _run_handoff_step(settings: Settings, request_id: str, folder: FakeBrowserFo
                 "Made-up reason: the team agreed to leave this as it is for now.",
             )
     revision = handoff.get_handoff_view(settings, request_id).state.revision
-    state = handoff.ready_for_handoff(settings, request_id, revision)
-    if state.step != "h_checking":
-        raise UnderstandError(f"Ready for handoff ended at {state.step}: {state.blockers}")
-    seen = {
-        path: fingerprint(folder.files[path])
-        for path in workspace.get_workspace_view(settings, request_id).planned_paths
-        if path in folder.files
-    }
-    state = handoff.final_check(settings, request_id, state.revision, seen)
+    view = workspace.get_workspace_view(settings, request_id)
+    facts = folder.facts(view.planned_paths, view.markers, request_id, view.max_file_kb)
+    state = handoff.ready_for_handoff(
+        settings, request_id, revision, facts, build.get_revision(settings, request_id)
+    )
     view = handoff.get_handoff_view(settings, request_id)
     text = view.handoff.summary_text if view.handoff else ""
     if state.step != "h_done" or not view.locked or not 0 < len(text) < 4000 or "tests/" in text:

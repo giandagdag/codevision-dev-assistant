@@ -303,9 +303,10 @@
       if (found.kind !== "scan_facts" && found.kind !== "upload_facts") { return { kind: "enhance_cancelled" }; }
       return { ...found, kind: key };
     }
-    // Phase 10 Handoff final check: read ONLY the planned files, then the server compares them with
-    // the last test. Download mode has no folder handle, so the check is the folder upload.
-    if (key === "handoff_check") {
+    // G17 Ready for handoff (one click): read ONLY the planned files, then the server guards,
+    // compares them with the last test and hands off. The permission prompt, if any, comes first
+    // (scan asks inside this click). Download mode has no folder handle: the folder upload.
+    if (key === "handoff_ready") {
       let found = ctx.mode === "download" || !pickerAvailable() ? await upload(ctx) : await scan(ctx);
       if (found.kind !== "scan_facts" && found.kind !== "upload_facts") { return { kind: "handoff_cancelled" }; }
       return { ...found, kind: "handoff_facts" };

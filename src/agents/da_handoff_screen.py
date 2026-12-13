@@ -11,6 +11,7 @@ from agents.da_handoff_flow import (
     HANDOFF_HINT,
     NOT_PASSING_LINE,
     READY_LABEL,
+    UPLOAD_HANDOFF_HINT,
     get_handoff_view,
     get_open_fixes,
 )
@@ -21,18 +22,9 @@ from pydantic_classes.da_models import (
     STATUS_READY_FOR_REVIEW,
 )
 
-READY_KEY, FOLLOW_UP_KEY = "ready", "follow_up"
-CHECK_FOLDER_KEY = "handoff_check"  # browser button: reads the planned files for the final check
-CHECK_FOLDER_LABEL = "Check my folder"
-UPLOAD_CHECK_LABEL = "Upload folder to check in"
-CHECK_FOLDER_HINT = "Last step: confirms your folder still matches the tested version."  # G9 S1
+READY_KEY, FOLLOW_UP_KEY = "handoff_ready", "follow_up"  # READY_KEY is a browser button (G17 C6)
 FOLLOW_UP_LABEL = "Start a follow-up request"
 LOCKED_LINE = "This request is handed off and locked. You can still read every tab."
-CHECKING_NOTE = "Press the button so I can compare your folder with the last test."
-BLOCKED_FOLDER_NOTE = (
-    "Your folder differs from the last test. Re-scan and check my edits, or Restore the tested "
-    "version, then press Check my folder again."
-)
 
 
 @dataclass
@@ -80,9 +72,9 @@ def read_screen(settings, request_id: str, status: str) -> ScreenRead:
     return ScreenRead(handoff_state_of(blockers, bool(changed), status), blockers, changed)
 
 
-def make_handoff_box(status: str, view, mode: str = "picker", screen: str = "") -> HandoffBox:
-    """Pure rule: which Handoff controls a request at this status and step gets. `screen` (G17)
-    is C-S1/2/3; empty keeps the older behaviour."""
+def make_handoff_box(status: str, view, mode: str = "picker", screen: str = CS2) -> HandoffBox:
+    """Pure rule: which Handoff controls a request at this status and step gets. `screen` is
+    C-S1/2/3 (G17); the default is the ready screen."""
     if status == STATUS_HANDED_OFF:
         box = HandoffBox(offered=True, locked=True, step="h_done", open_tab="audit")
         box.revision = view.state.revision
@@ -96,24 +88,13 @@ def make_handoff_box(status: str, view, mode: str = "picker", screen: str = "") 
         return HandoffBox()
     step = view.state.step
     box = HandoffBox(offered=True, revision=view.state.revision, step=step)
-    if step in ("h_checking", "h_blocked_folder"):
-        label = UPLOAD_CHECK_LABEL if mode == "download" else CHECK_FOLDER_LABEL
-        box.browser_buttons = [(CHECK_FOLDER_KEY, label)]
-        box.note = BLOCKED_FOLDER_NOTE if step == "h_blocked_folder" else CHECKING_NOTE
-        box.blockers = [f"{item.path}: {item.result}" for item in view.state.checks
-                        if item.result != "equal"]
-        return box
-    if screen:
-        # Ready for handoff is hidden (not greyed) unless nothing is open and no edit waits.
-        if screen == CS2:
-            box.buttons = [(READY_KEY, READY_LABEL)]
-            box.hint = HANDOFF_HINT
-        elif step == "h_blocked_findings":
-            box.open_tab = "tests"
-        return box
-    box.buttons = [(READY_KEY, READY_LABEL)]
-    if step == "h_blocked_findings":
-        box.blockers = [item.text for item in view.state.blockers]
+    # Ready for handoff is hidden (not greyed) unless nothing is open and no edit waits. It is a
+    # browser button: one click reads the planned files, then the server does the rest (C6).
+    # The old steps h_checking and h_blocked_folder (older rows) open like any other step.
+    if screen == CS2:
+        box.browser_buttons = [(READY_KEY, READY_LABEL)]
+        box.hint = UPLOAD_HANDOFF_HINT if mode == "download" else HANDOFF_HINT
+    elif step == "h_blocked_findings":
         box.open_tab = "tests"
     return box
 
@@ -122,7 +103,7 @@ def get_handoff_box(settings, request_id: str, status: str, mode: str = "picker"
     """Reads the Handoff view (no lock) and decides. Nothing is written."""
     if status not in (STATUS_READY_FOR_REVIEW, STATUS_HANDED_OFF, STATUS_NOT_PASSING):
         return HandoffBox()
-    screen = ""
+    screen = CS2
     if status == STATUS_READY_FOR_REVIEW:
         screen = read_screen(settings, request_id, status).state
     return make_handoff_box(status, get_handoff_view(settings, request_id), mode, screen)

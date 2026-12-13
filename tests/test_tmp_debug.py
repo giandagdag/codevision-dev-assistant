@@ -164,6 +164,57 @@ def test_g17_10_a_clean_run_gives_c_s2_and_does_not_hand_off(settings):
     assert "Re-scan" not in labels
 
 
+def click_ready(settings, request_id, folder):
+    """The one Ready for handoff click: the browser reads the folder, the server does the rest."""
+    from agents import da_handoff_flow as hflow_
+    from callbacks.screen_callbacks import da_workspace_callbacks as wcb
+
+    ctx = {
+        "request_id": request_id,
+        "ws_revision": 0,
+        "handoff_revision": hflow_.get_handoff_view(settings, request_id).state.revision,
+        "build_revision": flow.get_revision(settings, request_id),
+    }
+    facts = facts_of(settings, request_id, folder)
+    event = {"kind": "handoff_facts", "facts": facts.model_dump(mode="json")}
+    return wcb.handle_workspace_event(settings, event, ctx, 0)
+
+
+OLD_WORDS = ("Check my folder", "Check my edits", "Undo my edits", "I'll fix it myself")
+
+
+def test_g17_15_ready_finds_his_edit_then_run_tests_then_a_second_ready_hands_off(settings):
+    request_id, folder = written_request(settings)
+    accept_all_should_fixes(settings, request_id)
+    assert "Ready for handoff" in labels_of(request_id)  # C-S2
+    folder.edit(MODIFY, "# my note\n" + folder.files[MODIFY])
+
+    click_ready(settings, request_id, folder)  # a difference: his edit is saved, not handed off
+
+    assert request_status(settings, request_id) == "READY_FOR_REVIEW"
+    assert f"differs from the last test: {MODIFY}" in chat(settings, request_id, "assistant")[-1]
+    labels = labels_of(request_id)
+    assert "Run tests on my changes" in labels and "Ready for handoff" not in labels
+    run_check(settings, request_id)
+    assert "Ready for handoff" in labels_of(request_id)  # C-S2 again
+
+    click_ready(settings, request_id, folder)  # the folder is what was tested now
+
+    assert request_status(settings, request_id) == "HANDED_OFF"
+
+
+def test_g17_21_no_old_word_is_on_the_page_in_any_state(settings):
+    request_id, folder = written_request(settings)
+    seen = [all_text(cb.show_page(f"?request={request_id}", 0))]  # C-S1
+    accept_all_should_fixes(settings, request_id)
+    seen.append(all_text(cb.show_page(f"?request={request_id}", 0)))  # C-S2
+    edit_and_rescan(settings, request_id, folder, "# my note\n" + folder.files[MODIFY])
+    seen.append(all_text(cb.show_page(f"?request={request_id}", 0)))  # C-S3
+
+    for text in seen:
+        assert not [word for word in OLD_WORDS if word in text]
+
+
 def test_g17_12_discard_names_the_file_and_puts_back_the_tested_text(settings):
     request_id, folder = written_request(settings)
     first = folder.files[MODIFY]

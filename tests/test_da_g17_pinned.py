@@ -132,24 +132,28 @@ def view_at(step: str) -> HandoffView:
 
 
 def test_10_start_offers_only_ready():
+    # G17 C6: Ready for handoff is now one browser button (it was a server button, then a check).
     box = make_handoff_box("READY_FOR_REVIEW", view_at("h_start"))
 
-    assert box.buttons == [("ready", "Ready for handoff")] and not box.browser_buttons
+    assert box.browser_buttons == [("handoff_ready", "Ready for handoff")] and not box.buttons
 
 
-def test_10_blocked_findings_keeps_ready_and_opens_the_tests_tab():
-    box = make_handoff_box("READY_FOR_REVIEW", view_at("h_blocked_findings"))
+def test_10_blocked_findings_hides_ready_and_opens_the_tests_tab():
+    # G17 C-S1: Ready is hidden while a fix is open; the Tests tab still opens.
+    box = make_handoff_box("READY_FOR_REVIEW", view_at("h_blocked_findings"), screen="C-S1")
 
-    assert box.buttons == [("ready", "Ready for handoff")] and box.open_tab == "tests"
+    assert not box.buttons and not box.browser_buttons and box.open_tab == "tests"
 
 
-def test_10_checking_and_blocked_folder_offer_the_folder_button_by_mode():
+def test_10_old_checking_steps_open_like_start_and_download_asks_for_an_upload():
+    # G17 C6, C8: no "Check my folder" step any more; older rows at h_checking open like h_start.
     for step in ("h_checking", "h_blocked_folder"):
         picker = make_handoff_box("READY_FOR_REVIEW", view_at(step))
         download = make_handoff_box("READY_FOR_REVIEW", view_at(step), "download")
 
-        assert [label for _, label in picker.browser_buttons] == ["Check my folder"]
-        assert [label for _, label in download.browser_buttons] == ["Upload folder to check in"]
+        assert [label for _, label in picker.browser_buttons] == ["Ready for handoff"]
+        assert [label for _, label in download.browser_buttons] == ["Ready for handoff"]
+        assert download.hint == "Asks you to upload your folder."
 
 
 def test_10_not_passing_has_no_button_and_handed_off_is_locked():
