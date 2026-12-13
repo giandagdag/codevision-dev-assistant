@@ -88,12 +88,16 @@ return window.daWorkspace.chip().then((chip) => {{
 """
 
 
-# D-B: at the start step, show "Use <name>" if this browser remembers a folder.
+# D-B: at the start step, show "Use /<name>" if this browser remembers a folder (G17 B1). B2: then
+# "Use /<name>" is the filled button and "Choose workspace folder" the light one; with nothing
+# remembered the server's drawing (Choose filled) is left alone.
 USE_BODY = """
 const nothing = window.dash_clientside.no_update;
-if (!ctx || ctx.step !== 'start') { return [nothing, nothing]; }
+if (!ctx || ctx.step !== 'start') { return [nothing, nothing, nothing, nothing]; }
 return window.daWorkspace.chip().then((chip) => (
-    chip.name ? [{}, 'Use ' + chip.name] : [{display: 'none'}, nothing]
+    chip.name
+        ? [{}, 'Use /' + chip.name, 'filled', 'light']
+        : [{display: 'none'}, nothing, nothing, nothing]
 ));
 """
 
@@ -383,6 +387,8 @@ def register_da_workspace_callbacks(app, current_settings) -> None:
         clientside_function("ctx", USE_BODY),
         Output(ws_button_id(USE_KEY, "bar"), "style"),
         Output(ws_button_id(USE_KEY, "bar"), "children"),
+        Output(ws_button_id(USE_KEY, "bar"), "variant"),
+        Output(ws_button_id(flow.CHOOSE_KEY, "bar"), "variant"),
         Input(WS_CTX_ID, "data"),
     )
     app.clientside_callback(

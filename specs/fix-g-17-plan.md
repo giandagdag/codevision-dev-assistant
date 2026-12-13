@@ -190,6 +190,22 @@ custom-answer rules (4-13 and others) and the G16 card (G16-1 to G16-12) are alr
 re-scanned-edits helper reused. The Z4 full 5-batch run for steps 2 and 3 is done once after step 3
 (step 2 adds only test files and two helper functions outside the pack; the G12 pack test passes).
 
+Step 3 (13 Dec): Part B built. `USE_BODY` writes `'Use /' + chip.name`; the same callback now has 4
+outputs (Use style, Use text, Use variant, Choose variant) and sets Use filled / Choose light when a
+folder is remembered; nothing remembered leaves the server drawing. No tooltip. Extra file named in
+Touch? None beyond the plan: `da_workspace_callbacks.py` and the new
+`tests/test_da_g17_workspace_buttons.py` (4 pass, incl. 2 real-browser runs on the live app with the
+remembered name stood in by an init script; they ran, not skipped, so B2 is proved in a browser).
+Old tests edited: none. Z4 after steps 2 and 3 (one run): batch 1 687 pass; batch 2 867 pass, 1 skip
+(`test_g1_8_capability_map_pictures` PASSED this time: the known red #147 is intermittent, red in
+the Z1 run, green in this one); batch 3 `[b-c]` 432 pass + 2 xpass, `[d-f]` 604 pass; batch 4 `[g-l]`
+799 pass (R2 8, R3 3 inside), `[m-q]` 147 pass; batch 5 `[r-s]` 1082 pass, `[t-z]` + `test_d[!a]*` 741
+pass. 0 fail. Ruff: all checks passed. Smoke check: "Smoke check passed."
+
+Steps 6 and 7 were asked for in the 13 Dec instruction, but they follow steps 4 and 5 (Part A) in the
+plan and use the Part A card and the `handoff_state_of` code; they were NOT built out of order.
+This run built steps 1, 2 and 3 (the 3-step cap). Next: step 4.
+
 Old tests changed on purpose (each named when edited, with its spec line; none edited yet):
 - Step 6 and 7, spec C-S1b (v1.2, #148): any test that expects the "I'll fix it myself" button or the
   two separate lines under `_edit_buttons` (G15 P2 Must fix note plus the handoff line) is rewritten to
