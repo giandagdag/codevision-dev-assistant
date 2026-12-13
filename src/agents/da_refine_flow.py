@@ -89,7 +89,7 @@ DISCARD_LABEL = "Discard my changes"  # G17 C3: the old "Undo my edits", its own
 CHECK_KEY, CHECK_LABEL = "check_edits", RUN_TESTS_LABEL
 NOT_TESTED_LINE = f"Your edits are not tested yet. Press {RUN_TESTS_LABEL}."
 ONLY_PLANNED_LINE = "Only the planned files are read. Edits in other files are not picked up."
-NO_CHANGES_LINE = "I found no changes in the planned files."
+NO_CHANGES_MADE_LINE = "No changes made. I only read the planned files."  # G17 C1
 FIX_MYSELF_LABEL = "I'll fix it myself"
 FIX_MYSELF_LINE = "Edit the file in your folder, then press Re-scan."
 EDIT_STATUSES =(STATUS_READY_FOR_REVIEW, STATUS_NOT_PASSING)
@@ -144,7 +144,7 @@ def rescan(
 def _rescan_text(conn: sqlite3.Connection, request_id: str, state: BuildState, changed: int) -> str:
     paths = changed_paths(conn, request_id, state)
     if not paths:
-        return f"{NO_CHANGES_LINE} {ONLY_PLANNED_LINE}"
+        return NO_CHANGES_MADE_LINE
     names = ", ".join(paths)
     return f"I found your edits in {names}. {NOT_TESTED_LINE} {ONLY_PLANNED_LINE}"
 

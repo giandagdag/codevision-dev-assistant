@@ -37,7 +37,7 @@ from pydantic_classes.da_refine_models import STEP_BUG_FIXING, RefineRow, Refine
 
 FIX_EDIT_KEY, FIX_EDIT_LABEL = "fix_edit", "Fix my edit"
 EDIT_RIGHT_KEY, EDIT_RIGHT_LABEL = "edit_right", "My edit is right, the requirement was wrong"
-NOT_FAILED_LINE = "This is only possible right after Check my edits ended Not passing."
+NOT_FAILED_LINE = "This is only possible right after Run tests on my changes ended Not passing."
 
 
 class _Failure:

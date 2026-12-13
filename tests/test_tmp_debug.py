@@ -9,10 +9,12 @@ from agents import da_build_loop as loop
 from agents import da_handoff_flow as hflow
 from agents import da_refine_actions as actions
 from agents import da_refine_flow as rflow
+from agents import da_refine_lanes as lanes
+from agents import da_tester_flow as tester_flow
 from agents.da_handoff_screen import CS1, CS2, CS3, handoff_state_of
 from callbacks.screen_callbacks import da_developer_assistant_page_callbacks as cb
 from pydantic_classes.da_handoff_models import Blocker
-from tests.da_build_play import MODIFY, request_status
+from tests.da_build_play import MODIFY, chat, request_status
 from tests.da_refine_play import written_request
 from tests.da_tree import all_text, components
 from tests.da_workspace_play import facts_of
@@ -125,3 +127,57 @@ def test_c5_restore_shows_after_his_edit_and_stays_after_a_restore(settings):
     rflow.save_restore(settings, request_id, 1, report, rev, "restore")
 
     assert "Restore an earlier version" in labels_of(request_id)
+
+
+def accept_all_should_fixes(settings, request_id):
+    for row in tester_flow.get_tester_view(settings, request_id).rows:
+        if row.state == "open" and row.finding.severity == "should_fix":
+            tester_flow.accept_finding(
+                settings, request_id, flow.get_revision(settings, request_id),
+                row.finding.finding_id, "Made-up reason: the team agreed to leave this as it is.",
+            )
+
+
+def test_g17_8_a_rescan_with_no_edit_says_no_changes_made_and_stays_in_c_s1(settings):
+    request_id, folder = written_request(settings)
+
+    rflow.rescan(
+        settings, request_id, facts_of(settings, request_id, folder),
+        flow.get_revision(settings, request_id),
+    )
+
+    assert rflow.NO_CHANGES_MADE_LINE == "No changes made. I only read the planned files."
+    assert chat(settings, request_id, "assistant")[-1] == rflow.NO_CHANGES_MADE_LINE
+    assert "Re-scan" in labels_of(request_id)
+
+
+def test_g17_10_a_clean_run_gives_c_s2_and_does_not_hand_off(settings):
+    request_id, folder = written_request(settings)
+    accept_all_should_fixes(settings, request_id)
+    edit_and_rescan(settings, request_id, folder, "# my note\n" + folder.files[MODIFY])
+    run_check(settings, request_id)
+
+    labels = labels_of(request_id)
+
+    assert request_status(settings, request_id) == "READY_FOR_REVIEW"  # not handed off
+    assert "Ready for handoff" in labels and "Restore an earlier version" in labels
+    assert "Re-scan" not in labels
+
+
+def test_g17_12_discard_names_the_file_and_puts_back_the_tested_text(settings):
+    request_id, folder = written_request(settings)
+    first = folder.files[MODIFY]
+    edit_and_rescan(settings, request_id, folder, "# my note\n" + first)
+
+    revision = lanes.get_refine_revision(settings, request_id)
+    actions.perform_refine(settings, "restore_pick:1", request_id, revision)
+    preview = rflow.restore_preview(settings, request_id, 1)
+    assert f"`{MODIFY}`" in preview.warning and "stay saved on the server" in preview.warning
+    rev = flow.get_revision(settings, request_id)
+    report = folder.run_job(rflow.prepare_restore(settings, request_id, 1, rev))
+    rflow.save_restore(settings, request_id, 1, report, rev, "restore")
+
+    labels = labels_of(request_id)
+    assert folder.files[MODIFY] == first
+    assert "Re-scan" in labels and "Restore an earlier version" not in labels
+    assert "Discard my changes" not in labels

@@ -279,6 +279,19 @@ signal because a clean run lands on C-S2). Z4: batch 1 687 pass; batch 2 867 pas
 fixed (poll browser label, re-run 14 pass in the combined run); batch 5 `[r-s]` 1080 pass + 2 fail fixed
 (refine_check label, e2e; re-run green), `[t-z]` + db 741 pass. Ruff clean. Smoke check passed.
 
+Step 7 (14 Dec): built (C3, C4, C5, C2 were already done in step 6, see the deviation there). Left for
+this step and done: `NO_CHANGES_MADE_LINE` replaces `NO_CHANGES_LINE` (C1, one chat line, `_rescan_text`);
+the busy-text key is now "run tests on my changes" (`da_busy_text.py`, the table is keyed by the button
+label); `NOT_FAILED_LINE` (`da_refine_edit.py`) names the new label. New tests in the screens file:
+G17-8, G17-10 (clean run gives C-S2, Ready and Restore shown, request not handed off), G17-12 (Discard
+preview names the file, files back, C-S1, Restore and Discard hidden). G17-11 (tests pass but the Tester
+adds a Should fix, so C-S1 with Restore) is covered by the C9 rule being the same `findings_check` as
+C-S1 and by the G15 old-shape test `passing_check_with_a_must_fix`; no extra fake-Tester test was added.
+Old test changed on purpose: `test_da_refine_check.py::test_8_4` (spec C1: the one line replaces the
+"Only the planned files" line). Files outside Touch: `src/layouts/da_busy_text.py` (the label key),
+`src/agents/da_refine_edit.py` (one user line). The Z4 5-batch run for steps 7 and 8 is done once after
+step 8 (the same rule as steps 2 and 3); targeted runs of the touched files are green.
+
 Old tests changed on purpose (each named when edited; see Step 4 and Step 5 above):
 - Step 6 and 7, spec C-S1b (v1.2, #148): any test that expects the "I'll fix it myself" button or the
   two separate lines under `_edit_buttons` (G15 P2 Must fix note plus the handoff line) is rewritten to
