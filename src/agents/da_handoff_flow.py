@@ -69,6 +69,8 @@ READY_LABEL = "Ready for handoff"
 HELP_LABEL = "Get help"
 ESCALATED_PREFIX = "Escalated in Handoff: "
 NOT_PASSING_LINE = "Handoff needs a passing build. Refine, or Get help."
+HANDOFF_LOCKED_LINE = "Handoff unlocks when {items} {verb} {action}."  # G17 C-S1
+HANDOFF_HINT = "Last step: checks your folder still matches the tested version, then hands off."
 NOT_READY_MESSAGE = "Handoff is only possible when the request is READY FOR REVIEW."
 WRONG_STEP_MESSAGE = "That is not possible at this step of the Handoff."
 DONE_LINE = (
@@ -108,6 +110,32 @@ def get_handoff_view(settings, request_id: str) -> HandoffView:
         can_start=status == STATUS_READY_FOR_REVIEW
         and state.step in ("h_start", "h_blocked_findings"),
         locked=status == STATUS_HANDED_OFF,
+    )
+
+
+def get_open_fixes(settings, request_id: str) -> list:
+    """G17: the same guard `ready_for_handoff` runs, read with no lock so the screen can decide
+    which buttons to draw (C-S1 when anything is open)."""
+    report = get_tester_view(settings, request_id)
+    with open_db(settings.db_path) as conn:
+        ensure_build_tables(conn)
+        conn.execute("BEGIN")
+        build = read_build_state(conn, request_id)
+    finished = build is not None and build.step in DONE_STEPS
+    return findings_check(report.label, report.rows, finished)
+
+
+def unlock_line(blockers: list) -> str:
+    """The line under the buttons in C-S1: the open items by id, or a label blocker's own text."""
+    ids = [item.finding_id for item in blockers if item.finding_id]
+    if not ids:
+        return blockers[0].text if blockers else NOT_PASSING_LINE
+    names = ids[0] if len(ids) == 1 else ", ".join(ids[:-1]) + " and " + ids[-1]
+    only_should = all(item.kind == "should_fix" for item in blockers if item.finding_id)
+    return HANDOFF_LOCKED_LINE.format(
+        items=names,
+        verb="is" if len(ids) == 1 else "are",
+        action="fixed or accepted" if only_should else "fixed",
     )
 
 

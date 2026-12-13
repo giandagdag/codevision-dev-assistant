@@ -79,7 +79,7 @@ def test_8_3_a_rescan_shows_the_edited_file_side_by_side_and_changes_no_status(s
         assert read_file_versions(conn, request_id, MODIFY)[-1].kind == "scanned"
     view = rflow.get_edit_view(settings, request_id)
     assert view.changed == [MODIFY]
-    assert view.not_tested_line == "Your edits are not tested yet. Press Check my edits."
+    assert view.not_tested_line == "Your edits are not tested yet. Press Run tests on my changes."
     rows = view.diffs[0].rows
     assert rows[0] == ("", "# my own note", True)
     assert all(not changed for _, _, changed in rows[1:])

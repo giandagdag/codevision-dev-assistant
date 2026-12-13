@@ -34,6 +34,7 @@ from agents.da_discover_flow import (
     HINT_QUESTION,
     get_discovery_view,
 )
+from agents.da_handoff_screen import CS3
 from agents.da_refine_hooks import STEP_REQ_APPROACH, STEP_REQ_FINDINGS
 from agents.da_refine_screen import RefineBox, get_refine_box
 from configs.da_config import ConfigError
@@ -217,6 +218,7 @@ def get_refine_bar(settings, request_id: str) -> RefineBox:
     # In this order: the R3 buttons, Check my edits, then the Restore ones.
     box.buttons = [*_edit_buttons(request.status, run), *check, *restore]
     box.browser_buttons = [*box.browser_buttons, *browser]
+    box.note = box.note or box.line  # a Restore step's own note wins over the screen's line
     if passing:
         if box.restore_build and box.restore_build != build.build_number:
             with open_db(settings.db_path) as conn:  # P1 asks about the build being restored now
@@ -252,11 +254,8 @@ def _lead_with_must_fix(box: RefineBox, passing: tuple[int, int], restore: list,
     if "restore_cancel" in keys:  # the restore list or the warning is open
         box.buttons = list(restore)
     else:
-        # The page adds Get help, so 4 bar buttons keep the total at 5: "My edit is right" goes.
-        box.buttons = [item for item in box.buttons if item[0] != edit.EDIT_RIGHT_KEY]
-        box.note = (
-            f"Your edits pass all tests. Fix {must} Must fix to finish: see the Tests tab."
-        )
+        # G17 C-S1b: one merged line (the G15 note and the handoff line), all five buttons stay.
+        box.note = f"Your edits pass all tests. {box.unlock} See the Tests tab."
     if pick_run is not None and pick_run.result_status == STATUS_NOT_PASSING:
         box.note = (
             f"Build {pick_run.build_number} did not pass. Your edits passed all {tests} tests and "
@@ -266,12 +265,12 @@ def _lead_with_must_fix(box: RefineBox, passing: tuple[int, int], restore: list,
 
 
 def _edit_buttons(status: str, run) -> list:
-    """After a failed check run the three R3 buttons (spec section 3)."""
+    """After a failed check run two of the R3 buttons (G17 C-S1b: "I'll fix it myself" is gone,
+    Re-scan already says it; the server action stays for old windows)."""
     if status == STATUS_NOT_PASSING and run is not None and run.kind == "check":
         return [
             (edit.FIX_EDIT_KEY, edit.FIX_EDIT_LABEL),
             (edit.EDIT_RIGHT_KEY, edit.EDIT_RIGHT_LABEL),
-            ("fix_myself", rflow.FIX_MYSELF_LABEL),
         ]
     return []
 
@@ -283,30 +282,27 @@ def _restore_buttons(settings, request_id: str, state, box: RefineBox):
     versions = rflow.list_versions(settings, request_id)
     others = [v for v in versions if not v.is_last_tested]
     tested = next((v.build_number for v in versions if v.is_last_tested), 0)
-    # F5: a re-scan found edits no run has tested, so the last tested set can be put back too.
-    undo = bool(tested) and rflow.has_untested_edits(settings, request_id)
+    # G17 C3: edits waiting (C-S3) means the tested set can be put back with Discard my changes.
+    undo = bool(tested) and box.screen == CS3
     if pick == tested and not undo:
         pick = 0  # the restore is done: the choice is used up
     cancel = ("restore_cancel", lanes.CANCEL_LABEL)
-    if pick == -1 and (others or undo):
+    if pick == -1 and others:
         listed = [(f"restore_pick:{v.build_number}", f"Restore build {v.build_number}")
                   for v in reversed(others[-5:])]
-        if undo:
-            listed.insert(0, (f"restore_pick:{tested}", rflow.undo_label(tested)))
         box.note = "Pick the build to go back to."
         return [*listed, cancel], []
     if pick > 0:
         box.note = f"Restore build {pick}: read the chat, then press the button."
         box.restore_build = pick
         return [cancel], [("restore_go", f"Restore build {pick}")]
-    if others:
+    if undo:  # one click, same restore write and the same preview as a confirm
+        return [(f"restore_pick:{tested}", rflow.DISCARD_LABEL)], []
+    # C5: only when more than one tested version exists and the newest came from his edits (a
+    # check run) or an AI rebuild. Never in C-S3 (handled above), hidden otherwise.
+    if len(versions) > 1 and versions[-1].kind in ("check", "rebuild"):
         return [(rflow.RESTORE_KEY, rflow.RESTORE_LABEL)], []
-    if undo:  # only the tested set exists: one click, same restore write and warning
-        return [(f"restore_pick:{tested}", rflow.undo_label(tested))], []
-    # Nothing to go back to: shown greyed with the reason (F5). The server guard text stays.
-    box.disabled_keys.append(rflow.RESTORE_KEY)
-    box.note = rflow.NOTHING_TO_RESTORE_LINE
-    return [(rflow.RESTORE_KEY, rflow.RESTORE_LABEL)], []
+    return [], []
 
 
 def _lane_choice_bar(state, rev: int) -> RefineBox:

@@ -253,6 +253,32 @@ passed. G17-1, G17-2, G17-4, G17-5 covered. Still to do in step 6 onward: the ol
 `choices` card (G17-19: an old state without drafts opens the card, covered by
 `test_an_old_row_without_drafts_loads_empty` and the page test).
 
+Step 6 (14 Dec): built. `handoff_state_of` and `read_screen` (da_handoff_screen.py) give C-S1/2/3 to both
+boxes; `get_open_fixes`, `unlock_line`, `HANDOFF_LOCKED_LINE`, `HANDOFF_HINT` (da_handoff_flow.py);
+`RUN_TESTS_LABEL`, `DISCARD_LABEL` (da_refine_flow.py; `CHECK_LABEL` is now "Run tests on my changes",
+`NOT_TESTED_LINE` names it); `make_refine_box(..., state=)` hides Re-scan outside C-S1 and Run tests outside
+C-S3; Ready for handoff is drawn only in C-S2 with its hint; Restore per C5 (more than one version and the
+newest is a check or rebuild run; restore writes no build number, so it stays shown after a restore, test
+`test_c5_restore_shows_after_his_edit_and_stays_after_a_restore`); "Discard my changes" is the old undo
+button (key `restore_pick:<tested>`, same preview as confirm) and has left the picker; "I'll fix it myself"
+button removed (server action kept); C-S1b one merged line (`_lead_with_must_fix`, no longer drops "My edit
+is right"); the page draws Ready before Restore. Deviations: (1) NOT_PASSING keeps `NOT_PASSING_LINE` alone
+when the tests failed. (2) The `h_checking` and `h_blocked_folder` steps still show the old "Check my folder"
+browser button until step 8 (the flow would break without it). (3) Discard (C3) was built here, not step 7,
+because C-S3 needs it; step 7 keeps C1, C2 chat words and "No changes made". New tests are in
+`tests/test_tmp_debug.py` (a debug file I could not delete or rename: the safety hook refuses; rename it to
+`tests/test_da_g17_screens.py`). Old tests changed on purpose (spec line): `test_da_handoff_screen.py` (two
+page tests: Ready hidden while a fix is open, C-S1; one fixture stand-in for the unwritten folder),
+`test_da_refine_screen.py` (C5 hidden Restore; new label), `test_da_refine_actions.py` (C-S1b: no
+`fix_myself` button), `test_da_refine_restore_bar.py` (3 tests: C-S3 order, hidden Restore, Discard label),
+`test_da_g15_restore_bar.py` (C-S1b merged line, "My edit is right" stays), `test_da_g15_old_shapes.py`
+(old picker with edits opens as C-S3), `test_da_g17_pinned.py` (new label), `test_da_refine_check.py`,
+`test_da_poll_browser.py`, `test_da_refine_e2e.py` (new label; Restore replaces Re-scan as the "run ended"
+signal because a clean run lands on C-S2). Z4: batch 1 687 pass; batch 2 867 pass 1 skip; batch 3 `[b-c]`
+432 pass + 2 xpass, `[d-f]` 604 pass; batch 4 `[g-l]` 819 pass (R2 and R3 inside), `[m-q]` 146 pass + 1 fail
+fixed (poll browser label, re-run 14 pass in the combined run); batch 5 `[r-s]` 1080 pass + 2 fail fixed
+(refine_check label, e2e; re-run green), `[t-z]` + db 741 pass. Ruff clean. Smoke check passed.
+
 Old tests changed on purpose (each named when edited; see Step 4 and Step 5 above):
 - Step 6 and 7, spec C-S1b (v1.2, #148): any test that expects the "I'll fix it myself" button or the
   two separate lines under `_edit_buttons` (G15 P2 Must fix note plus the handoff line) is rewritten to

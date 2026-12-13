@@ -10,6 +10,7 @@ from dash.exceptions import PreventUpdate
 from agents import da_build_flow as build_flow
 from agents import da_build_loop as loop
 from agents import da_handoff_flow as flow
+from agents import da_handoff_screen as hscreen
 from agents import da_tester_flow as tester_flow
 from agents.da_handoff_screen import (
     CHECK_FOLDER_KEY,
@@ -17,6 +18,7 @@ from agents.da_handoff_screen import (
     UPLOAD_CHECK_LABEL,
     make_handoff_box,
 )
+from agents.da_refine_flow import EditView
 from callbacks.screen_callbacks import da_developer_assistant_page_callbacks as cb
 from callbacks.screen_callbacks import da_handoff_callbacks as hcb
 from db_table_functions.da_db import open_db
@@ -148,16 +150,24 @@ def test_handed_off_is_locked_with_a_follow_up_button_and_opens_on_audit():
 # --- the page ---
 
 
-def test_ready_for_review_page_shows_the_ready_button_and_the_state_flag(built_open):
+def test_ready_for_review_page_shows_the_ready_button_and_the_state_flag(built_open, monkeypatch):
+    # G17 (spec C-S1/C-S2): Ready for handoff is hidden while a fix is open, shown when none is.
+    # This fixture never writes the folder, so its scanned file would look like a waiting edit:
+    # no edits are stood in for here (the edits case has its own tests).
+    monkeypatch.setattr(hscreen, "get_edit_view", lambda s, r: EditView())
     settings, request_id = built_open
     tree = draw(request_id)
 
-    assert handoff_keys(tree) == ["ready"]
+    assert handoff_keys(tree) == []
     state = state_of(tree)
     assert state["handoff"] is True and state["handoff_revision"] == 0
 
+    accept_open_findings(settings, request_id)
+    assert handoff_keys(draw(request_id)) == ["ready"]
+
 
 def test_a_blocked_check_lists_the_finding_and_opens_the_tests_tab(built_open):
+    # The button is hidden in C-S1, but the server guard stays (spec C10): a direct call is refused.
     settings, request_id = built_open
     tree = draw(request_id)
 
@@ -167,7 +177,7 @@ def test_a_blocked_check_lists_the_finding_and_opens_the_tests_tab(built_open):
     again = draw(request_id)
     assert "F-1 (Should fix) is still open: Fix it or Accept, with reason." in all_text(again)
     assert components(again, "Tabs")[0].value == "tests"
-    assert handoff_keys(again) == ["ready"]  # he can press it again after fixing
+    assert handoff_keys(again) == []
 
 
 def test_a_clean_check_shows_the_folder_button(built_open):

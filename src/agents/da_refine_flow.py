@@ -83,8 +83,11 @@ UPLOAD_BEFORE_DOWNLOAD_LINE = (
     "Upload your folder before every new download, so I never overwrite your edits."
 )
 RESCAN_KEY, RESCAN_LABEL = "rescan", "Re-scan"
-CHECK_KEY, CHECK_LABEL = "check_edits", "Check my edits"
-NOT_TESTED_LINE = "Your edits are not tested yet. Press Check my edits."
+# G17 C2: "Check my edits" is now "Run tests on my changes" (same function, same key).
+RUN_TESTS_LABEL = "Run tests on my changes"
+DISCARD_LABEL = "Discard my changes"  # G17 C3: the old "Undo my edits", its own button
+CHECK_KEY, CHECK_LABEL = "check_edits", RUN_TESTS_LABEL
+NOT_TESTED_LINE = f"Your edits are not tested yet. Press {RUN_TESTS_LABEL}."
 ONLY_PLANNED_LINE = "Only the planned files are read. Edits in other files are not picked up."
 NO_CHANGES_LINE = "I found no changes in the planned files."
 FIX_MYSELF_LABEL = "I'll fix it myself"

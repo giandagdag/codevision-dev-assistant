@@ -1,0 +1,127 @@
+"""Fix G17 step 6: the Part C screens (C-S1, C-S1b, C-S2, C-S3) and when Restore shows (C5).
+(File name is a leftover of a debug file the worker could not delete or rename; rename it to
+test_da_g17_screens.py.)"""
+
+import pytest
+
+from agents import da_build_flow as flow
+from agents import da_build_loop as loop
+from agents import da_handoff_flow as hflow
+from agents import da_refine_actions as actions
+from agents import da_refine_flow as rflow
+from agents.da_handoff_screen import CS1, CS2, CS3, handoff_state_of
+from callbacks.screen_callbacks import da_developer_assistant_page_callbacks as cb
+from pydantic_classes.da_handoff_models import Blocker
+from tests.da_build_play import MODIFY, request_status
+from tests.da_refine_play import written_request
+from tests.da_tree import all_text, components
+from tests.da_workspace_play import facts_of
+
+pytestmark = pytest.mark.usefixtures("published_rulebook")
+
+
+@pytest.fixture
+def settings(make_settings, monkeypatch):
+    settings = make_settings()
+    monkeypatch.setattr(cb, "get_settings", lambda: settings)
+    return settings
+
+
+def labels_of(request_id) -> list[str]:
+    tree = cb.show_page(f"?request={request_id}", 0)
+    found = []
+    for button in components(tree, "Button"):
+        bar_id = getattr(button, "id", None)
+        if isinstance(bar_id, dict) or (isinstance(bar_id, str) and bar_id.startswith("ws-")):
+            found.append(all_text(button))
+    return found
+
+
+def edit_and_rescan(settings, request_id, folder, text):
+    folder.edit(MODIFY, text)
+    rflow.rescan(
+        settings, request_id, facts_of(settings, request_id, folder),
+        flow.get_revision(settings, request_id),
+    )
+
+
+def run_check(settings, request_id):
+    revision = flow.get_revision(settings, request_id)
+    actions.perform_refine(settings, "check_edits", request_id, 0, build_revision=revision)
+    assert loop.run_build(settings, request_id) == "done"
+
+
+def test_the_screen_rule_puts_edits_first_then_open_fixes_then_ready():
+    blocker = Blocker(kind="should_fix", finding_id="F-1", text="x")
+    assert handoff_state_of([blocker], True, "READY_FOR_REVIEW") == CS3
+    assert handoff_state_of([blocker], False, "READY_FOR_REVIEW") == CS1
+    assert handoff_state_of([], False, "NOT_PASSING") == CS1
+    assert handoff_state_of([], False, "READY_FOR_REVIEW") == CS2
+
+
+def test_the_locked_line_names_the_open_items():
+    should = [Blocker(kind="should_fix", finding_id=f"F-{n}", text="x") for n in (1, 2)]
+    must = [Blocker(kind="must_fix", finding_id="F-1", text="x")]
+    assert hflow.unlock_line(should) == "Handoff unlocks when F-1 and F-2 are fixed or accepted."
+    assert hflow.unlock_line(must) == "Handoff unlocks when F-1 is fixed."
+    label = [Blocker(kind="label", text="The label is Not passing.")]
+    assert hflow.unlock_line(label) == "The label is Not passing."
+
+
+def test_g17_7_the_first_build_with_open_fixes_offers_rescan_and_help_only(settings):
+    request_id, _ = written_request(settings)
+
+    labels = labels_of(request_id)
+    tree = cb.show_page(f"?request={request_id}", 0)
+
+    assert "Re-scan" in labels and "Get help" in labels
+    assert "Ready for handoff" not in labels
+    assert "Restore an earlier version" not in labels
+    assert "Handoff unlocks when F-" in all_text(tree)
+
+
+def test_g17_9_edits_found_offers_run_tests_and_discard_only(settings):
+    request_id, folder = written_request(settings)
+    edit_and_rescan(settings, request_id, folder, "# my note\n" + folder.files[MODIFY])
+
+    labels = labels_of(request_id)
+
+    assert [name for name in labels if name in {
+        "Re-scan", "Run tests on my changes", "Discard my changes", "Restore an earlier version",
+        "Ready for handoff", "Get help",
+    }] == ["Run tests on my changes", "Discard my changes", "Get help"]
+    assert f"I found your edits in {MODIFY}" in all_text(
+        cb.show_page(f"?request={request_id}", 0)
+    )
+
+
+def test_g17_24_after_his_failed_edit_the_five_buttons_and_one_line(settings):
+    request_id, folder = written_request(settings)
+    edit_and_rescan(settings, request_id, folder, "def validate(path):\n    return False\n")
+    run_check(settings, request_id)
+    assert request_status(settings, request_id) == "NOT_PASSING"
+
+    box = actions.get_refine_bar(settings, request_id)
+    labels = labels_of(request_id)
+
+    assert [name for name in labels if name != "Reconnect"][:5] == [
+        "Re-scan", "Fix my edit", "My edit is right, the requirement was wrong",
+        "Restore an earlier version", "Get help",
+    ]
+    assert "I'll fix it myself" not in labels
+    assert box.note == hflow.NOT_PASSING_LINE  # the tests failed: the existing line, one line only
+
+
+def test_c5_restore_shows_after_his_edit_and_stays_after_a_restore(settings):
+    request_id, folder = written_request(settings)
+    edit_and_rescan(settings, request_id, folder, "# my note\n" + folder.files[MODIFY])
+    run_check(settings, request_id)
+    assert "Restore an earlier version" in labels_of(request_id)
+
+    # a restore writes no new build number, so the newest tested version is still his check run
+    rev = flow.get_revision(settings, request_id)
+    job = rflow.prepare_restore(settings, request_id, 1, rev)
+    report = folder.run_job(job)
+    rflow.save_restore(settings, request_id, 1, report, rev, "restore")
+
+    assert "Restore an earlier version" in labels_of(request_id)

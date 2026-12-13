@@ -31,15 +31,19 @@ def test_an_error_outcome_with_no_exception_type_still_loads():
     assert outcome.traceback_tail[-1] == "ValueError: INVALID INPUT"
 
 
-def test_a_restore_picker_open_with_untested_edits_lists_undo_and_cancel(settings):
+def test_a_restore_picker_open_with_untested_edits_opens_as_your_edits_found(settings):
+    # G17 (spec "Saved data from older versions", C-S3): an old picker state with edits waiting
+    # opens as C-S3: Run tests and Discard, no picker and no Restore.
     request_id, _ = restore_picker_with_untested_edits(settings)
 
     bar = actions.get_refine_bar(settings, request_id)
 
-    assert bar.note == "Pick the build to go back to."
-    # today Check my edits stays in the bar beside the list (P2 of G15 changes this)
-    assert [label for _, label in bar.buttons] == ["Check my edits", rflow.undo_label(1), "Cancel"]
-    assert "Pick the build to go back to." in all_text(cb.show_page(f"?request={request_id}", 0))
+    assert [label for _, label in bar.buttons] == [
+        "Run tests on my changes",
+        rflow.DISCARD_LABEL,
+    ]
+    assert bar.note.startswith("I found your edits in ")
+    assert "I found your edits in " in all_text(cb.show_page(f"?request={request_id}", 0))
 
 
 def test_a_passing_check_run_with_one_must_fix_opens_not_passing(settings, monkeypatch):

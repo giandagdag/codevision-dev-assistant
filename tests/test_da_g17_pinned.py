@@ -104,7 +104,11 @@ def test_8_1_a_written_request_offers_refine_rescan_restore():
 def test_8_1_check_my_edits_shows_only_when_edits_wait():
     box = make_refine_box("READY_FOR_REVIEW", "b_written", 0, 5, has_edits=True)
 
-    assert [label for _, label in box.buttons] == ["Check my edits", "Restore an earlier version"]
+    # G17 C2: the label is now "Run tests on my changes" (the older full set, no screen given).
+    assert [label for _, label in box.buttons] == [
+        "Run tests on my changes",
+        "Restore an earlier version",
+    ]
 
 
 def test_8_2_no_refine_box_off_b_written_or_off_status():

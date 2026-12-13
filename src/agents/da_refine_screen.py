@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from agents import da_refine_lanes as lanes
 from agents import da_refine_owntest as owntest
 from agents.da_build_checks import case_ids_from_method, find_test_methods
+from agents.da_handoff_flow import NOT_PASSING_LINE, unlock_line
+from agents.da_handoff_screen import CS1, CS3, read_screen
 from agents.da_refine_checks import (
     cap_message,
     criterion_marks,
@@ -46,6 +48,7 @@ from db_table_functions.db_tbl_da_refine import (
 from db_table_functions.db_tbl_da_requests import get_rulebook_for_request
 from pydantic_classes.da_approach_models import ApproachVersion
 from pydantic_classes.da_build_models import BuildView, TestRow
+from pydantic_classes.da_models import STATUS_NOT_PASSING
 from pydantic_classes.da_refine_models import (
     Conflict,
     RecordDiff,
@@ -84,6 +87,10 @@ class RefineBox:
     disabled_keys: list[str] = field(default_factory=list)
     # F3: the Refine step of a lane bar, so the page can open the tab the step is about.
     step: str = ""
+    # G17: the Part C screen (C-S1/2/3) and the line that belongs under its buttons.
+    screen: str = ""
+    line: str = ""
+    unlock: str = ""  # the open items by id, for the merged line after his own edits
 
 
 def make_refine_box(
@@ -93,20 +100,29 @@ def make_refine_box(
     cap: int,
     mode: str = "picker",
     has_edits: bool = False,
+    state: str = "",
 ) -> RefineBox:
-    """Pure rule: Refine is offered only at `b_written` with READY_FOR_REVIEW or NOT_PASSING."""
+    """Pure rule: Refine is offered only at `b_written` with READY_FOR_REVIEW or NOT_PASSING.
+    `state` (G17, C-S1/2/3) hides what does not belong: Re-scan only in C-S1, Run tests only in
+    C-S3. Empty keeps the older full set."""
     if step != "b_written" or status not in EDIT_STATUSES:
         return RefineBox()
     capped = refine_cap_reached(refine_count, cap)
+    rescan = [(RESCAN_KEY, rescan_label(mode))]
     buttons = [(CHECK_KEY, CHECK_LABEL)] if has_edits else []
-    buttons.append((RESTORE_KEY, RESTORE_LABEL))
+    if state:
+        rescan = rescan if state == CS1 else []
+        buttons = [(CHECK_KEY, CHECK_LABEL)] if state == CS3 else []
+    else:
+        buttons.append((RESTORE_KEY, RESTORE_LABEL))
     return RefineBox(
         offered=True,
         text_open=not capped,
         placeholder=cap_message(refine_count) if capped else REFINE_PLACEHOLDER,
-        browser_buttons=[(RESCAN_KEY, rescan_label(mode))],
+        browser_buttons=rescan,
         buttons=buttons,
         hint=EDIT_HINT,
+        screen=state,
     )
 
 
@@ -117,10 +133,22 @@ def get_refine_box(settings, request_id: str, status: str, step: str, mode: str)
     state = get_refine_state(settings, request_id)
     count = state.refine_count if state else 0
     cap = get_rulebook_for_request(settings.db_path, request_id).rulebook.policy
-    edits = get_edit_view(settings, request_id)
-    return make_refine_box(
-        status, step, count, cap.refine_max_per_request, mode, has_edits=bool(edits.changed)
+    read = read_screen(settings, request_id, status)
+    box = make_refine_box(
+        status, step, count, cap.refine_max_per_request, mode, bool(read.changed), read.state
     )
+    box.line = screen_line(read, status)
+    box.unlock = unlock_line(read.blockers) if read.blockers else ""
+    return box
+
+
+def screen_line(read, status: str) -> str:
+    """The one line under the buttons for each screen (G17 C-S1 and C-S3)."""
+    if read.state == CS3:
+        return f"I found your edits in {', '.join(read.changed)}. They are not tested yet."
+    if read.state == CS1:
+        return NOT_PASSING_LINE if status == STATUS_NOT_PASSING else unlock_line(read.blockers)
+    return ""
 
 
 # --- the Build tab parts (step 13d) ---
