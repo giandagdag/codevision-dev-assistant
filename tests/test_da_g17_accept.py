@@ -41,7 +41,8 @@ def click_accept(settings, request_id, finding_id):
         "revision": flow.get_revision(settings, request_id),
         "build": True,
     }
-    return cb.perform_finding_action(settings, f"accept:{finding_id}", {finding_id: REASON}, state, 0)
+    index = f"accept:{finding_id}"
+    return cb.perform_finding_action(settings, index, {finding_id: REASON}, state, 0)
 
 
 def test_g17_13_accepting_the_last_open_fix_gives_ready_for_handoff_without_a_reload(settings):

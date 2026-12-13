@@ -317,6 +317,11 @@ unlock line, request not handed off) and G17-17 (a second Accept is refused by t
 lock and NOT_PASSING checks live in `handoff_state_of`/`findings_check`, pinned by steps 6 and 8 tests). Old
 tests changed: none. Files outside Touch: none (tests only).
 
+Step 10 (14 Dec): smoke check `_run_handoff_step` now edits a planned file, Ready finds it (not handed off),
+Run tests on my changes (fake, clean), second Ready gives HANDED_OFF (Smoke check passed; Handoffs 1 numbers
+unchanged). Work test added to `docs/build-work-test.md`; `CLAUDE.md` says built, in code review. NOT done:
+the screenshots at 1366 and 1920 px (no browser screenshot run this session). Ruff clean.
+
 Old tests changed on purpose (each named when edited; see Step 4 and Step 5 above):
 - Step 6 and 7, spec C-S1b (v1.2, #148): any test that expects the "I'll fix it myself" button or the
   two separate lines under `_edit_buttons` (G15 P2 Must fix note plus the handoff line) is rewritten to

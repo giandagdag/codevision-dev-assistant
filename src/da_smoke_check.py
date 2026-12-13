@@ -17,6 +17,7 @@ from agents import da_build_flow as build
 from agents import da_build_loop as build_loop
 from agents import da_enhance_flow as enhance_flow
 from agents import da_handoff_flow as handoff
+from agents import da_refine_actions as refine_actions
 from agents import da_refine_bug as refine_bug
 from agents import da_refine_lanes as refine_lanes
 from agents import da_refine_revision as refine_revision
@@ -742,6 +743,22 @@ def _run_handoff_step(settings: Settings, request_id: str, folder: FakeBrowserFo
             )
     revision = handoff.get_handoff_view(settings, request_id).state.revision
     view = workspace.get_workspace_view(settings, request_id)
+    # G17: a harmless edit -> Ready finds it (C-S3) -> Run tests (fake, clean) -> Ready hands off.
+    edited = next(path for path in view.planned_paths if path in folder.files)
+    folder.edit(edited, "# my note\n" + folder.files[edited])
+    facts = folder.facts(view.planned_paths, view.markers, request_id, view.max_file_kb)
+    state = handoff.ready_for_handoff(
+        settings, request_id, revision, facts, build.get_revision(settings, request_id)
+    )
+    if state.step == "h_done":
+        raise UnderstandError("Ready for handoff handed off although the folder was edited.")
+    refine_actions.perform_refine(
+        settings, "check_edits", request_id, 0,
+        build_revision=build.get_revision(settings, request_id),
+    )  # fmt: skip
+    if build_loop.run_build(settings, request_id) != "done":
+        raise UnderstandError("Run tests on my changes did not finish clean.")
+    revision = handoff.get_handoff_view(settings, request_id).state.revision
     facts = folder.facts(view.planned_paths, view.markers, request_id, view.max_file_kb)
     state = handoff.ready_for_handoff(
         settings, request_id, revision, facts, build.get_revision(settings, request_id)
