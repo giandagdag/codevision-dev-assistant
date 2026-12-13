@@ -180,6 +180,16 @@ and go on). Batches 3 to 5 were not run. No build step is started until #147 is 
 
 Step 1 resumed (13 Dec): #147 answered option A (known red, see above). Batches 3 to 5 run next.
 
+Step 2 (13 Dec): built. `tests/test_da_g17_pinned.py` (12 pass): Approach `choices` buttons and prompt,
+one settle call, help waits, chat line; `make_refine_box` 8-1/8-2/8-12; `make_handoff_box` 10-x. The
+custom-answer rules (4-13 and others) and the G16 card (G16-1 to G16-12) are already pinned by
+`tests/test_da_approach_flow_choices.py`, `tests/test_da_g16_*.py` and `tests/test_da_question_popup*.py`
+(mapped, not copied). `tests/test_da_g17_old_shapes.py` (10 with the G12 pack, all pass): the shapes
+`old_handoff_state` (4 steps) and `old_choices_approach_state` were added to the existing
+`tests/da_old_shapes.py` (it already exists from G12; the plan said "new" in error), plus the G15
+re-scanned-edits helper reused. The Z4 full 5-batch run for steps 2 and 3 is done once after step 3
+(step 2 adds only test files and two helper functions outside the pack; the G12 pack test passes).
+
 Old tests changed on purpose (each named when edited, with its spec line; none edited yet):
 - Step 6 and 7, spec C-S1b (v1.2, #148): any test that expects the "I'll fix it myself" button or the
   two separate lines under `_edit_buttons` (G15 P2 Must fix note plus the handoff line) is rewritten to
