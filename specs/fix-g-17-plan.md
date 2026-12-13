@@ -139,10 +139,13 @@ Any other red test still stops the build (Z1).
 |---|---|---|---|---|
 | 1 | `pytest tests/ops` | 687 | 0 | 0 |
 | 2 | `pytest tests/test_da_a*.py` | 866 | **1** (the known red #147, `test_g1_8_capability_map_pictures`) | 1 |
-| 3 | `pytest tests/test_da_[b-f]*.py` | | | |
-| 4 | `pytest tests/test_da_[g-q]*.py` | | | |
-| 5 | `pytest tests/test_da_[r-z]*.py tests/test_db_tbl_*.py` | | | |
-| R2 / R3 | inside batch 4 | | | |
+| 3 | `pytest tests/test_da_[b-f]*.py` (split: the first run hit the time limit at `test_da_capability_map_browser.py` and was slow, then finished green in the background; re-run as `[b-c]` ignoring that file alone, 432 pass + 2 xpass, and `[d-f]`, 604 pass) | 1036 (+2 xpass) | 0 | 0 |
+| 4 | `pytest tests/test_da_[g-q]*.py` (split by time limit: `[g-l]` 777 pass, `[m-q]` 147 pass) | 924 | 0 | 0 |
+| 5 | `pytest tests/test_da_[r-z]*.py tests/test_db_tbl_*.py` (split: `[r-s]` 1082 pass, `[t-z]` plus `test_d[!a]*.py` 741 pass; `tests/test_[!d]*.py` and `tests/test_da[!_]*.py` match no files) | 1823 | 0 | 0 |
+| R2 / R3 | inside batch 4 `[g-l]` (`test_da_g12_every_page_opens.py` 8 pass, `test_da_g12_click_paths_browser.py` 3 pass) | 11 | 0 | 0 |
+
+Z1 result: the only red test before G17 is the known red #147. Batch 1 counts 687, batch 2 866 pass,
+1 fail, 1 skip. All other batches green.
 
 ## Steps
 
