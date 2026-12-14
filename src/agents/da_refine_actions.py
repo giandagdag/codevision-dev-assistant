@@ -288,6 +288,8 @@ def _restore_buttons(settings, request_id: str, state, box: RefineBox):
     undo = bool(tested) and box.screen == CS3
     if pick == tested and not undo:
         pick = 0  # the restore is done: the choice is used up
+    if undo and pick != tested:
+        pick = 0  # a list or preview left open before his edits were found must not hide Discard
     cancel = ("restore_cancel", lanes.CANCEL_LABEL)
     if pick == -1 and others:
         listed = [(f"restore_pick:{v.build_number}", f"Restore build {v.build_number}")
@@ -300,8 +302,8 @@ def _restore_buttons(settings, request_id: str, state, box: RefineBox):
         return [cancel], [("restore_go", f"Restore build {pick}")]
     if undo:  # one click, same restore write and the same preview as a confirm
         return [(f"restore_pick:{tested}", rflow.DISCARD_LABEL)], []
-    # C5: only when more than one tested version exists (only an edit run, a Fix it, a lane or a
-    # typed change makes a second one). Never in C-S3 (handled above).
+    # C5: only when more than one tested version exists (an edit run, a Fix it, a lane, a typed
+    # change or the B9 rebuild after a write stop makes a second one). Never in C-S3 (above).
     if len(versions) > 1:
         return [(rflow.RESTORE_KEY, rflow.RESTORE_LABEL)], []
     return [], []

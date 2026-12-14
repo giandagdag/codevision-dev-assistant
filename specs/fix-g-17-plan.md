@@ -327,3 +327,22 @@ Old tests changed on purpose (each named when edited; see Step 4 and Step 5 abov
   two separate lines under `_edit_buttons` (G15 P2 Must fix note plus the handoff line) is rewritten to
   the C-S1b set and the single merged line (test G17-24). Each test is named here when found.
 - Other changes: named per step as in the step rows.
+
+## Code review
+
+Round 1 (13-14 Dec): findings fixed in commits 5a5b542 (C-S3 keeps its three buttons, Restore after
+any rebuild) and 62ee9c2 (Ready names a missing or too big planned file in its own words). The round 1
+report text was lost when the run stopped at the usage limit.
+
+Round 2 (14 Dec): 3 Must fix.
+1. An open Restore list or preview survived a Re-scan, so C-S3 showed Restore build N instead of
+   Discard. FIXED in `_restore_buttons` (in C-S3 any pick other than the tested build is dropped);
+   test `test_an_open_restore_list_does_not_hide_discard_when_edits_are_found`.
+2. The round 1 tests sit in `tests/test_tmp_debug.py` and the worker was told not to commit that file.
+   OPEN: Gian renames it to `tests/test_da_g17_screens.py` and commits it.
+3. Screenshots at 1366 and 1920 px. OPEN: no browser run in this session.
+
+Should fix, OPEN: tests for G17-16, G17-20 and the Discard Cancel part of G17-12 (the permission prompt
+is a work test); rename the G17-17 test. FYI done: B9 named in the C5 comment. FYI not done: stale
+`final_check` module docstring, audit noise in `_save_his_edits`, g16 screenshots rewritten by the g16
+browser test.
