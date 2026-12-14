@@ -43,8 +43,9 @@ first red) cannot be read by a worker: `gh run list` is blocked by the safety ho
 
 ## Open questions
 
-- #151: CI history of `test_g1_8_capability_map_pictures` on `auto/phases-7-10`. WAITING.
-- #152 Q1: what G18-1 means if the red never returns. Q2: G17 base. WAITING.
+- #151: CI history of `test_g1_8_capability_map_pictures` on `auto/phases-7-10`. See Results (evidence).
+- #152 Q1 answered by Gian 14 Dec 18:50: Option A, G18 is done with no code change. Q2: G17 is merged
+  (PR #149, `20e4dea`); run the test once on the newest `auto/phases-7-10` and report.
 
 ## Results
 
@@ -65,5 +66,10 @@ Step 3 hand check: the test clicks Open and sees the " > " crumb, so the scripte
 Gian's by-hand confirmation is still wanted (G18-3).
 
 **Cause (G18-1): not found. The red did not reproduce at bcc2677 on the laptop.** No code was
-changed, so Upgrade I's sandbox and CSP are untouched (G18-4). CI history is unread (WAITING #151).
+changed, so Upgrade I's sandbox and CSP are untouched (G18-4).
+
+**Evidence for "not reproducible" (Gian's answer on #152, 14 Dec 18:50, Option A):** the test passes
+alone, in its own file and in batch 2 on the laptop; CI at `20e4dea` (G17 merge) is green. CI at
+`bcc2677` was red on a different test (#151). G18-1 is closed as not reproducible. Watch row P46 in
+`specs/parked-items.md`. Final run on the newest `auto/phases-7-10`: see the line below (filled in by the builder).
 Z5 and the sandbox question go to the code reviewer next.
