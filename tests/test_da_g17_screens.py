@@ -1,6 +1,5 @@
 """Fix G17 step 6: the Part C screens (C-S1, C-S1b, C-S2, C-S3) and when Restore shows (C5).
-(File name is a leftover of a debug file the worker could not delete or rename; rename it to
-test_da_g17_screens.py.)"""
+"""
 
 import pytest
 
@@ -227,6 +226,66 @@ def test_g17_21_no_old_word_is_on_the_page_in_any_state(settings):
 
     for text in seen:
         assert not [word for word in OLD_WORDS if word in text]
+
+
+def test_c5_restore_shows_after_a_lane_rebuild(settings):
+    request_id, folder = written_request(settings)
+    go = lambda key, text="": actions.perform_refine(  # noqa: E731
+        settings, key, request_id, lanes.get_refine_revision(settings, request_id), text,
+        build_revision=flow.get_revision(settings, request_id),
+    )
+    go("send", "The upload is wrong")
+    go("lane_bug")
+    go("repro_yes")
+    assert loop.run_build(settings, request_id, build_number=2) == "done"
+    job = flow.prepare_write(settings, request_id, flow.get_revision(settings, request_id))
+    flow.save_write(  # the bar (and Restore) shows once the rebuilt files are in his folder
+        settings, request_id, folder.run_job(job), flow.get_revision(settings, request_id)
+    )
+
+    assert "Restore an earlier version" in labels_of(request_id)
+
+
+def test_g17_11_tests_pass_but_the_review_keeps_a_fix_open_gives_c_s1_with_restore(
+    settings, monkeypatch
+):
+    from tests.da_old_shapes import passing_check_with_a_must_fix
+
+    request_id, _ = passing_check_with_a_must_fix(settings, monkeypatch)
+
+    labels = labels_of(request_id)
+
+    assert "Ready for handoff" not in labels  # an open fix still blocks Handoff (C-S1b)
+    assert "My edit is right, the requirement was wrong" in labels
+    assert "Restore an earlier version" in labels
+
+
+def test_ready_with_a_missing_planned_file_does_not_point_to_buttons_that_are_not_there(settings):
+    request_id, folder = written_request(settings)
+    accept_all_should_fixes(settings, request_id)
+    folder.files.pop(MODIFY)  # the planned file is gone from the folder
+
+    click_ready(settings, request_id, folder)
+
+    line = chat(settings, request_id, "assistant")[-1]
+    assert MODIFY in line and "missing or too big" in line
+    assert "Run tests" not in line and "discard" not in line
+    assert request_status(settings, request_id) == "READY_FOR_REVIEW"
+
+
+def test_an_open_restore_list_does_not_hide_discard_when_edits_are_found(settings):
+    request_id, folder = written_request(settings)
+    edit_and_rescan(settings, request_id, folder, "# first\n" + folder.files[MODIFY])
+    run_check(settings, request_id)  # a second tested version, so Restore has something to list
+    revision = lanes.get_refine_revision(settings, request_id)
+    actions.perform_refine(settings, "restore", request_id, revision)
+    assert any(label.startswith("Restore build") for label in labels_of(request_id))
+
+    edit_and_rescan(settings, request_id, folder, "# second\n" + folder.files[MODIFY])
+
+    labels = labels_of(request_id)
+    assert "Discard my changes" in labels
+    assert not [label for label in labels if label.startswith("Restore build")]
 
 
 def test_g17_12_discard_names_the_file_and_puts_back_the_tested_text(settings):
