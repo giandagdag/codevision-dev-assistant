@@ -71,17 +71,15 @@ def test_parse_reply_says_not_json_for_text(seed_rulebook):
     assert reply is None and problems == ["The reply was not valid JSON. Reply with JSON only."]
 
 
-def test_parse_reply_refuses_four_reuses_today(seed_rulebook):
-    # G19 changes this on purpose (L1, G19-1/G19-2): step 3 trims the list instead of refusing.
+def test_parse_reply_cleans_four_reuses_instead_of_refusing(seed_rulebook):
+    # Changed in G19 step 3 on purpose (L1, G19-1/G19-2): was refused with "has too many entries".
     data = good_plan()
     data["files"][0]["reuses"] = [1, 2, 1, 2]
 
     reply, problems = parse_reply(json.dumps(data), context(seed_rulebook), PROPOSE, set())
 
-    assert reply is None and len(problems) == 1
-    assert problems[0].startswith("The reply has the wrong shape: ")
-    # Changed in G19 step 2 on purpose (L5): the words name the list and say the limit.
-    assert "has more than 3 entries" in problems[0]
+    assert reply is not None and problems == []
+    assert reply.files[0].reuses == [1, 2]
 
 
 def test_plain_shape_problem_for_a_missing_summary():
@@ -107,9 +105,12 @@ def test_plain_shape_problem_for_too_many_files():
 
 def test_plain_shape_problem_names_the_reused_findings():
     # Changed in G19 step 2 on purpose (L5): was "A field of file 1 has too many entries."
+    # cut_reply now trims the list (step 3), so the sentence is checked on the model directly.
     data = good_plan()
     data["files"][0]["reuses"] = [1, 2, 3, 4]
+    with pytest.raises(ValidationError) as caught:
+        ApproachReply.model_validate(data)
 
-    assert shape_problems(data) == [
+    assert plain_shape_problems(caught.value) == [
         "The reply has the wrong shape: The reused findings of file 1 has more than 3 entries."
     ]

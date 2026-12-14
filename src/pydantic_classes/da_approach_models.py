@@ -137,6 +137,8 @@ class ApproachReply(_Shape):
     # G7: the uncut text of a field that was cut (summary, purpose_N), for the tooltip. Set by the
     # app, never by the AI.
     full_text: dict[str, str] = Field(default_factory=dict)
+    # G19 L1: file path -> hit numbers the app cut for the per-file limit. Set by the app only.
+    reuses_trimmed: dict[str, list[int]] = Field(default_factory=dict)
 
 
 class ApproachDecision(_Shape):

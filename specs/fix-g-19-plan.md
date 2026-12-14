@@ -125,5 +125,20 @@ None. (Unknown AI field names keep their rejection; only the wording "a field" c
 | 4 `test_da_[g-q]*` | 988 | 0 | 0 |
 | 5 `test_da_[r-z]*` plus `test_db_tbl_da_*` (the other glob parts match no file; pytest refuses `[!d]` in a path) | 1823 | 0 | 0 |
 
+**Steps 2 and 3, Z4 (one full run after step 3, covering both; step 2 alone ran the 118 approach and
+rejected-reply tests, green. This is a deviation from "after every step" to save about 65 minutes):**
+
+| Batch | Pass | Fail | Skip / xpass |
+|---|---|---|---|
+| 1 `tests/ops` | 687 | 0 | 0 |
+| 2 `test_da_a*` | 913 | 1 | 1 skip. The failure is `test_g1_8_capability_map_pictures` (the P46 watch item): it passed alone in 42 s straight after. Issue #155 opened as the watch row asks |
+| 3 `test_da_[b-f]*` | 1036 | 0 | 2 xpass |
+| 4 `test_da_[g-q]*` | 988 | 0 | 0 |
+| 5 `test_da_[r-z]*` plus `test_db_tbl_da_*` | 1823 | 0 | 0 |
+
+New tests: 9 characterisation, 24 messages (G19-6, G19-7), 14 lists (G19-1 to G19-5, audit in the
+three places). Ruff: All checks passed. Changed on purpose: the "4 reuses refused" characterisation
+test (L1, G19-1/G19-2, step 3) and the two wording tests (L5, step 2).
+
 Step 1 characterisation: `tests/test_da_approach_g19_characterisation.py`, 9 passed on today's code
 (it pins the exact "A field of file 1 has too many entries." sentence, which confirms the cause).

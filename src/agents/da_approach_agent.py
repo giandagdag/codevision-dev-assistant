@@ -299,7 +299,11 @@ def _previous_section(previous: ApproachVersion | None) -> str:
     if previous is None:
         return "Earlier plan: (none)"
     # The app's own fields (full_text, labels) are not for the AI.
-    skip = {"full_text": True, "design_choices": {"__all__": {"full_text", "labels"}}}
+    skip = {
+        "full_text": True,
+        "reuses_trimmed": True,
+        "design_choices": {"__all__": {"full_text", "labels"}},
+    }
     return "Earlier plan (JSON):\n" + previous.plan.model_dump_json(indent=2, exclude=skip)
 
 
