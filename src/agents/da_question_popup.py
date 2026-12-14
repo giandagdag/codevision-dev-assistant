@@ -37,6 +37,7 @@ NO_OPTION = "Please choose one of the options."
 CONFLICT, GAP, DECISION, ADVICE = "conflict", "gap", "decision", "advice"
 HELP_CHOICE = "I need help deciding"
 NEED_HELP = "I need help"  # G13 Q4: on every question
+APPROACH_PREFIX = "approach:"  # G17 A1: the key prefix of a design-choice question
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class Option:
     needs_reason: bool = False  # a reason box of 10+ characters
     own: bool = False  # a free text box
     help: bool = False  # G13 Q4: not an answer; an optional note, the question stays open
+    detail: str = ""  # G17 A2: the full option text, drawn small under the label (empty = none)
 
     @property
     def shown(self) -> str:
@@ -60,6 +62,7 @@ class Question:
     options: tuple[Option, ...]
     detail: str = ""  # the suggested wording or criterion, shown under the question
     case: str = ""  # gaps: the case, remembered once answered (Q6)
+    impact: str = ""  # G17 A2: what the answer changes, drawn small under the question
 
 
 def open_questions(session: UnderstandSession) -> list[Question]:

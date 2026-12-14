@@ -49,7 +49,12 @@ from db_table_functions.db_tbl_da_build import (
     read_build_state,
     read_latest_code,
 )
-from db_table_functions.db_tbl_da_refine import read_tested, set_last_tested
+from db_table_functions.db_tbl_da_refine import (
+    read_refine_state,
+    read_tested,
+    save_refine_state,
+    set_last_tested,
+)
 from db_table_functions.db_tbl_da_workspace import (
     ensure_workspace_tables,
     read_file_versions,
@@ -83,10 +88,13 @@ UPLOAD_BEFORE_DOWNLOAD_LINE = (
     "Upload your folder before every new download, so I never overwrite your edits."
 )
 RESCAN_KEY, RESCAN_LABEL = "rescan", "Re-scan"
-CHECK_KEY, CHECK_LABEL = "check_edits", "Check my edits"
-NOT_TESTED_LINE = "Your edits are not tested yet. Press Check my edits."
+# G17 C2: "Check my edits" is now "Run tests on my changes" (same function, same key).
+RUN_TESTS_LABEL = "Run tests on my changes"
+DISCARD_LABEL = "Discard my changes"  # G17 C3: the old "Undo my edits", its own button
+CHECK_KEY, CHECK_LABEL = "check_edits", RUN_TESTS_LABEL
+NOT_TESTED_LINE = f"Your edits are not tested yet. Press {RUN_TESTS_LABEL}."
 ONLY_PLANNED_LINE = "Only the planned files are read. Edits in other files are not picked up."
-NO_CHANGES_LINE = "I found no changes in the planned files."
+NO_CHANGES_MADE_LINE = "No changes made. I only read the planned files."  # G17 C1
 FIX_MYSELF_LABEL = "I'll fix it myself"
 FIX_MYSELF_LINE = "Edit the file in your folder, then press Re-scan."
 EDIT_STATUSES =(STATUS_READY_FOR_REVIEW, STATUS_NOT_PASSING)
@@ -133,15 +141,25 @@ def rescan(
         tx.say("developer", RESCAN_LABEL)
         tx.audit("developer", "rescan", {"changed": changed})
         tx.say("assistant", _rescan_text(conn, request_id, state, changed))
+        if changed:
+            _close_restore_list(conn, request_id, now)
         tx.set()  # the revision goes up, so an old window is refused
         _save(tx, base_revision)
     return get_state(settings, request_id)
 
 
+def _close_restore_list(conn: sqlite3.Connection, request_id: str, now: datetime) -> None:
+    """G17 review round 3: a Restore list or preview opened before his edits (or before a check
+    run) is out of date, so it must not come back on the next screen."""
+    refine = read_refine_state(conn, request_id)
+    if refine is not None and refine.restore_pick:
+        save_refine_state(conn, refine.model_copy(update={"restore_pick": 0}), refine.revision, now)
+
+
 def _rescan_text(conn: sqlite3.Connection, request_id: str, state: BuildState, changed: int) -> str:
     paths = changed_paths(conn, request_id, state)
     if not paths:
-        return f"{NO_CHANGES_LINE} {ONLY_PLANNED_LINE}"
+        return NO_CHANGES_MADE_LINE
     names = ", ".join(paths)
     return f"I found your edits in {names}. {NOT_TESTED_LINE} {ONLY_PLANNED_LINE}"
 
@@ -236,6 +254,7 @@ def start_check(
         )
         tx.say("developer", CHECK_LABEL)
         tx.audit("developer", "check_run_started", {"build": number})
+        _close_restore_list(conn, request_id, now)
         came_from = request.status
         tx.move_to(STATUS_BUILDING)
         # F6: reads as testing, not building. B2 S6: his new test says what it is checking.
