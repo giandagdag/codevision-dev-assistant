@@ -48,4 +48,22 @@ first red) cannot be read by a worker: `gh run list` is blocked by the safety ho
 
 ## Results
 
-(filled in as the steps run)
+Z1 baseline and final proof (no code changed, so both are the same run), 14 Dec, laptop:
+
+| Batch | Pass | Fail | Skip / xpass |
+|---|---|---|---|
+| 1 `tests/ops` | 687 | 0 | 0 |
+| 2 `test_da_a*` | 867 | 0 | 1 skip |
+| 3 `test_da_[b-f]*` | 1036 | 0 | 2 xpass (the two CI-1 xfail map browser tests, they pass here) |
+| 4 `test_da_[g-q]*` | 924 | 0 | 0 |
+| 5 `test_da_[r-z]*` plus the 8 `test_db_tbl_da_*` files (the other glob parts match no file) | 1823 | 0 | 0 |
+
+Ruff: All checks passed. Smoke check: passed (42 items). Charter map tests
+(`test_da_charter_map_route.py`, `test_da_arch_map_browser.py`): 8 passed. Step 2 console/network
+capture: not done separately; the test's own `errors == []` assertion passed (no console errors).
+Step 3 hand check: the test clicks Open and sees the " > " crumb, so the scripted run passes;
+Gian's by-hand confirmation is still wanted (G18-3).
+
+**Cause (G18-1): not found. The red did not reproduce at bcc2677 on the laptop.** No code was
+changed, so Upgrade I's sandbox and CSP are untouched (G18-4). CI history is unread (WAITING #151).
+Z5 and the sandbox question go to the code reviewer next.
