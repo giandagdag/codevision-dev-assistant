@@ -178,8 +178,8 @@ TYPING_PROMPTS: dict[str, str] = {
 SEND_LABELS: dict[str, str] = {"review": "Change something", "tests": "Add a test case"}
 ANSWERS_HEAD = "Your answers:"
 CARD_RETRY_LINE = "Your answers are kept in the card, so press Finish to try again."
-CARD_QUESTION_GONE ="This question is not open any more. The page will show what is open now."
-START_FAILED_NOTE ="The plan could not be made. Press Try again"
+CARD_QUESTION_GONE = "This question is not open any more. The page will show what is open now."
+START_FAILED_NOTE = "The plan could not be made. Press Try again"
 START_LEGACY_NOTE = "Press Proceed to Approach to plan how it will be built"
 CASE_CAP_MESSAGE = (
     f"You already added {MAX_DEVELOPER_CASES} test cases of your own. That is the limit."

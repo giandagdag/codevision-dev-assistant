@@ -34,7 +34,7 @@ from agents.da_discover_flow import (
     HINT_QUESTION,
     get_discovery_view,
 )
-from agents.da_handoff_screen import CS3
+from agents.da_handoff_screen import CS1, CS3
 from agents.da_refine_hooks import STEP_REQ_APPROACH, STEP_REQ_FINDINGS
 from agents.da_refine_screen import RefineBox, get_refine_box
 from configs.da_config import ConfigError
@@ -216,10 +216,12 @@ def get_refine_bar(settings, request_id: str) -> RefineBox:
     restore, browser = _restore_buttons(settings, request_id, state, box)
     check = [item for item in box.buttons if item[0] == rflow.CHECK_KEY]
     # In this order: the R3 buttons, Check my edits, then the Restore ones.
-    box.buttons = [*_edit_buttons(request.status, run), *check, *restore]
+    # The R3 buttons and the merged line belong to C-S1 only (C-S3: Run tests, Discard, Get help).
+    on_cs1 = box.screen == CS1
+    box.buttons = [*(_edit_buttons(request.status, run) if on_cs1 else []), *check, *restore]
     box.browser_buttons = [*box.browser_buttons, *browser]
     box.note = box.note or box.line  # a Restore step's own note wins over the screen's line
-    if passing:
+    if passing and on_cs1:
         if box.restore_build and box.restore_build != build.build_number:
             with open_db(settings.db_path) as conn:  # P1 asks about the build being restored now
                 pick_run = read_build_run(conn, request_id, box.restore_build)
@@ -298,9 +300,9 @@ def _restore_buttons(settings, request_id: str, state, box: RefineBox):
         return [cancel], [("restore_go", f"Restore build {pick}")]
     if undo:  # one click, same restore write and the same preview as a confirm
         return [(f"restore_pick:{tested}", rflow.DISCARD_LABEL)], []
-    # C5: only when more than one tested version exists and the newest came from his edits (a
-    # check run) or an AI rebuild. Never in C-S3 (handled above), hidden otherwise.
-    if len(versions) > 1 and versions[-1].kind in ("check", "rebuild"):
+    # C5: only when more than one tested version exists (only an edit run, a Fix it, a lane or a
+    # typed change makes a second one). Never in C-S3 (handled above).
+    if len(versions) > 1:
         return [(rflow.RESTORE_KEY, rflow.RESTORE_LABEL)], []
     return [], []
 

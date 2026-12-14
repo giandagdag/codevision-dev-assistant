@@ -114,6 +114,20 @@ def test_g17_24_after_his_failed_edit_the_five_buttons_and_one_line(settings):
     assert box.note == hflow.NOT_PASSING_LINE  # the tests failed: the existing line, one line only
 
 
+def test_g17_9_a_new_edit_after_a_failed_run_is_c_s3_without_the_fix_buttons(settings):
+    request_id, folder = written_request(settings)
+    edit_and_rescan(settings, request_id, folder, "def validate(path):\n    return False\n")
+    run_check(settings, request_id)
+    assert request_status(settings, request_id) == "NOT_PASSING"
+    edit_and_rescan(settings, request_id, folder, "def validate(path):\n    return None\n")
+
+    labels = labels_of(request_id)
+
+    assert "Fix my edit" not in labels
+    assert "My edit is right, the requirement was wrong" not in labels
+    assert "Run tests on my changes" in labels and "Discard my changes" in labels
+
+
 def test_c5_restore_shows_after_his_edit_and_stays_after_a_restore(settings):
     request_id, folder = written_request(settings)
     edit_and_rescan(settings, request_id, folder, "# my note\n" + folder.files[MODIFY])
