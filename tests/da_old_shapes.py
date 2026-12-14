@@ -427,6 +427,30 @@ def passing_check_with_a_must_fix(settings, monkeypatch):
     return request_id, folder
 
 
+def old_handoff_state(step: str) -> dict:
+    """G17 Z6 (G17-19): a Handoff state as G9 to G16 saved it, at one of the four steps G17 stops
+    writing or re-reads (`h_start`, `h_blocked_findings`, `h_checking`, `h_blocked_folder`). By
+    plain JSON; not part of the pack (its size is pinned)."""
+    state = {"request_id": "CVDA-2026-0001", "step": step, "revision": 2}
+    if step == "h_blocked_findings":
+        state["blockers"] = [
+            {"kind": "should_fix", "finding_id": "F-1", "text": "F-1 (Should fix) is still open."}
+        ]
+    if step == "h_blocked_folder":
+        state["checks"] = [{"path": "src/made_up.py", "result": "changed"}]
+    return state
+
+
+def old_choices_approach_state(request_id: str) -> dict:
+    """G17 Z6 (G17-19): an Approach state at `choices` with two pending design choices and none of
+    the G17 draft fields, as G16 and older wrote it. By plain JSON."""
+    first = {"question": "Where does it live?", "impact": "Changes the file list.",
+             "options": ["Put it in the existing module", "Make a new module"]}
+    second = {"question": "Which sheets are read?", "impact": "Decides hidden sheets.",
+              "options": ["Visible sheets only", "All sheets"]}  # fmt: skip
+    return {"request_id": request_id, "step": "choices", "pending_choices": [first, second]}
+
+
 def build_old_data_pack(settings) -> dict[str, str]:
     """Label -> request ID for every request in the pack (rulebook versions are added last)."""
     pack = _requests_of_the_pack(settings)

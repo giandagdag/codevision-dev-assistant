@@ -24,7 +24,7 @@ from agents import da_build_runner as build_runner
 from agents import da_enhance_flow as enhance_flow
 from agents import da_refine_flow as refine_flow
 from agents import da_workspace_flow as flow
-from callbacks.screen_callbacks.da_handoff_callbacks import final_check_from_facts
+from callbacks.screen_callbacks.da_handoff_callbacks import ready_from_facts
 from da_logging import get_logger
 from db_table_functions.da_db import DatabaseBusyError
 from db_table_functions.db_tbl_da_build import BuildError
@@ -88,12 +88,16 @@ return window.daWorkspace.chip().then((chip) => {{
 """
 
 
-# D-B: at the start step, show "Use <name>" if this browser remembers a folder.
+# D-B: at the start step, show "Use /<name>" if this browser remembers a folder (G17 B1). B2: then
+# "Use /<name>" is the filled button and "Choose workspace folder" the light one; with nothing
+# remembered the server's drawing (Choose filled) is left alone.
 USE_BODY = """
 const nothing = window.dash_clientside.no_update;
-if (!ctx || ctx.step !== 'start') { return [nothing, nothing]; }
+if (!ctx || ctx.step !== 'start') { return [nothing, nothing, nothing, nothing]; }
 return window.daWorkspace.chip().then((chip) => (
-    chip.name ? [{}, 'Use ' + chip.name] : [{display: 'none'}, nothing]
+    chip.name
+        ? [{}, 'Use /' + chip.name, 'filled', 'light']
+        : [{display: 'none'}, nothing, nothing, nothing]
 ));
 """
 
@@ -155,10 +159,13 @@ def _dispatch(settings, event: dict, request_id: str, revision: int, refresh: in
         }
         return again, None, pack, ""
     if kind == "handoff_facts":
-        # Phase 10: the browser read the planned files for the Handoff final check. Nothing is
-        # written to his folder; the server compares the fingerprints with the last test.
+        # G17 C6: Ready for handoff in one click. The browser read the planned files; the server
+        # guards, compares with the last test and hands off, or saves his edits. Nothing is
+        # written to his folder.
         facts = FolderFacts.model_validate(event["facts"])
-        final_check_from_facts(settings, request_id, facts, (ctx or {}).get("handoff_revision", 0))
+        ready_from_facts(
+            settings, request_id, facts, (ctx or {}).get("handoff_revision", 0), build_revision
+        )
         return again, None, no_update, ""
     if kind == "handoff_cancelled":
         raise PreventUpdate
@@ -383,6 +390,8 @@ def register_da_workspace_callbacks(app, current_settings) -> None:
         clientside_function("ctx", USE_BODY),
         Output(ws_button_id(USE_KEY, "bar"), "style"),
         Output(ws_button_id(USE_KEY, "bar"), "children"),
+        Output(ws_button_id(USE_KEY, "bar"), "variant"),
+        Output(ws_button_id(flow.CHOOSE_KEY, "bar"), "variant"),
         Input(WS_CTX_ID, "data"),
     )
     app.clientside_callback(

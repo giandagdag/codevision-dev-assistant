@@ -306,6 +306,20 @@ server already does this.
    Answer later; Dispute and "Send ... to my senior" are on the Tests tab (right panel) and stay off
    while questions are open (see the plan, #144).
 
+## After the Fix G17 merge (design choices in the card, folder buttons, one path to Handoff)
+
+1. Approach with design choices: answer in the card, use Back once, press Answer later, open the
+   Approach tab, reopen and Finish. One "Your answers:" message; the plan settles once.
+2. Workspace start with a remembered folder: "Use /<name>" is the dark button.
+3. After the build with Should fix items: only Re-scan and Get help. Re-scan with no edits:
+   "No changes made". Accept the findings on the Tests tab: Ready for handoff appears.
+4. Edit a planned file, press Ready for handoff: "Your edits found". Run tests on my changes, read the
+   result, then press Ready for handoff again: handed off.
+5. Edit a file, Re-scan, Discard my changes: the preview names the file; the folder is back to the
+   tested text.
+6. Known: Restore shows after a restore too (a restore writes no new build number). The browser permission
+   prompt (C8) and the download-mode upload were not run in a browser at home; try both at work.
+
 ## Clean up
 
 `rmdir /s /q C:\Dev\practice`

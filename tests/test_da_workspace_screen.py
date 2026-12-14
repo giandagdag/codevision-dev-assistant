@@ -413,7 +413,8 @@ def test_register_attaches_the_workspace_hops():
     # then one more at the very end (Upgrade I step 8: the "Where this goes" dropdown)
     # then one more at the very end (Fix G16 step 7: the question card draft; the Reopen callback
     # was replaced by the Answer later one, so it adds none)
-    assert len(hops) == 8 + 3 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 3 + 3 + 1 + 1
+    # then one more at the very end (Fix G17 step 4, spec A3: Next waits for a pick)
+    assert len(hops) == 8 + 3 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 3 + 3 + 1 + 1 + 1
     click_hop = hops[0]
     assert click_hop["prevent_initial_call"] is True
     assert click_hop["clientside_function"]["function_name"]

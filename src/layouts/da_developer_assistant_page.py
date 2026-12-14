@@ -21,8 +21,6 @@ from agents.da_discover_flow import (
     outcome_status,
 )
 from agents.da_handoff_screen import (
-    CHECK_FOLDER_HINT,
-    CHECK_FOLDER_KEY,
     FOLLOW_UP_KEY,
     READY_KEY,
     HandoffBox,
@@ -1052,13 +1050,14 @@ def _build_bar(
     ]
     # F8: Get help comes last, after the Refine buttons (Check my edits, Restore or Undo).
     shown += [button for key, button in build_buttons if key != "help"]
-    shown += refine_buttons(refine) if offered else []
     if handoff is not None and handoff.offered and not lane:
+        # G17: Ready for handoff comes before Restore (C-S2: Ready, Restore, Get help).
         shown += [
             parts.choice_button(label, ws_button_id(key, "bar"), parts.PRIMARY)
             for key, label in handoff.browser_buttons
         ]
         shown += handoff_buttons(handoff)
+    shown += refine_buttons(refine) if offered else []
     shown += [button for key, button in build_buttons if key == "help"]
     reconnect = _hidden_reconnect(workspace)
     if reconnect is not None:
@@ -1092,13 +1091,12 @@ def _build_bar(
 
 
 def button_hints(refine_browser: list, handoff: HandoffBox | None) -> list:
-    """Fix G9 S1: one dimmed hint line for Re-scan and for Check my folder, when they are shown."""
+    """Fix G9 S1: a dimmed hint line for Re-scan and for Ready for handoff, when shown."""
     lines = []
     if any(key == RESCAN_KEY for key, _ in refine_browser):
         lines.append(RESCAN_HINT)
-    if handoff is not None and handoff.offered:
-        if any(key == CHECK_FOLDER_KEY for key, _ in handoff.browser_buttons):
-            lines.append(CHECK_FOLDER_HINT)
+    if handoff is not None and handoff.offered and handoff.hint:
+        lines.append(handoff.hint)
     return [dmc.Text(line, size="xs", c=da_styles.MUTED) for line in lines]
 
 

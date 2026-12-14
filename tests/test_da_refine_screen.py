@@ -45,12 +45,12 @@ def test_8_1_written_request_offers_refine_rescan_restore_and_help(settings):
 
     labels = button_labels(tree)
     assert "Re-scan" in labels
-    assert "Restore an earlier version" in labels
+    assert "Restore an earlier version" not in labels  # G17 C5: hidden after the first build
     assert "Get help" in labels
     assert by_id(tree, panel.ws_button_id("rescan", "bar")) is not None
     assert not text_box(tree).disabled
     assert all_text(by_id(tree, bp.EDIT_HINT_ID)) == "Edit anything, then click Re-scan."
-    assert "Check my edits" not in labels  # nothing re-scanned yet
+    assert "Run tests on my changes" not in labels  # nothing re-scanned yet
 
 
 def test_8_2_no_refine_box_while_building_or_handed_off():
@@ -80,7 +80,7 @@ def test_8_12_cap_closes_the_box_but_rescan_and_check_stay(settings, monkeypatch
     assert "refined 5 times" in box.placeholder
     assert "Re-scan" in button_labels(tree)
     capped = screen.make_refine_box("READY_FOR_REVIEW", "b_written", 5, 5, has_edits=True)
-    assert ("check_edits", "Check my edits") in capped.buttons
+    assert ("check_edits", "Run tests on my changes") in capped.buttons
 
 
 def _two_versions(settings, request_id):
