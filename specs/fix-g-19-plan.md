@@ -144,5 +144,19 @@ test (L1, G19-1/G19-2, step 3) and the two wording tests (L5, step 2).
 Discover of the fake provider already has a hit 9, so the made-up hit in the G19-3 flow test is 99 (the spec's
 "hit 9" is only an example). Z4 batches for steps 4 and 5 run once before code review (step 7).
 
+**Step 7 proof, final run (15 Dec, after steps 4 to 6, before code review):**
+
+| Batch | Pass | Fail | Skip / xpass |
+|---|---|---|---|
+| 1 `tests/ops` | 687 | 0 | 0 |
+| 2 `test_da_a*` | 925 | 0 | 1 skip |
+| 3 `test_da_[b-f]*` | 1036 | 0 | 2 xpass |
+| 4 `test_da_[g-q]*` | 988 | 0 | 0 |
+| 5 `test_da_[r-z]*` plus `test_db_tbl_da_*` | 1823 | 0 | 0 |
+
+Ruff: All checks passed. Smoke check: passed (42 lines). Step 6 survey: rows G19-a to G19-f in
+`specs/parked-items.md` (no source change). Work-test lines: `docs/build-work-test.md`. G19-11: the
+characterisation tests pass, with the changes named under steps 2 and 3.
+
 Step 1 characterisation: `tests/test_da_approach_g19_characterisation.py`, 9 passed on today's code
 (it pins the exact "A field of file 1 has too many entries." sentence, which confirms the cause).

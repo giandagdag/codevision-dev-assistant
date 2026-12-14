@@ -320,6 +320,21 @@ server already does this.
 6. Known: Restore shows after a restore too (a restore writes no new build number). The browser permission
    prompt (C8) and the download-mode upload were not run in a browser at home; try both at work.
 
+## After the Fix G19 merge (a plan is never thrown away over a list that is too long)
+
+1. Ask for a change that touches one file with several existing programs to reuse. If the AI lists
+   more than 3 hits for one file, the plan still appears. Open the audit (event "approach_proposed"):
+   `reuses_trimmed` names the file and the hit numbers that were cut.
+2. A made-up hit number (one Discover never showed) is still refused. The chat names it:
+   "<file> reuses hit N, which Discover did not find."
+3. A plan with 13 files, or more than 5 people to ask, is refused in plain words: "The reply has the
+   wrong shape: The file list has more than 12 entries." The retry note says the same, so the AI
+   can fix it in one go.
+4. The same library listed twice, or the same file with the same action twice, is now one entry.
+5. Known: Understand, the Tester test plan, Refine, Enhance, Discover and Build were only read, not
+   changed. Where they refuse a whole reply over a long list, see rows G19-a to G19-e in
+   `specs/parked-items.md`.
+
 ## Clean up
 
 `rmdir /s /q C:\Dev\practice`
