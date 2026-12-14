@@ -81,6 +81,10 @@ UPLOAD_HANDOFF_HINT = "Asks you to upload your folder."  # download mode (C8)
 FOLDER_DIFFERS_LINE = (
     "Your folder differs from the last test: {files}. Run tests on your changes or discard them."
 )
+FOLDER_UNREAD_LINE = (
+    "Your folder differs from the last test: {files} is missing or too big to read. "
+    "Put the file back (or make it smaller), then press Ready for handoff again."
+)
 # Older rows may still sit at h_checking or h_blocked_folder; they open like h_start (G17).
 HANDOFF_OPEN_STEPS = ("h_start", "h_blocked_findings", "h_checking", "h_blocked_folder")
 NOT_READY_MESSAGE = "Handoff is only possible when the request is READY FOR REVIEW."
@@ -204,7 +208,7 @@ def ready_for_handoff(
         )  # fmt: skip
         if differing:
             _save_his_edits(conn, request, build, build_revision, facts, now)
-            line = FOLDER_DIFFERS_LINE.format(files=", ".join(differing))
+            line = _differs_line(differing, facts)
             _say(conn, request_id, "assistant", line, now)
             changes = {"step": "h_start", "blockers": [], "checks": []}
             return save_handoff_state(conn, state.model_copy(update=changes), base_revision, now)
@@ -212,6 +216,20 @@ def ready_for_handoff(
             conn, request, state, base_revision, checks, approach,
             policy.handoff_summary_max_chars, now,
         )  # fmt: skip
+
+
+def _differs_line(differing: list[str], facts: FolderFacts) -> str:
+    """The advice names buttons only when an edit was really saved (they show only then). A file
+    that is missing or too big to read is never saved, so it gets its own words."""
+    readable = {item.path for item in facts.files if item.exists and item.text is not None}
+    saved = [path for path in differing if path in readable]
+    unread = [path for path in differing if path not in readable]
+    parts = []
+    if saved:
+        parts.append(FOLDER_DIFFERS_LINE.format(files=", ".join(saved)))
+    if unread:
+        parts.append(FOLDER_UNREAD_LINE.format(files=", ".join(unread)))
+    return " ".join(parts)
 
 
 def _save_his_edits(conn, request, build, build_revision, facts, now) -> None:
