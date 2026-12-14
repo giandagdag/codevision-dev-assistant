@@ -62,7 +62,7 @@ def test_g17_13_accepting_the_last_open_fix_gives_ready_for_handoff_without_a_re
     assert request_status(settings, request_id) != "HANDED_OFF"  # accept alone never hands off
 
 
-def test_g17_17_a_second_accept_is_refused_by_the_flow_guard(settings):
+def test_a_second_accept_is_refused_by_the_flow_guard(settings):
     request_id, _ = written_request(settings)
     finding_id = open_should_fixes(settings, request_id)[0]
     click_accept(settings, request_id, finding_id)

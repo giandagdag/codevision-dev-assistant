@@ -342,7 +342,13 @@ Round 2 (14 Dec): 3 Must fix.
    OPEN: Gian renames it to `tests/test_da_g17_screens.py` and commits it.
 3. Screenshots at 1366 and 1920 px. OPEN: no browser run in this session.
 
-Should fix, OPEN: tests for G17-16, G17-20 and the Discard Cancel part of G17-12 (the permission prompt
-is a work test); rename the G17-17 test. FYI done: B9 named in the C5 comment. FYI not done: stale
+Round 2 follow-up (14 Dec, after #150): Must fix 2 DONE (commit 82535fd, tests renamed to
+`test_da_g17_screens.py`). Must fix 3 (screenshots) skipped on Gian's order. Should fix DONE in
+`test_da_g17_screens.py` (20 pass): G17-12 Cancel, G17-16 (refused prompt changes nothing; the JS reads the
+folder before it sends `handoff_facts`; the real prompt stays a work test), two G17-20 tests (download hint
+and label, equal upload hands off, different upload gives C-S3). The G17-17 test in
+`test_da_g17_accept.py` lost the G17-17 name (it tests the flow guard, not the escalation lock).
+
+Should fix, was OPEN, now done: tests for G17-16, G17-20 and the Discard Cancel part of G17-12; rename the G17-17 test. FYI done: B9 named in the C5 comment. FYI not done: stale
 `final_check` module docstring, audit noise in `_save_his_edits`, g16 screenshots rewritten by the g16
 browser test.

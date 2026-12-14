@@ -177,7 +177,7 @@ def test_g17_10_a_clean_run_gives_c_s2_and_does_not_hand_off(settings):
     assert "Re-scan" not in labels
 
 
-def click_ready(settings, request_id, folder):
+def click_ready(settings, request_id, folder, mode="picker"):
     """The one Ready for handoff click: the browser reads the folder, the server does the rest."""
     from agents import da_handoff_flow as hflow_
     from callbacks.screen_callbacks import da_workspace_callbacks as wcb
@@ -187,6 +187,7 @@ def click_ready(settings, request_id, folder):
         "ws_revision": 0,
         "handoff_revision": hflow_.get_handoff_view(settings, request_id).state.revision,
         "build_revision": flow.get_revision(settings, request_id),
+        "mode": mode,
     }
     facts = facts_of(settings, request_id, folder)
     event = {"kind": "handoff_facts", "facts": facts.model_dump(mode="json")}
@@ -305,3 +306,63 @@ def test_g17_12_discard_names_the_file_and_puts_back_the_tested_text(settings):
     assert folder.files[MODIFY] == first
     assert "Re-scan" in labels and "Restore an earlier version" not in labels
     assert "Discard my changes" not in labels
+
+
+def test_g17_12_cancel_on_the_discard_preview_changes_nothing(settings):
+    request_id, folder = written_request(settings)
+    edit_and_rescan(settings, request_id, folder, "# my note\n" + folder.files[MODIFY])
+    mine = folder.files[MODIFY]
+    revision = lanes.get_refine_revision(settings, request_id)
+    actions.perform_refine(settings, "restore_pick:1", request_id, revision)
+
+    revision = lanes.get_refine_revision(settings, request_id)
+    actions.perform_refine(settings, "restore_cancel", request_id, revision)
+
+    assert folder.files[MODIFY] == mine  # his edit is still there
+    labels = labels_of(request_id)
+    assert "Discard my changes" in labels and "Run tests on my changes" in labels
+
+
+def test_g17_16_a_refused_permission_changes_nothing_and_the_browser_asks_first(settings):
+    from dash.exceptions import PreventUpdate
+
+    from callbacks.screen_callbacks import da_workspace_callbacks as wcb
+    from web.da_workspace_bridge import workspace_script
+
+    request_id, _ = written_request(settings)
+    accept_all_should_fixes(settings, request_id)
+    ctx = {"request_id": request_id, "ws_revision": 0, "build_revision": 1}
+
+    with pytest.raises(PreventUpdate):  # the prompt was refused: no check, no handoff
+        wcb.handle_workspace_event(settings, {"kind": "handoff_cancelled"}, ctx, 0)
+
+    assert request_status(settings, request_id) == "READY_FOR_REVIEW"
+    script = workspace_script()  # scan(ctx) is where the browser asks for permission
+    start = script.index('key === "handoff_ready"')
+    assert script.index("await scan(ctx)", start) < script.index('"handoff_facts"', start)
+
+
+def test_g17_20_download_mode_asks_for_an_upload_and_an_equal_one_hands_off(settings):
+    from agents.da_handoff_screen import make_handoff_box
+
+    request_id, folder = written_request(settings)
+    accept_all_should_fixes(settings, request_id)
+    view = hflow.get_handoff_view(settings, request_id)
+    box = make_handoff_box("READY_FOR_REVIEW", view, "download")
+    assert box.hint == "Asks you to upload your folder."
+    assert rflow.rescan_label("download") == "Upload folder to re-scan"
+
+    click_ready(settings, request_id, folder, "download")  # an equal upload
+
+    assert request_status(settings, request_id) == "HANDED_OFF"
+
+
+def test_g17_20_a_different_upload_gives_c_s3(settings):
+    request_id, folder = written_request(settings)
+    accept_all_should_fixes(settings, request_id)
+    folder.edit(MODIFY, "# changed\n" + folder.files[MODIFY])
+
+    click_ready(settings, request_id, folder, "download")
+
+    assert request_status(settings, request_id) == "READY_FOR_REVIEW"
+    assert "Discard my changes" in labels_of(request_id)
