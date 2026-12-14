@@ -80,7 +80,8 @@ def test_parse_reply_refuses_four_reuses_today(seed_rulebook):
 
     assert reply is None and len(problems) == 1
     assert problems[0].startswith("The reply has the wrong shape: ")
-    assert "has too many entries" in problems[0]  # G19 changes this on purpose (L5)
+    # Changed in G19 step 2 on purpose (L5): the words name the list and say the limit.
+    assert "has more than 3 entries" in problems[0]
 
 
 def test_plain_shape_problem_for_a_missing_summary():
@@ -92,23 +93,23 @@ def test_plain_shape_problem_for_a_missing_summary():
     ]
 
 
-def test_plain_shape_problem_for_too_many_files_today():
-    # G19 changes this on purpose (L5): the new words are "The file list has more than 12 entries."
+def test_plain_shape_problem_for_too_many_files():
+    # Changed in G19 step 2 on purpose (L5, G19-6): was "The list of files has too many entries."
     data = good_plan()
     data["files"] = [
         {"path": f"src/agents/f{n}.py", "action": "create", "purpose": "x"} for n in range(13)
     ]
 
     assert shape_problems(data) == [
-        "The reply has the wrong shape: The list of files has too many entries."
+        "The reply has the wrong shape: The file list has more than 12 entries."
     ]
 
 
-def test_plain_shape_problem_names_the_file_and_the_unknown_field_today():
-    # G19 changes this on purpose (L5): `reuses` gets its own words instead of "A field".
+def test_plain_shape_problem_names_the_reused_findings():
+    # Changed in G19 step 2 on purpose (L5): was "A field of file 1 has too many entries."
     data = good_plan()
     data["files"][0]["reuses"] = [1, 2, 3, 4]
 
     assert shape_problems(data) == [
-        "The reply has the wrong shape: A field of file 1 has too many entries."
+        "The reply has the wrong shape: The reused findings of file 1 has more than 3 entries."
     ]
