@@ -47,7 +47,7 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-Fix G18 (capability map test red; find the cause first): in progress, spec `specs/fix-g-18.md`, plan `specs/fix-g-18-plan.md`, branch `phase-g-fix-18`. Fix G17 (AI questions in the card, folder buttons, one path to Handoff): built, in code review, spec `specs/fix-g-17.md`, plan `specs/fix-g-17-plan.md`, branch `phase-g-fix-17`, PR into `auto/phases-7-10`. Fix G16 (PR #146) is merged. Upgrade I (PR #142) is merged. Older fixes (G15 and before, Upgrades G to I, Phase 11 and its fixes) are merged. "Review my code" (10b in the spec) comes later.
+Fix G19 (a plan is never thrown away over a list that is too long): in progress, spec `specs/fix-g-19.md`, plan `specs/fix-g-19-plan.md`, branch `phase-g-fix-19`, PR into `auto/phases-7-10`. Fixes G18 (PR #153), G17 and G16 are merged. Upgrade I (PR #142) is merged. Older fixes (G15 and before, Upgrades G to I, Phase 11 and its fixes) are merged. "Review my code" (10b in the spec) comes later.
 (Phases 0 to 6 and Phase A are merged into `main`; Phases 7 to 9 and Phase A fixes 1 to 4 are in `auto/phases-7-10`; their specs stay in `specs/`.)
 
 Phases 4 onwards were redesigned on 31 Oct 2026 (LLM writes 100% of the code, built-in testing,

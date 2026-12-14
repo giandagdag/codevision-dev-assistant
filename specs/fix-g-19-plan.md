@@ -115,4 +115,15 @@ None. (Unknown AI field names keep their rejection; only the wording "a field" c
 
 ## Results
 
-(filled in as steps finish)
+**Step 1, Z1 baseline on the untouched branch (14 Dec, laptop, before any G19 code):**
+
+| Batch | Pass | Fail | Skip / xpass |
+|---|---|---|---|
+| 1 `tests/ops` | 687 | 0 | 0 |
+| 2 `test_da_a*` | 867 | 0 | 1 skip |
+| 3 `test_da_[b-f]*` | 1036 | 0 | 2 xpass |
+| 4 `test_da_[g-q]*` | 988 | 0 | 0 |
+| 5 `test_da_[r-z]*` plus `test_db_tbl_da_*` (the other glob parts match no file; pytest refuses `[!d]` in a path) | 1823 | 0 | 0 |
+
+Step 1 characterisation: `tests/test_da_approach_g19_characterisation.py`, 9 passed on today's code
+(it pins the exact "A field of file 1 has too many entries." sentence, which confirms the cause).
