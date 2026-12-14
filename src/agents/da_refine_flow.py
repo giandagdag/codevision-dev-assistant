@@ -49,7 +49,12 @@ from db_table_functions.db_tbl_da_build import (
     read_build_state,
     read_latest_code,
 )
-from db_table_functions.db_tbl_da_refine import read_tested, set_last_tested
+from db_table_functions.db_tbl_da_refine import (
+    read_refine_state,
+    read_tested,
+    save_refine_state,
+    set_last_tested,
+)
 from db_table_functions.db_tbl_da_workspace import (
     ensure_workspace_tables,
     read_file_versions,
@@ -136,9 +141,19 @@ def rescan(
         tx.say("developer", RESCAN_LABEL)
         tx.audit("developer", "rescan", {"changed": changed})
         tx.say("assistant", _rescan_text(conn, request_id, state, changed))
+        if changed:
+            _close_restore_list(conn, request_id, now)
         tx.set()  # the revision goes up, so an old window is refused
         _save(tx, base_revision)
     return get_state(settings, request_id)
+
+
+def _close_restore_list(conn: sqlite3.Connection, request_id: str, now: datetime) -> None:
+    """G17 review round 3: a Restore list or preview opened before his edits (or before a check
+    run) is out of date, so it must not come back on the next screen."""
+    refine = read_refine_state(conn, request_id)
+    if refine is not None and refine.restore_pick:
+        save_refine_state(conn, refine.model_copy(update={"restore_pick": 0}), refine.revision, now)
 
 
 def _rescan_text(conn: sqlite3.Connection, request_id: str, state: BuildState, changed: int) -> str:
@@ -239,6 +254,7 @@ def start_check(
         )
         tx.say("developer", CHECK_LABEL)
         tx.audit("developer", "check_run_started", {"build": number})
+        _close_restore_list(conn, request_id, now)
         came_from = request.status
         tx.move_to(STATUS_BUILDING)
         # F6: reads as testing, not building. B2 S6: his new test says what it is checking.

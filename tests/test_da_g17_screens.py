@@ -48,7 +48,10 @@ def edit_and_rescan(settings, request_id, folder, text):
 
 def run_check(settings, request_id):
     revision = flow.get_revision(settings, request_id)
-    actions.perform_refine(settings, "check_edits", request_id, 0, build_revision=revision)
+    actions.perform_refine(
+        settings, "check_edits", request_id, lanes.get_refine_revision(settings, request_id),
+        build_revision=revision,
+    )
     assert loop.run_build(settings, request_id) == "done"
 
 
@@ -287,6 +290,22 @@ def test_an_open_restore_list_does_not_hide_discard_when_edits_are_found(setting
     labels = labels_of(request_id)
     assert "Discard my changes" in labels
     assert not [label for label in labels if label.startswith("Restore build")]
+
+
+def test_an_old_restore_list_does_not_come_back_after_run_tests(settings):
+    request_id, folder = written_request(settings)
+    edit_and_rescan(settings, request_id, folder, "# first\n" + folder.files[MODIFY])
+    run_check(settings, request_id)  # a second tested version
+    actions.perform_refine(
+        settings, "restore", request_id, lanes.get_refine_revision(settings, request_id)
+    )
+    edit_and_rescan(settings, request_id, folder, "# second\n" + folder.files[MODIFY])
+    run_check(settings, request_id)
+
+    labels = labels_of(request_id)
+
+    assert not [label for label in labels if label.startswith("Restore build")]
+    assert "Restore an earlier version" in labels
 
 
 def test_g17_12_discard_names_the_file_and_puts_back_the_tested_text(settings):

@@ -349,6 +349,16 @@ folder before it sends `handoff_facts`; the real prompt stays a work test), two 
 and label, equal upload hands off, different upload gives C-S3). The G17-17 test in
 `test_da_g17_accept.py` lost the G17-17 name (it tests the flow guard, not the escalation lock).
 
+Round 3 (14 Dec): 0 Must fix, 1 Should fix, FIXED: an old Restore list or preview came back after a
+Re-scan with edits or Run tests (`restore_pick` was never cleared). `_close_restore_list` in
+`da_refine_flow.py` now clears it in `rescan` (when files changed) and `start_check`; test
+`test_an_old_restore_list_does_not_come_back_after_run_tests`; the `run_check` test helper now sends the
+current refine revision. FYI left: the `da_handoff_flow.py` module docstring still names `final_check`; the
+smoke check finds the edit through Ready, not Re-scan; g16 screenshots are not committed.
+Z4 after round 3: batch 1 687 pass; batch 2 867 pass 1 skip; batch 3 1036 pass 2 xpass; batch 4 988 pass;
+batch 5 split `[r-s]` 1082 pass and `[t-z]` + `test_db_*` 741 pass (no `test_[!d]*` or `test_da[!_]*`
+files exist; pytest refuses that pattern). 0 fail. Ruff clean. Smoke check passed.
+
 Should fix, was OPEN, now done: tests for G17-16, G17-20 and the Discard Cancel part of G17-12; rename the G17-17 test. FYI done: B9 named in the C5 comment. FYI not done: stale
 `final_check` module docstring, audit noise in `_save_his_edits`, g16 screenshots rewritten by the g16
 browser test.
