@@ -72,4 +72,6 @@ changed, so Upgrade I's sandbox and CSP are untouched (G18-4).
 alone, in its own file and in batch 2 on the laptop; CI at `20e4dea` (G17 merge) is green. CI at
 `bcc2677` was red on a different test (#151). G18-1 is closed as not reproducible. Watch row P46 in
 `specs/parked-items.md`. Final run on the newest `auto/phases-7-10`: see the line below (filled in by the builder).
-Z5 and the sandbox question go to the code reviewer next.
+**Final run (builder, 14 Dec, after merging `origin/auto/phases-7-10` at 20e4dea):**
+`pytest tests/test_da_admin_screens_browser.py -k capability_map_pictures` gives 1 passed, 7 deselected, 53 s.
+No code changed, so no code review is needed.
