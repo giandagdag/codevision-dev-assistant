@@ -42,6 +42,7 @@ from agents.da_approach_checks import (
     limit_reason_problem,
     scope_problem_paths,
 )
+from agents.da_approach_cut import trimmed_audit
 from agents.da_approach_placement import resolved_placements, where_line
 from agents.da_approach_questions import approach_questions, card_answers, question_key
 from agents.da_approach_reasons import REJECTED_FOOTER, kept_problems
@@ -1359,6 +1360,7 @@ def _version_details(version: ApproachVersion) -> dict:
         "files": len(version.plan.files),
         "warnings": len(version.warnings),
         "model": version.model,
+        **trimmed_audit(version.plan),
     }
 
 

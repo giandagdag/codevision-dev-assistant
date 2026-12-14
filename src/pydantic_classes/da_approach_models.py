@@ -29,6 +29,8 @@ REUSE_COUNT_LIMIT = 3
 REUSE_DECISION_LIMIT = 10
 DESIGN_CHOICE_LIMIT = 3
 LIBRARY_COUNT_LIMIT = 12
+OPTION_COUNT_MIN = 2
+OPTION_COUNT_MAX = 3
 
 TEST_COUNT_LIMIT = 30
 TEST_TEXT_LIMIT = 300
@@ -103,7 +105,7 @@ class DesignChoice(_Shape):
     # The full text of each option (G7: this is what is saved as the developer's choice). No
     # recommended option: the developer decides (the same principle as rule R3 in Understand).
     options: list[Annotated[str, Field(min_length=1, max_length=OPTION_LIMIT)]] = Field(
-        min_length=2, max_length=3
+        min_length=OPTION_COUNT_MIN, max_length=OPTION_COUNT_MAX
     )
     # G7: the short button text of each option, in the same order. Empty in plans saved before G7.
     labels: list[str] = Field(default_factory=list, max_length=3)
@@ -137,6 +139,8 @@ class ApproachReply(_Shape):
     # G7: the uncut text of a field that was cut (summary, purpose_N), for the tooltip. Set by the
     # app, never by the AI.
     full_text: dict[str, str] = Field(default_factory=dict)
+    # G19 L1: file path -> hit numbers the app cut for the per-file limit. Set by the app only.
+    reuses_trimmed: dict[str, list[int]] = Field(default_factory=dict)
 
 
 class ApproachDecision(_Shape):
