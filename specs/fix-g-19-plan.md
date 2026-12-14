@@ -140,5 +140,9 @@ New tests: 9 characterisation, 24 messages (G19-6, G19-7), 14 lists (G19-1 to G1
 three places). Ruff: All checks passed. Changed on purpose: the "4 reuses refused" characterisation
 test (L1, G19-1/G19-2, step 3) and the two wording tests (L5, step 2).
 
+**Step 5 (15 Dec):** `tests/test_da_approach_g19_flow.py`, 2 passed, no source change needed. The scripted
+Discover of the fake provider already has a hit 9, so the made-up hit in the G19-3 flow test is 99 (the spec's
+"hit 9" is only an example). Z4 batches for steps 4 and 5 run once before code review (step 7).
+
 Step 1 characterisation: `tests/test_da_approach_g19_characterisation.py`, 9 passed on today's code
 (it pins the exact "A field of file 1 has too many entries." sentence, which confirms the cause).
