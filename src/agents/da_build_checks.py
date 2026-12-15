@@ -15,7 +15,7 @@ from pathlib import Path
 
 from agents.da_approach_checks import matches_any, normalise_path
 from agents.da_installed_packages import allowed
-from agents.da_load_errors import hide_sandbox
+from agents.da_load_errors import EXITS, hide_sandbox, load_error_line
 from agents.da_understand_agent import strip_think_block
 from agents.da_workspace_checks import (
     apply_line_ending,
@@ -730,7 +730,11 @@ def build_failure_report(
                 test_id="(test file)",
                 criterion_id="",
                 expected="The test file must load.",
-                message=plain_load_reason(f"{error.error_type}: {error.message}".strip(": ")),
+                message=(
+                    load_error_line(error)  # G21 A1: the plain sentence for code that exits
+                    if error.error_type in EXITS
+                    else plain_load_reason(f"{error.error_type}: {error.message}".strip(": "))
+                ),
                 traceback_tail=error.traceback_tail,
             )
         )

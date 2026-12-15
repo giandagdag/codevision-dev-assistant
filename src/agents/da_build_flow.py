@@ -30,6 +30,7 @@ from agents.da_check_words import (
     is_system_message,
 )
 from agents.da_code_tests import targets_of
+from agents.da_error_text import failed_counts
 from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_flow import request_triggers
 from agents.da_escalation_triggers import get_help
@@ -961,9 +962,8 @@ def _banner(state, status, run, last, cases: int, limit: int, stopped_path: str)
 def _failed_banner(last, cases: int, limit: int) -> str:
     report = last.failure_report
     files = ", ".join(path.rsplit("/", 1)[-1] for path in (report.files_to_fix if report else []))
-    failed = last.layer_b.failed if last.layer_b else 0
-    counts = (load_failed_text(last.layer_b) if last.layer_b else None) or (
-        f"{failed} of {cases} tests failed"
+    counts = (load_failed_text(last.layer_b) if last.layer_b else None) or failed_counts(
+        last.layer_b, cases
     )
     head = (
         f"Round {last.round} of {limit}: {counts}."

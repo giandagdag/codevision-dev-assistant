@@ -61,7 +61,7 @@ from agents.da_enhance_build_checks import (
     signature_problems,
 )
 from agents.da_error_contract_checks import find_error_contract_problems
-from agents.da_error_text import contract_note, same_place, stalled_text
+from agents.da_error_text import contract_note, failed_counts, same_place, stalled_text
 from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_triggers import (
     CAP_HIT_TWICE,
@@ -71,6 +71,7 @@ from agents.da_escalation_triggers import (
 )
 from agents.da_guidance import USED_FIX_ROUND, USED_TESTER_REVIEW, take_guidance
 from agents.da_load_errors import (
+    EXITS,
     classify_load_error,
     clean_result,
     is_system_pause,
@@ -1994,8 +1995,7 @@ def _round_failed_text(
         return f"Round {number}: the tests ran out of time. {only}"
     if layer_b is not None and layer_b.load_error is not None:
         return f"Round {number}: {load_failed_text(layer_b)}. {only}"
-    failed = layer_b.failed if layer_b else 0
-    return f"Round {number}: {failed} of {cases} tests failed. {only}"
+    return f"Round {number}: {failed_counts(layer_b, cases)}. {only}"
 
 
 def _counts(review: ReviewRecord) -> dict[str, int]:
@@ -2043,9 +2043,10 @@ def _finish_text(
             else "The code checks failed in every round, so the tests never ran."
         )
         return f"{what} Result: {label}. {still_writing}"
-    still = (
-        f"the test file still could not load ({last.load_error.error_type})"
-        if last.load_error is not None
-        else f"{last.failed} test(s) still fail"
-    )
+    if last.load_error is not None and last.load_error.error_type in EXITS:
+        still = "the code still stopped the program (sys.exit or command-line parsing)"
+    elif last.load_error is not None:
+        still = f"the test file still could not load ({last.load_error.error_type})"
+    else:
+        still = f"{last.failed} test(s) still fail"
     return f"I used all {rounds} rounds and {still}. Result: {label}. {still_writing}"

@@ -17,6 +17,34 @@ _FROM = re.compile(r"cannot import name '[^']+' from '([^']+)'")
 _NOT_INSTALLED = re.compile(r"(?:^|[\s'\"`])([A-Za-z0-9_][\w.\-]*) is not installed\b")
 SYSTEM_FAULTS = ("missing_library", "frozen_test")  # the Developer Assistant / server's problem
 
+# G21 A1: code that stops Python itself (sys.exit, argparse). Only SystemExit shows up as a test
+# row: unittest re-raises KeyboardInterrupt, so it is listed for the spec's wording only.
+EXITS = ("SystemExit", "KeyboardInterrupt")
+EXIT_WORDS = "Code stopped the program (sys.exit or command-line parsing)"
+_FILE_LINE = re.compile(r'File "([^"]+)", line (\d+)')
+
+
+def exit_sentence(place: str = "", many: bool = False) -> str:
+    """The one plain sentence for code that exits Python (spec G21 A1). `many`: the whole test
+    file could not run (import time), not one test."""
+    end = "so the tests could not run" if many else "so this test could not run"
+    return f"{EXIT_WORDS} at {place}, {end}." if place else f"{EXIT_WORDS}, {end}."
+
+
+def load_exit_place(error: LoadError) -> str:
+    """'x.py line 43' from the end of a load error's trace, a test file only as a last choice."""
+    hits = [(name.replace("\\", "/").rsplit("/", 1)[-1], line) for name, line in
+            _FILE_LINE.findall("\n".join(error.traceback_tail))]
+    code = [hit for hit in hits if not hit[0].startswith("test_")] or hits
+    return f"{code[-1][0]} line {code[-1][1]}" if code else ""
+
+
+def load_error_line(error: LoadError) -> str:
+    """'The test file could not load. ImportError: ...', or the exit sentence for an exit."""
+    if error.error_type in EXITS:
+        return exit_sentence(load_exit_place(error), many=True)
+    return f"The test file could not load. {error.error_type}: {error.message}".strip()
+
 
 def classify_load_error(
     error: LoadError, reference_src: Path, planned_paths: list[str]
@@ -99,7 +127,7 @@ def reason_lines(result: LayerBResult | None) -> list[str]:
     lines: list[str] = []
     error = result.load_error
     if error is not None:
-        lines.append(f"The test file could not load. {error.error_type}: {error.message}".strip())
+        lines.append(load_error_line(error))
         lines += error.traceback_tail
     for item in result.tests:
         if item.result == "not_proven":
@@ -117,7 +145,12 @@ def load_failed_text(result: LayerBResult) -> str | None:
     """"0 of 6 ran: the test file could not load" for a load error, else None (count as usual)."""
     if result.load_error is None:
         return None
-    return f"{result.ran_count} of {len(result.tests)} ran: the test file could not load"
+    why = (
+        "the code stopped the program (sys.exit or command-line parsing)"
+        if result.load_error.error_type in EXITS
+        else "the test file could not load"
+    )
+    return f"{result.ran_count} of {len(result.tests)} ran: {why}"
 
 
 def is_system_pause(result: LayerBResult | None) -> bool:
