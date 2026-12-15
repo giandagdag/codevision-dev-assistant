@@ -155,6 +155,16 @@ PDF change.
 `Opening...` waits (`test_da_g15_loop_browser.py` 15 s, `test_da_g15_redraw_browser.py` 30 s) already have long limits.
 Tests: `test_da_g21_page_ready.py` plus the 3 browser files: 18 passed, 2 xpassed; ruff clean.
 
+**Step 6** (B2 retry, B3 gate): `tests/da_browser_retry.py` (hook, loaded by import in `tests/conftest.py`: a
+`pytest_plugins` line is refused in a non-top-level conftest); `test_da_g21_retry.py` 5 passed (pytester: fail once =
+passed + FLAKY line + one junit entry, fail twice = red, a plain test runs once, GITHUB_ACTIONS warning, `ci.yml` has no
+soft fail). **BLOCKED #161**: the `ops/ci_failures.py` FLAKY count (`ops/` is a guard folder, the safety hook refuses
+the edit); the text is left for the chief: a `flaky_count(run, repo, fetch)` that counts annotations titled `FLAKY` of a
+success run (any error = 0), and an `elif` in `report` that adds `FLAKY: N`.
+**Final run** (after step 6; 5 batches, 15 Dec): `tests/ops` 689 passed (695 with 2 browser files, run earlier);
+`test_da_a*` 925 passed, 1 skipped; `[b-f]` 1036 passed, 2 xpassed; `[g-q]` 1017 passed (was 988: +29 new G21 tests);
+`[r-z]` plus `test_db_tbl_da_*` 1823 passed. Ruff clean. Smoke check passed.
+
 The G12 regression tests (R2, R3) are inside batches 3 and 4 (`test_da_g12_*`, `test_da_fake_onprem_server`); all green.
 Full runs take about 75 minutes on this laptop, so after steps 2 and 3 the Z4 run is: the batch 2/3/4/5 files that
 touch the changed code (build, error, report, PDF, G12, G15) plus `tests/ops`; the full 5 batches run again in step 6.
