@@ -94,7 +94,7 @@ logger = get_logger(__name__)
 CHOOSE_KEY, CHOOSE_LABEL = "choose", "Choose workspace folder"
 CHOOSE_OTHER_LABEL = "Choose another folder"
 RESCAN_KEY, RESCAN_LABEL = "rescan", "Re-scan"
-CHANGE_FOLDER_KEY, CHANGE_FOLDER_LABEL = "change_folder", "Change folder"
+CHANGE_FOLDER_KEY, CHANGE_FOLDER_LABEL = "change_folder", "Pick a different folder"
 DOWNLOAD_KEY, DOWNLOAD_LABEL = "download", "Download ZIP"
 UPLOAD_KEY, UPLOAD_LABEL = "upload", "Upload folder to check"
 RETRY_PICKER_KEY, RETRY_PICKER_LABEL = "retry_picker", "Try the folder picker again"
@@ -325,7 +325,7 @@ def different_folder(
 
 
 def different_folder_text(name: str) -> str:
-    return f"This is a different folder that is also called {name}. Use Change to link it."
+    return f"This is a different folder that is also called {name}. Press {CHANGE_FOLDER_LABEL} to link it."
 
 
 def use_fallback(
@@ -706,13 +706,14 @@ def _buttons_for(
     step: str, mode: str, capped: bool, linked: bool = False, check: CheckResult | None = None
 ):
     """(server buttons, browser buttons, note) for one step (spec section 1 table). Once a
-    folder has been linked, Change folder is also offered at start, so a same-named different
-    folder (P26) can be linked on purpose. At ws_blocked, Change the approach is offered only when
+    folder has been linked, start offers only Pick a different folder (G22; the page adds
+    "Use /<folder>" in front), so a same-named different folder (P26) can be linked on purpose.
+    At ws_blocked, Change the approach is offered only when
     a blocker is about a planned file (Phase 6 fixes, F6). At ws_ready there is no manual Re-scan
     button (F7): Build re-scans by itself; Phase 8 brings Re-scan back after a build."""
     if step == "start":
-        change = [(CHANGE_FOLDER_KEY, CHANGE_FOLDER_LABEL)] if linked else []
-        return [], [(CHOOSE_KEY, CHOOSE_LABEL), *change], ""
+        pick = (CHANGE_FOLDER_KEY, CHANGE_FOLDER_LABEL) if linked else (CHOOSE_KEY, CHOOSE_LABEL)
+        return [], [pick], ""
     if step == "ws_blocked":
         about_plan = check is not None and any(
             blocker.code in PLANNED_FILE_BLOCKERS for blocker in check.blockers
@@ -823,7 +824,7 @@ def _wrong_step_message(step: str) -> str:
         "start": f"Please press {CHOOSE_LABEL} first.",
         "ws_blocked": "This folder doesn't match the plan yet. Choose another folder, change "
         f"the approach, or {HELP_BUTTON}.",
-        "ws_ready": "The workspace is ready. Press Build, or use Change folder.",
+        "ws_ready": f"The workspace is ready. Press Build, or use {CHANGE_FOLDER_LABEL}.",
         "ws_fallback": "Download mode is on. Download the ZIP or upload your folder.",
         "escalated": "This request was handed to a senior developer.",
     }
