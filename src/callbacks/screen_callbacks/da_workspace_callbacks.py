@@ -88,17 +88,24 @@ return window.daWorkspace.chip().then((chip) => {{
 """
 
 
-# D-B: at the start step, show "Use /<name>" if this browser remembers a folder (G17 B1). B2: then
-# "Use /<name>" is the filled button and "Choose workspace folder" the light one; with nothing
-# remembered the server's drawing (Choose filled) is left alone.
+# D-B: at the start step, show "Use /<name>" if this browser remembers a folder (G17 B1), as the
+# filled button (B2). With nothing remembered the server's drawing is left alone.
 USE_BODY = """
 const nothing = window.dash_clientside.no_update;
-if (!ctx || ctx.step !== 'start') { return [nothing, nothing, nothing, nothing]; }
+if (!ctx || ctx.step !== 'start') { return [nothing, nothing, nothing]; }
 return window.daWorkspace.chip().then((chip) => (
     chip.name
-        ? [{}, 'Use /' + chip.name, 'filled', 'light']
-        : [{display: 'none'}, nothing, nothing, nothing]
+        ? [{}, 'Use /' + chip.name, 'filled']
+        : [{display: 'none'}, nothing, nothing]
 ));
+"""
+# G17 B2: "Choose workspace folder" turns light next to "Use /<name>". It is a callback of its own
+# because Choose is drawn only at an unlinked start (G22): a callback with one output that is not
+# on the page is dropped quietly, while one missing output among several raises an error.
+CHOOSE_BODY = """
+const nothing = window.dash_clientside.no_update;
+if (!ctx || ctx.step !== 'start') { return nothing; }
+return window.daWorkspace.chip().then((chip) => (chip.name ? 'light' : nothing));
 """
 
 
@@ -375,7 +382,7 @@ def register_da_workspace_callbacks(app, current_settings) -> None:
         Input(WS_PACK_ID, "data"),
         prevent_initial_call=True,
     )
-    # The three below listen to the workspace store itself (P38). Dash runs a callback only when
+    # The four below listen to the workspace store itself (P38). Dash runs a callback only when
     # its Input exists, so they run on workspace pages and not on the map or Admin pages, which
     # have no `da-ws-ctx` (a State on a missing store logged a console error).
     app.clientside_callback(
@@ -391,6 +398,10 @@ def register_da_workspace_callbacks(app, current_settings) -> None:
         Output(ws_button_id(USE_KEY, "bar"), "style"),
         Output(ws_button_id(USE_KEY, "bar"), "children"),
         Output(ws_button_id(USE_KEY, "bar"), "variant"),
+        Input(WS_CTX_ID, "data"),
+    )
+    app.clientside_callback(
+        clientside_function("ctx", CHOOSE_BODY),
         Output(ws_button_id(flow.CHOOSE_KEY, "bar"), "variant"),
         Input(WS_CTX_ID, "data"),
     )

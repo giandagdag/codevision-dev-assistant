@@ -367,7 +367,7 @@ def test_6_32_a_different_folder_with_the_same_name_is_not_linked_but_the_same_o
     assert first["kind"] == "facts"  # nothing was linked yet: no comparison needed
     assert again["kind"] == "facts"  # the same folder passes
     assert other == {"kind": "different_folder", "name": "codevision"}
-    assert linked_on_purpose["kind"] == "facts"  # Change links it on purpose
+    assert linked_on_purpose["kind"] == "facts"  # Pick a different folder links it on purpose
 
 
 def test_6_32_a_second_folder_with_another_name_is_not_stopped(make_page):
