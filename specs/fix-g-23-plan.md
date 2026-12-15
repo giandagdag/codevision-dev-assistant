@@ -38,18 +38,35 @@ fills those cells, and the answer goes in the PR body (expected or not for CVDA-
   rule means `apply_rewords` never pastes it by itself). `_rule_exists` rejects `CONSISTENCY:...`,
   but plain conflicts do not go through `keep_real_conflicts` (only AI ones do): no change there.
 - U1 fix text = the criterion's own Then with the quoted value swapped for the Output value, so
-  every number and other fact is kept; the "Recommended" option is shown only for a negative
-  criterion and only when exactly one output value says invalid/error/not (`INVALID INPUT`
-  style). With several candidates there is no Recommended.
+  every number and other fact is kept. One "Use '<value>'" button is shown for the best value:
+  for a negative criterion, the one output value holding "invalid" or "error" (words "not" and
+  "no" are NOT matched, so 'NOT ELIGIBLE' never competes); it is Recommended only when exactly
+  one value matches. Otherwise no Use button is shown (Add it to the outputs and My own answer
+  stay). Test with the spec's own list: 'ELIGIBLE', 'NOT ELIGIBLE', 'INVALID INPUT' gives
+  "Use 'INVALID INPUT'" Recommended. (M5)
+- Review round 1 (6 Must fix) answered here. M1: `all_could_not_test(layer_b)` is true when the
+  failing tests all end in an exit type, **or** `layer_b.load_error` has an exit `error_type`
+  (a sys.exit while the test file loads is saved as `load_error`, not as fail/error tests; the
+  G23-11 test builds that real shape). M2: question for Gian, issue #165 (import error in a test
+  file also comes through `load_error`; step 6 builds `load_error` with an exit type now, and the
+  non-exit load errors per the answer). M3: question for Gian, issue #164: the requirement lane
+  needs a built request; **step 4 waits on #164**, steps 5 to 7 go on. M4: "code was ever
+  written" is read from saved state (any build of this request with write_state `written`), not
+  from `code_written` of the current build, and the Understand/Approach/revision views get it too.
+  M5: above. M6: LOGIC card has one button per result: "Use '<result of AC-10>'" and
+  "Use '<result of AC-11>'", plus My own answer. Picking a result writes it into the *other*
+  criterion (the ids are found with `AC-\d+` in the conflict `why`, both must exist, else the
+  card falls back to one-criterion wording).
 - "Add it to the outputs" appends the quoted value to `record.outputs`; the conflict is then gone
   at the next check (U1 reads `outputs`).
-- U2: the LOGIC conflict from the AI names one place; its `why` names both criteria. The card shows
-  both ids and both results; options are Use the other result, and My own answer.
-  Typing the first criterion's own result again is allowed (G13 L2 `replaced_results` already
-  stops two checks from looping).
-- U4 fires only when **no** sentence anywhere in the record holds a limit word together with a
-  number; answering writes `Limit: <his words>` into `inputs`, which then satisfies it. This is
-  cheaper than tracking each sentence and matches "a number anywhere in the same sentence".
+- U2: see M6 above. Typing a criterion's own result again is allowed (G13 L2 `replaced_results`
+  already stops two checks from looping). The same cards are drawn at the Refine v2 checkpoint
+  (it runs the same rule check, da_refine_lanes.py:402); one test covers a U1 conflict there.
+- U4 is checked sentence by sentence over the summary, inputs, outputs and criteria: a sentence
+  with a limit word and no number is a gap, unless a `Limit: ...` line in `inputs` (what his
+  answer writes) holds a number. The question wording follows the word found ("minimum" ->
+  "What is the minimum?", "too short" -> "What are the minimum and maximum lengths?"). One line is
+  added to the AI gap prompt (the AI half of the spec).
 - U5 uses plain code only (no AI): a decision whose text has "for all failures", "every failure",
   "always print" or "all errors" and a quoted or capitalised result, against an accepted criterion
   whose Then has a different quoted result. "Change the criterion" reuses the Refine requirement
@@ -57,20 +74,26 @@ fills those cells, and the answer goes in the PR body (expected or not for CVDA-
   with the criterion pre-filled; "Change the decision" reuses the Approach "Change something".
 - R3: a typed "Change AC-n to: Given ..., when ..., then ..." is parsed in `revise`
   (da_refine_lanes.py:307) before the AI call; its ops overlay the AI reply (a typed op beats an AI
-  op for the same id). The accumulated `pending_feedback` is re-read each time, so a second
+  op for the same id). When the whole text is typed edits the AI is not called; when the AI
+  fails but typed edits exist, they are applied anyway (no lost correction). Allowed fields =
+  `INTERPRETER_FIELDS` (summary parts, inputs and outputs, scope, functional flow, and the other
+  text fields the reader already allowed); the spec's list is a floor and `rule_notes`, advice and
+  every internal field stay out. R1: after the proposal is built, plain code checks that every
+  failing test's criterion (the failure items' criterion ids) is in the proposal; a missing one
+  is named in the chat line so he sees it before Confirm v2. The accumulated `pending_feedback` is re-read each time, so a second
   correction still carries the first. Unknown `field_updates` names are dropped (logged), not
   reported with their name.
 - R4: new `RefineState.revise_unclear: bool = False` (old saved states read False). At
   `STEP_REQ_REVISE` the screen shows Try again only when it is False; when True the text box is
   open (placeholder = the R4 sentence) and Try again is absent. Technical failure (AI error or
   timeout, `result is None or not result.ok`) keeps today's Try again.
-- E1: "did not run tests" = the last round's failing tests all end in an exit type
-  (`EXITS`), the G21 A1 test already used by `failed_counts`; a new helper
-  `all_could_not_test(layer_b)` in `da_error_text.py` shares that one condition (and
-  `failed_counts` calls it, so there is no second way). Not counted = `add_build_result` is not
-  called (the in-a-row count stays as it was). Import errors in a test file and sandbox errors are
-  **not** exits today; they stay counted. Named in the PR body as a known gap (the spec says
-  "reuse Could not test, do not add a second way").
+- E1: see M1/M2 above. A new helper `all_could_not_test(layer_b)` in `da_error_text.py` is the
+  one place that decides; `failed_counts` calls it for its exit case (no second way). Not counted
+  = `add_build_result` is not called (the in-a-row count stays as it was). Sandbox errors stay
+  counted unless #165 says otherwise.
+- U5 checks both `record.decisions` (Understand) and the approach's decisions
+  (`ApproachVersion.decisions`, da_approach_models.py:165): `decision_conflicts(record,
+  approach)`. Its second button waits on #164 (see M3).
 
 ## Steps
 1. **Baseline and characterisation (Z1, Z2).** Run the 5 batches and `ruff check .` and the smoke
@@ -89,26 +112,41 @@ fills those cells, and the answer goes in the PR body (expected or not for CVDA-
    (`da_rule_check_agent.py`/`da_understand_rules.py`, found in the step); gap answer writes
    `Limit:` into `inputs`. Tests: G23-3, G23-5.
    *A run stops after its third step: next text "builder continue Fix G23 from step 4".*
-4. **Part 1c: U5.** `da_approach_checks.py` pure function `decision_conflicts(record)`; the Accept
-   gate in `accept_approach` (da_approach_flow.py:487) blocks with the spec's sentence and shows
-   two buttons; "Change the criterion" opens the requirement lane with the criterion pre-filled.
-   Test: G23-6. Touch: da_approach_checks.py, da_approach_flow.py, da_approach_actions (the
-   button list, found in the step), new test file.
+4. **Part 1c: U5. WAITING #164** (the "Change the criterion" path). The blocking half (plain
+   `decision_conflicts(record, approach)` in `da_approach_checks.py`; `accept_approach`
+   (da_approach_flow.py:487) refuses with the spec's sentence; "Change the decision" reuses the
+   existing Change something button) does not depend on the answer and is built when the step is
+   reached; the "Change the criterion" button is built after #164 is answered. Test: G23-6.
+   Touch: da_approach_checks.py, da_approach_flow.py, the approach button list
+   (`src/agents/da_approach_actions.py` or the file that holds `ACCEPT_APPROACH_OPTION`), new
+   test file `tests/test_da_g23_approach_decisions.py`.
 5. **Part 2: R1 to R4.** `da_refine_edit.py` (`_Failure` lists every failing test; pre-fill names
    all), `da_refine_lanes.py` `revise` (typed ops, message), `da_refine_checks.py`
    (`_field_update_problems` drops unknown names), `da_refine_models.py` (`revise_unclear`),
    `da_refine_actions.py` (buttons and text box at `STEP_REQ_REVISE`). Tests: G23-7, G23-8, G23-9
    and a search test that no chat message holds an internal field name (`rule_notes` and the
    other non-allowed `RequestRecord` field names).
-6. **Part 3 + 4: S1, E1, E2.** `da_developer_assistant_page.py:464` hides the badge once code is
-   written (the constant stays the single source; `CODE_WRITTEN_BANNER` is no longer drawn there:
-   its test is changed on spec line S1). `da_error_text.py` helper; `da_build_loop.py:1456` skips
-   `add_build_result` and says the E1 sentence. Tests: G23-10, G23-11.
+6. **Part 3 + 4: S1, E1, E2.** `da_developer_assistant_page.py:464` hides the badge once code was
+   ever written (flag read from saved state, M4; the constant stays the single source;
+   `CODE_WRITTEN_BANNER` is no longer drawn there: its test is changed on spec line S1); the
+   caller that builds the page passes the flag for every view. `da_error_text.py` helper;
+   `da_build_loop.py:1456` skips `add_build_result` and says the E1 sentence. Tests: G23-10
+   (also a revision view after a build), G23-11 (the real load-time SystemExit shape).
 7. **Old data, W15-9, checks.** Old-data pack rows (the two "Saved data" lines), the W15-9 report,
    5 batches, `ruff check .`, smoke check. Then code review (max 3 rounds), PR into
    `auto/phases-7-10`.
 
 CLAUDE.md "Current phase" is updated in the first build step (step 1 commit).
 
+## Touch list additions (Z3, plan review round 1)
+Step 1: CLAUDE.md (Current phase line), this plan. Step 3: also
+`src/agents/da_understand_answers.py` (Limit answer), `da_understand_rules.py` /
+`da_rule_check_agent.py` (where plain gaps are merged). Steps 3, 5, 6, 7: new test files
+`tests/test_da_g23_<part>.py`. G12 safety-net tests: the `tests/test_da_g12_*.py` files plus the
+existing G13 L-tests (`tests/test_da_g13_*.py`); step 1 lists the exact names it ran.
+
 ## Results
 - Not run yet.
+
+## Plan review
+- Round 1: 6 Must fix, answered above. Round 2: pending.
