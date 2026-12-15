@@ -149,4 +149,12 @@ existing G13 L-tests (`tests/test_da_g13_*.py`); step 1 lists the exact names it
 - Not run yet.
 
 ## Plan review
-- Round 1: 6 Must fix, answered above. Round 2: pending.
+- Round 1: 6 Must fix, answered above. Round 2: 1 Must fix left (M4): `BuildState.write_state`
+  goes back to `not_written` on a new refine, check run and rebuild close, so it cannot tell
+  "code was ever written". Reviewer's suggested source: the append-only `workspace_written` audit
+  event (da_build_flow.py:456-460); the builder must first confirm it is logged for every build
+  kind that writes files (merge and check runs too). Also from round 2 (Should fix / FYI):
+  the sandbox-error part of E1 waits on #165 (no default); the caller of `_close`
+  (da_build_loop.py:1415) gets the last run's result for the E1 helper; `INTERPRETER_FIELDS` is read
+  as the spec's "summary" fields (named in the PR body).
+- The plan review cap (1 fix round) is used. Plan NOT approved: stopped for Gian (CLAUDE.md).
