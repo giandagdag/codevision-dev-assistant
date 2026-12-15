@@ -160,7 +160,9 @@ def tests_tab(view: BuildView | None) -> list:
     if view.code_tests:
         rows += [_group_row("Code tests"), *[_test_row(item) for item in view.code_tests]]
     not_run = (
-        dmc.Text(TESTS_NOT_RUN, size="sm", c="orange", id="da-tests-not-run")
+        dmc.Text(
+            view.tests_not_run_note or TESTS_NOT_RUN, size="sm", c="orange", id="da-tests-not-run"
+        )
         if view.tests_not_run
         else None
     )

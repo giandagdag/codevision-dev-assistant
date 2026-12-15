@@ -504,7 +504,48 @@ def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerA
     found = [("A4", message) for message in _code_import_problems(tree, context)]
     found += [("A5", message) for message in _risky_call_problems(tree, "generated code")]
     found += [("A6", message) for message in _contract_problems(path, tree, context.contract)]
+    found += [("A10", message) for message in _exit_call_problems(tree, text)]
     return [problem(code, message) for code, message in found]
+
+
+def _is_main_guard(node: ast.AST) -> bool:
+    test = getattr(node, "test", None)
+    return (
+        isinstance(node, ast.If)
+        and isinstance(test, ast.Compare)
+        and isinstance(test.left, ast.Name)
+        and test.left.id == "__name__"
+    )
+
+
+def _exits_python(call: ast.Call) -> bool:
+    func = call.func
+    if isinstance(func, ast.Name):
+        return func.id in ("exit", "quit")
+    if isinstance(func, ast.Attribute):
+        is_sys = isinstance(func.value, ast.Name) and func.value.id == "sys"
+        return func.attr == "parse_args" or (is_sys and func.attr == "exit")
+    return False
+
+
+def _exit_call_problems(tree: ast.AST, text: str) -> list[str]:
+    """G21 A5: calls that stop Python (sys.exit, exit, quit, parse_args) anywhere except inside
+    `if __name__ == "__main__":`. The message starts "Line N:" (the early stop reads the line)."""
+    source = text.splitlines()
+    problems: list[str] = []
+
+    def visit(node: ast.AST) -> None:
+        if _is_main_guard(node):
+            return  # command-line code is allowed here
+        if isinstance(node, ast.Call) and _exits_python(node):
+            code = source[node.lineno - 1].strip() if node.lineno <= len(source) else ""
+            advice = EXIT_ADVICE.format(line=node.lineno)
+            problems.append(f"Line {node.lineno}: `{code}`. {advice} {NO_EXIT_RULE}")
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    visit(tree)
+    return problems
 
 
 def _placement_problems(path: str, context: LayerAContext) -> list[tuple[str, str]]:
