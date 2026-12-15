@@ -10,12 +10,12 @@ import keyword
 import re
 import sys
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from agents.da_approach_checks import matches_any, normalise_path
 from agents.da_installed_packages import allowed
-from agents.da_load_errors import hide_sandbox
+from agents.da_load_errors import EXITS, hide_sandbox, load_error_line, load_exit_frames
 from agents.da_understand_agent import strip_think_block
 from agents.da_workspace_checks import (
     apply_line_ending,
@@ -30,12 +30,14 @@ from pydantic_classes.da_build_models import (
     Contract,
     ContractFile,
     ContractItem,
+    ErrorFrame,
     FailureItem,
     FailureReport,
     FileEdit,
     LayerAProblem,
     LayerAResult,
     LayerBResult,
+    LoadError,
     TestOutcome,
 )
 from pydantic_classes.da_models import STATUS_NOT_PASSING, STATUS_READY_FOR_REVIEW
@@ -477,6 +479,11 @@ class LayerAContext:
     codevision_modules: set[str]
     # Where the test Python lives in words ("CodeVision .venv"), for the not-installed message.
     python_where: str = ""
+    # G21 A5: False in a check run and a merge run, where the files are the developer's own.
+    scan_exits: bool = True
+    # The text of each file before this run (an Enhance edits an existing file): an exit call on a
+    # line it already had is not the AI's and is never flagged (G21 A5).
+    start_texts: dict[str, str] = field(default_factory=dict)
 
 
 def check_layer_a(files: dict[str, str], context: LayerAContext) -> LayerAResult:
@@ -502,7 +509,59 @@ def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerA
     found = [("A4", message) for message in _code_import_problems(tree, context)]
     found += [("A5", message) for message in _risky_call_problems(tree, "generated code")]
     found += [("A6", message) for message in _contract_problems(path, tree, context.contract)]
+    if context.scan_exits:
+        before = context.start_texts.get(path, "")
+        found += [("A10", message) for message in _exit_call_problems(tree, text, before)]
     return [problem(code, message) for code, message in found]
+
+
+def _is_main_guard(node: ast.AST) -> bool:
+    test = getattr(node, "test", None)
+    return (
+        isinstance(node, ast.If)
+        and isinstance(test, ast.Compare)
+        and isinstance(test.left, ast.Name)
+        and test.left.id == "__name__"
+        and isinstance(test.ops[0], ast.Eq)
+        and isinstance(test.comparators[0], ast.Constant)
+        and test.comparators[0].value == "__main__"
+    )
+
+
+def _exits_python(call: ast.Call) -> bool:
+    func = call.func
+    if isinstance(func, ast.Name):
+        return func.id in ("exit", "quit")
+    if isinstance(func, ast.Attribute):
+        is_sys = isinstance(func.value, ast.Name) and func.value.id == "sys"
+        return func.attr == "parse_args" or (is_sys and func.attr == "exit")
+    return False
+
+
+def _exit_call_problems(tree: ast.AST, text: str, before: str = "") -> list[str]:
+    """G21 A5: calls that stop Python (sys.exit, exit, quit, parse_args) anywhere except inside
+    `if __name__ == "__main__":`. The message starts "Line N:" (the early stop reads the line).
+    A call on a line the file already had (`before`) is the developer's, so it is skipped."""
+    source = text.splitlines()
+    old_lines = {line.strip() for line in before.splitlines()}
+    problems: list[str] = []
+
+    def visit(node: ast.AST) -> None:
+        if _is_main_guard(node):  # command-line code is allowed in the body, not in the else
+            for child in node.orelse:
+                visit(child)
+            return
+        if isinstance(node, ast.Call) and _exits_python(node):
+            code = source[node.lineno - 1].strip() if node.lineno <= len(source) else ""
+            if code in old_lines:
+                return
+            advice = EXIT_ADVICE.format(line=node.lineno)
+            problems.append(f"Line {node.lineno}: `{code}`. {advice} {NO_EXIT_RULE}")
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    visit(tree)
+    return problems
 
 
 def _placement_problems(path: str, context: LayerAContext) -> list[tuple[str, str]]:
@@ -706,6 +765,17 @@ def _files_from_contract(
     }
 
 
+def _exit_fields(error: LoadError) -> dict:
+    """G21 A2: a load error that is an exit gets the same fields as a test Error, so the fix
+    prompt names the cause and the offending line. The trace tail is already free of server paths
+    (clean_result ran when the run was saved), so it is not hidden a second time."""
+    return {
+        "result": "error",
+        "exception_type": error.error_type,
+        "frames": load_exit_frames(error)[-10:],
+    }
+
+
 def build_failure_report(
     layer_a: LayerAResult,
     layer_b: LayerBResult | None,
@@ -730,8 +800,13 @@ def build_failure_report(
                 test_id="(test file)",
                 criterion_id="",
                 expected="The test file must load.",
-                message=plain_load_reason(f"{error.error_type}: {error.message}".strip(": ")),
+                message=(
+                    load_error_line(error)  # G21 A1: the plain sentence for code that exits
+                    if error.error_type in EXITS
+                    else plain_load_reason(f"{error.error_type}: {error.message}".strip(": "))
+                ),
                 traceback_tail=error.traceback_tail,
+                **(_exit_fields(error) if error.error_type in EXITS else {}),
             )
         )
     for item in layer_b.tests if layer_b else []:
@@ -795,10 +870,42 @@ ERROR_ADVICE = (
 )
 
 
+# G21 A4: one wording, used by the generator prompt and by the fix prompt (A2).
+NO_EXIT_RULE = (
+    "Never call sys.exit, exit, quit or input(), and never parse command-line arguments "
+    '(argparse parse_args), outside `if __name__ == "__main__":`. Tests import your module and '
+    'call its functions. A criterion that says "prints" means the function returns (or prints) '
+    "that text; it does not make the module a script."
+)
+EXIT_ADVICE = (
+    "Your code exits Python when it is imported or called (line {line}). Move the check into a "
+    "function that returns its result. Keep any command-line code inside "
+    '`if __name__ == "__main__":`. Do not call sys.exit or parse command-line arguments elsewhere.'
+)
+
+
+def _exit_block(item: FailureItem, where: list[ErrorFrame]) -> list[str]:
+    """G21 A2: an Error that stopped Python gets the cause and the offending source line, not just
+    the exception name."""
+    last = where[-1] if where else None
+    lines = [
+        f"Error in {item.test_id} ({item.criterion_id or 'no criterion'}): "
+        f"expected {item.expected}",
+        f"  {item.exception_type}: the code stopped the program, so no test could run.",
+    ]
+    if last is not None:
+        lines.append(f"  in {last.file} line {last.line}: {last.code}")
+    lines.append(f"  {EXIT_ADVICE.format(line=last.line if last else '?')}")
+    lines.append(f"  {NO_EXIT_RULE}")
+    return lines
+
+
 def _error_block(item: FailureItem, planned: list[str] | None) -> list[str]:
     """G15 R3: one Error as the Generator reads it: test, criterion, expected, type and message, the
     two innermost frames in planned files, and one plain sentence."""
     where = [f for f in item.frames if _in_planned(f.file, planned)][-2:]
+    if item.exception_type in EXITS:
+        return _exit_block(item, where or [f for f in item.frames if _in_planned(f.file, None)])
     lines = [
         f"Error in {item.test_id} ({item.criterion_id or 'no criterion'}): "
         f"expected {item.expected}",

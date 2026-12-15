@@ -62,6 +62,24 @@ def failure_lines(run: dict, repo: str, fetch: Fetch) -> list[str]:
     return lines
 
 
+def flaky_count(run: dict, repo: str, fetch: Fetch) -> int:
+    """Tests that passed only on retry in a green run (Fix G21 B2): annotations titled FLAKY.
+
+    Any error reading the jobs or annotations counts as 0, so a green run never looks red.
+    """
+    try:
+        jobs = fetch(f"{API}/repos/{repo}/actions/runs/{run['id']}/jobs")
+        count = 0
+        for job in jobs.get("jobs", []) if isinstance(jobs, dict) else []:
+            notes = fetch(f"{API}/repos/{repo}/check-runs/{job['id']}/annotations")
+            for note in notes if isinstance(notes, list) else []:
+                if (note.get("title") or "").strip() == "FLAKY":
+                    count += 1
+        return count
+    except Exception:  # spec: any error = 0
+        return 0
+
+
 def report(branch: str, repo: str = REPO, fetch: Fetch = fetch_json) -> str:
     try:
         runs = latest_runs(branch, repo, fetch)
@@ -81,6 +99,10 @@ def report(branch: str, repo: str = REPO, fetch: Fetch = fetch_json) -> str:
                 lines = [f"could not read the annotations ({error})"]
             found = found or any(line.startswith("FAILED") or "timed out" in line for line in lines)
             out.extend(f"  {line}" for line in lines)
+        elif run.get("conclusion") == "success":
+            flaky = flaky_count(run, repo, fetch)
+            if flaky:
+                out.append(f"  FLAKY: {flaky}")
     if not found:
         out.append(NO_LINES)
     return "\n".join(out)

@@ -9,6 +9,7 @@ from werkzeug.serving import make_server
 
 from callbacks.screen_callbacks import da_admin_page_callbacks as admin_cb
 from callbacks.screen_callbacks import da_developer_assistant_page_callbacks as cb
+from tests.da_browser import wait_page_ready
 from tests.da_old_shapes import build_old_data_pack
 from web import da_home_web_server as server_module
 
@@ -36,11 +37,9 @@ def test_g12_6_home_old_request_admin_home_start(make_live_page, live, label):
     request_id = pack[label]
     page = make_live_page(base)
     page.locator(f"a[href='?request={request_id}']").first.click(timeout=15000)
-    # The Home list also shows the request ID, so wait for "Opening..." to go (R2: within 5 s),
+    # The Home list also shows the request ID, so wait for "Opening..." to go (G21 B1: 45 s),
     # not for the ID: checking straight after the click raced the page draw (flaky in 1 of 3 runs).
-    page.wait_for_function(
-        "() => !document.body.innerText.includes('Opening...')", timeout=5000
-    )
+    wait_page_ready(page)  # G21 B1
     page.get_by_text(request_id).first.wait_for(timeout=15000)
     page.locator("#da-admin-menu").click()
     page.get_by_role("tab", name="Overview", exact=True).wait_for(timeout=15000)

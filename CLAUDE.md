@@ -48,9 +48,9 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-- Fix G20 (CLAUDE.md stays small): in progress, spec `specs/fix-g-20.md`, plan `specs/fix-g-20-plan.md`, branch `phase-g-fix-20`, PR into `auto/phases-7-10`.
+- Fix G21 (code that exits Python, browser test flakes): in progress, spec `specs/fix-g-21.md`, plan `specs/fix-g-21-plan.md`, branch `phase-g-fix-21`, PR into `auto/phases-7-10`.
+- Fix G20: merged.
 - Fix G19: merged (PR #156).
-- Fix G18: merged (PR #153).
 "Review my code" (10b in the spec) comes later.
 (Phases 0 to 6 and Phase A are merged into `main`; Phases 7 to 9 and Phase A fixes 1 to 4 are in `auto/phases-7-10`; their specs stay in `specs/`.)
 

@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from agents.da_approach_agent import fill_template, load_json
 from agents.da_arch_map import layer_block
 from agents.da_build_checks import (
+    NO_EXIT_RULE,
     TOO_BIG_MESSAGE,
     clean_code_reply,
     exact_import_lines,
@@ -75,6 +76,7 @@ MAX_ATTEMPTS = 2
 #   slow_test    the first test sleeps past the time limit
 #   code_test_bug    a code test fails and the Tester calls it a code bug (Fix D1)
 #   code_test_wrong  a code test fails and the Tester calls it a wrong test (Fix D1)
+#   exit_code    every written file also holds a function that calls sys.exit (Fix G21)
 #   no_answer    the AI does not answer
 #   too_big      the AI says the prompt is too big
 FAKE_SWITCHES: frozenset[str] = frozenset()
@@ -262,7 +264,10 @@ def _scripted_code(prompt: str, script: dict, switches: frozenset[str]) -> str:
     if path in script["code"]:
         versions = script["code"][path]
         use_fixed = fixing and "always_fail" not in switches
-        return versions["fixed"] if use_fixed else versions["first"]
+        text = versions["fixed"] if use_fixed else versions["first"]
+        # G21: every version also holds a function that exits Python (the same line each round)
+        stop = "\n\ndef _stop():\n    import sys\n    sys.exit(1)\n"
+        return text + stop if "exit_code" in switches else text
     edit = script["edits"].get(path, {"find": "not in the file", "replace": "x"})
     find, replace = edit["find"], edit["replace"]
     if "bad_edit" in switches:
@@ -472,6 +477,7 @@ def build_code_prompt(
         fill_template(CODE_PROMPT, values)
         + "\n## Import lines, exactly (never start with `src.`)\n\n"
         + f"{exact_import_lines(contract)}\n"
+        + f"\n## Never stop Python (G21)\n\n{NO_EXIT_RULE}\n"
         + errors
         + exception_prompt_lines(context.record)
         + advice_prompt_lines(context.record)
