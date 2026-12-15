@@ -29,10 +29,10 @@ def test_b1_the_label_has_a_slash_and_no_tooltip_is_added():
     assert "Tooltip" not in wcb.USE_BODY
 
 
-def test_b2_the_same_callback_swaps_the_two_variants_and_leaves_no_folder_alone():
-    body = wcb.USE_BODY
-    assert "'filled', 'light'" in body  # Use filled, Choose light
-    assert "[{display: 'none'}, nothing, nothing, nothing]" in body  # nothing remembered: no change
+def test_b2_use_is_filled_choose_turns_light_and_no_folder_leaves_both_alone():
+    assert "'filled']" in wcb.USE_BODY  # Use filled
+    assert "[{display: 'none'}, nothing, nothing]" in wcb.USE_BODY  # nothing remembered: no change
+    assert "chip.name ? 'light' : nothing" in wcb.CHOOSE_BODY  # Choose light, in its own callback
 
 
 def _open(_chromium, url, remembered):
