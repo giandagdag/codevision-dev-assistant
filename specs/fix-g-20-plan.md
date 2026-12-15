@@ -26,6 +26,19 @@ Filled in by step 1. Plan review: round 1 had 1 Must fix (update Current phase i
 
 Batch 5 note: the glob `tests/test_[!d]*.py` is refused by pytest ("path cannot contain [] parametrization"), and no file matches `test_[!d]*` or `test_da[!_]*` anyway. So batch 5 was run as `tests/test_da_[r-z]*.py` (1703 passed, 28 min) plus the 8 `tests/test_db_tbl_da_*.py` files (the `test_d[!a]*` match, 120 passed). Together they cover every test file once.
 
+## Close-out evidence (after step 2, final code)
+| Batch | Pass | Fail | Skip |
+|---|---|---|---|
+| 1 `tests/ops` | 689 (687 + 2 new) | 0 | 0 |
+| 2 `test_da_a*` | 925 | 0 | 1 |
+| 3 `test_da_[b-f]*` | 1036 (+2 xpassed) | 0 | 0 |
+| 4 `test_da_[g-q]*` | 988 | 0 | 0 |
+| 5 `test_da_[r-z]*` + 8 `test_db_tbl_da_*` | 1823 | 0 | 0 |
+
+Ruff: "All checks passed!". Smoke check: "Smoke check passed." Step 1 ran only `tests/ops` (687 passed) after the CLAUDE.md edit, since no code reads that file; the full batches ran once on the final state.
+
+Code review round 1: PASS, 0 Must fix. Should fix (batch counts in the plan) done here. Z5 answer: no behaviour change outside the spec.
+
 ## Size (G20-1)
 Today (G19 line, untouched): 5,504 bytes. The P1 line adds about 230 bytes; the three one-line bullets replace the 370-byte paragraph at CLAUDE.md:50 with about 450 bytes. Target at most 5,800 bytes (measured after step 2: **5,563 bytes**, 437 under the budget).
 
