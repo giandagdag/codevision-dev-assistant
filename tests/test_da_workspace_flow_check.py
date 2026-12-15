@@ -187,7 +187,8 @@ def test_6_32_p26_the_different_folder_line_names_the_linked_folder_and_changes_
     after = flow.different_folder(settings, request_id, view.revision)
 
     assert texts(after, "assistant")[-1] == (
-        "This is a different folder that is also called codevision. Press Pick a different folder to link it."
+        "This is a different folder that is also called codevision. "
+        "Press Pick a different folder to link it."
     )
     assert after.revision == view.revision and after.step == "ws_ready"
     assert "Re-scan first" not in " ".join(texts(after, "assistant"))
@@ -200,7 +201,7 @@ def test_p26_with_no_linked_folder_there_is_nothing_to_compare(settings, request
         flow.different_folder(settings, request_id, 0)
 
 
-def test_p26_pick_a_different_folder_replaces_choose_at_start_once_a_folder_was_linked(settings, request_id):
+def test_p26_pick_a_different_folder_replaces_choose_at_start_when_linked(settings, request_id):
     # Reopening the approach resets the check but keeps the linked folder's name (Phase 5), so
     # start can have a linked folder. The view passes that fact in; here it is passed directly.
     unlinked_start = [label for _, label in flow._buttons_for("start", "picker", False, False)[1]]

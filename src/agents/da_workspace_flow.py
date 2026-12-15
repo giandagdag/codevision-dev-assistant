@@ -325,7 +325,10 @@ def different_folder(
 
 
 def different_folder_text(name: str) -> str:
-    return f"This is a different folder that is also called {name}. Press {CHANGE_FOLDER_LABEL} to link it."
+    return (
+        f"This is a different folder that is also called {name}. "
+        f"Press {CHANGE_FOLDER_LABEL} to link it."
+    )
 
 
 def use_fallback(

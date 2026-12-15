@@ -112,7 +112,7 @@ def test_5_31_a_ready_workspace_has_a_status_only_chip_the_build_tab_and_the_app
 
     chip = chip_text(tree)
     assert "codevision" in chip and "✅" in chip
-    # P30: the chip is status only. Pick a different folder and Reconnect are chat buttons, once each.
+    # P30: the chip is status only. Pick a different folder and Reconnect are chat buttons.
     # F7: no manual Re-scan button; the Build button already re-scans by itself.
     assert [b for b in components(by_id(tree, "da-ws-chip"), "Button")] == []
     assert sorted(button_labels(tree, panel.WS_BTN_TYPE)) == [
