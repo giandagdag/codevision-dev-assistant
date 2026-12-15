@@ -811,7 +811,7 @@ def _latest_errors(rounds) -> dict[str, tuple[str, list]]:
     found: dict[str, tuple[str, list]] = {}
     for item in last.layer_b.tests if last else []:
         ids = case_ids_from_method(item.name)
-        if ids and item.result == "error":
+        if ids and (item.result == "error" or (item.result == "not_run" and item.exception_type)):
             found[ids[0]] = (item.exception_type, item.frames)
     return found
 

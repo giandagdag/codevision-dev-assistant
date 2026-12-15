@@ -19,6 +19,13 @@ def test_a_page_with_the_opening_text_is_not_ready_until_it_goes(make_page):
     wait_page_ready(page, "#go", timeout=2000)
 
 
+def test_the_stuck_page_message_is_not_ready_either(make_page):
+    page = make_page()
+    page.set_content("<p>Still opening. The server has not answered yet.</p>")
+    with pytest.raises(Exception, match="Timeout"):
+        wait_page_ready(page, timeout=300)
+
+
 def test_a_disabled_or_hidden_target_is_not_ready(make_page):
     page = make_page()
     page.set_content("<button id='go' disabled>Go</button><div id='h' style='display:none'>x</div>")

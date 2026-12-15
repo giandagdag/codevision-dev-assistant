@@ -1129,9 +1129,14 @@ class _Run:
         return saved
 
     def _layer_a(
-        self, generated: dict[str, str], contract: Contract, problems: list[LayerAProblem]
+        self,
+        generated: dict[str, str],
+        contract: Contract,
+        problems: list[LayerAProblem],
+        scan_exits: bool = True,  # G21 A5 is for generated files, not the developer's own
     ) -> LayerAResult:
         context = LayerAContext(
+            scan_exits=scan_exits,
             planned_paths=[_clean(i.path) for i in self.inp.planned],
             policy=self.inp.policy,
             contract=contract,
@@ -1339,7 +1344,7 @@ class _Run:
         if self.merge:  # saved already by Apply my choices
             texts = {path: self.inp.code[path].text for path in planned if path in self.inp.code}
             self._alive()
-            layer_a = self._layer_a(texts, contract, [])
+            layer_a = self._layer_a(texts, contract, [], scan_exits=False)
             layer_b = self._layer_b(tests) if layer_a.ok else None
             self._record_round(1, layer_a, layer_b, contract, tests)
             return
@@ -1366,7 +1371,7 @@ class _Run:
                     tx.now,
                 )
                 self.inp.code[path] = saved
-        layer_a = self._layer_a(texts, contract, [])
+        layer_a = self._layer_a(texts, contract, [], scan_exits=False)
         layer_b = self._layer_b(tests) if layer_a.ok else None
         self._record_round(1, layer_a, layer_b, contract, tests)
 

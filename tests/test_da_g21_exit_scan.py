@@ -3,7 +3,7 @@
 import ast
 from types import SimpleNamespace
 
-from agents.da_build_checks import NO_EXIT_RULE, _exit_call_problems
+from agents.da_build_checks import NO_EXIT_RULE, LayerAContext, _exit_call_problems
 from agents.da_build_flow import _exit_scan_note
 from agents.da_build_loop import _Run
 from pydantic_classes.da_build_models import (
@@ -94,6 +94,51 @@ def test_a_different_place_or_a_single_round_does_not_stop():
     mixed = _stop(_round(1, tests=[_exit_test(43)]), _round(2, a10=[("src/v.py", 43)]))
     assert "v.py line 43" in mixed
     assert _stop(_round(1, tests=[_exit_test(43)]), _round(2, a10=[("src/v.py", 44)])) == ""
+
+
+def test_the_guard_must_be_the_main_guard_and_its_else_is_scanned():
+    assert _scan('import sys\nif __name__ != "__main__":\n    sys.exit(1)\n')
+    assert _scan('import sys\nif __name__ == "__main__":\n    pass\nelse:\n    sys.exit(1)\n')
+
+
+def test_the_scan_is_off_for_the_developers_own_files(seed_rulebook):
+    from agents.da_build_checks import _check_one_file
+    from tests.da_build_play import CREATE, make_context
+
+    base = make_context(seed_rulebook)
+    source = "def f():\n    exit()\n"
+    context = LayerAContext(
+        planned_paths=[CREATE], policy=base.policy, contract=SimpleNamespace(files=[]),
+        codevision_modules=set(), scan_exits=False,
+    )
+    assert _check_one_file(CREATE, source, context) == []
+    on = LayerAContext(**{**context.__dict__, "scan_exits": True})
+    assert [p.code for p in _check_one_file(CREATE, source, on)] == ["A10"]
+
+
+def test_an_exit_at_import_time_reads_could_not_test_on_every_row(tmp_path):
+    import json
+
+    from agents.da_sandbox import _read_results
+    from agents.da_test_report import _row
+    from agents.da_test_report_pdf import _section_rows
+    from layouts.da_build_panel import _evidence_cell, _result_cell
+    from pydantic_classes.da_build_models import TestRow
+
+    trace = ['  File "/srv/x/src/v.py", line 43, in <module>', "    sys.exit(1)", "SystemExit: 1"]
+    stand_in = {"name": "t.setup", "result": "error", "message": "1", "traceback_tail": trace,
+                "standin": "import", "error_type": "SystemExit"}
+    (tmp_path / "results.json").write_text(json.dumps({"tests": [stand_in]}))
+    run = _read_results(tmp_path, "", False, False, 60, 1, ["t.test_a"])
+    row = run.tests[0]
+    assert row.result == "not_run" and row.exception_type == "SystemExit"
+
+    shown = TestRow(test_id="T-1", criterion_id="AC-1", description="d", result=row.result,
+                    exception_type=row.exception_type, frames=row.frames)
+    assert "Could not test" in str(_result_cell(shown))
+    assert "v.py line 43" in str(_evidence_cell(shown))
+    pdf = _section_rows([_row(row, None, "")])
+    assert "Could not test" in pdf[0] and any("v.py line 43" in str(line) for line in pdf[1:])
 
 
 def test_the_tests_tab_says_why_no_test_ran():

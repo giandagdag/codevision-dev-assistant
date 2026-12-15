@@ -32,7 +32,8 @@ def _section_rows(rows: list[dict]) -> list:
     for row in rows:
         name = (row["id"] or row["name"]) + ("*" if row["negative"] else "")
         crit = _safe(row["criterion"])
-        exits = row["result"] == "error" and row.get("exception_type", "") in EXITS  # G21 A1
+        # G21 A1 (a not_run row of a test file that exits at import has the type too)
+        exits = row["result"] in ("error", "not_run") and row.get("exception_type", "") in EXITS
         result = COULD_NOT_TEST if exits else row["result"]
         if row["evidence"]:
             for i, e in enumerate(row["evidence"]):

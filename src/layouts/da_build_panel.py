@@ -475,7 +475,8 @@ def _group_row(title: str) -> dmc.TableTr:
 
 def _evidence_cell(item: TestRow):
     """'3 checks', click to open the lines. Nothing recorded: say so (an old test)."""
-    if not item.evidence and item.result == "error" and item.exception_type:  # G15 R2
+    # G15 R2 (an Error); G21 A1 also a not_run row of a test file that exits Python at import
+    if not item.evidence and item.result in ("error", "not_run") and item.exception_type:
         return dmc.Text(
             evidence_sentence(item.exception_type, item.frames), size="xs", c=da_styles.MUTED
         )
@@ -506,7 +507,8 @@ def _test_row(item: TestRow) -> dmc.TableTr:
 def _result_cell(item: TestRow) -> dmc.Text:
     if item.pending:
         return dmc.Text(item.pending, size="xs", c="orange")
-    if item.result == "error":  # G15 R2: never just "Error"
+    if item.result == "error" or (item.result == "not_run" and item.exception_type):
+        # G15 R2: never just "Error"; G21 A1: a not_run row with an exit type reads "Could not test"
         return dmc.Text(result_word("error", item.exception_type), size="xs", c="red")
     return dmc.Text(
         RESULT_TEXT.get(item.result, item.result), size="xs", c=RESULT_COLOUR.get(item.result)

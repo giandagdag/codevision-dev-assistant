@@ -479,6 +479,8 @@ class LayerAContext:
     codevision_modules: set[str]
     # Where the test Python lives in words ("CodeVision .venv"), for the not-installed message.
     python_where: str = ""
+    # G21 A5: False in a check run and a merge run, where the files are the developer's own.
+    scan_exits: bool = True
 
 
 def check_layer_a(files: dict[str, str], context: LayerAContext) -> LayerAResult:
@@ -504,7 +506,8 @@ def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerA
     found = [("A4", message) for message in _code_import_problems(tree, context)]
     found += [("A5", message) for message in _risky_call_problems(tree, "generated code")]
     found += [("A6", message) for message in _contract_problems(path, tree, context.contract)]
-    found += [("A10", message) for message in _exit_call_problems(tree, text)]
+    if context.scan_exits:
+        found += [("A10", message) for message in _exit_call_problems(tree, text)]
     return [problem(code, message) for code, message in found]
 
 
@@ -515,6 +518,9 @@ def _is_main_guard(node: ast.AST) -> bool:
         and isinstance(test, ast.Compare)
         and isinstance(test.left, ast.Name)
         and test.left.id == "__name__"
+        and isinstance(test.ops[0], ast.Eq)
+        and isinstance(test.comparators[0], ast.Constant)
+        and test.comparators[0].value == "__main__"
     )
 
 
@@ -535,8 +541,10 @@ def _exit_call_problems(tree: ast.AST, text: str) -> list[str]:
     problems: list[str] = []
 
     def visit(node: ast.AST) -> None:
-        if _is_main_guard(node):
-            return  # command-line code is allowed here
+        if _is_main_guard(node):  # command-line code is allowed in the body, not in the else
+            for child in node.orelse:
+                visit(child)
+            return
         if isinstance(node, ast.Call) and _exits_python(node):
             code = source[node.lineno - 1].strip() if node.lineno <= len(source) else ""
             advice = EXIT_ADVICE.format(line=node.lineno)

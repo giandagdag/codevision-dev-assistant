@@ -1,6 +1,7 @@
 """G12 F2 (R3): the W4-1 click orders of the spec (section 1) on the old-data pack, in a real
 browser, plus Inbox -> old request and the capability map page. Every time a click lands on a
-page, the test waits for "Opening..." to go (R2: within 5 s) before it checks anything else.
+page, the test waits for "Opening..." to go (G21 B1: up to 45 s; the stuck-page rule is
+pinned by test_da_g12_watchdog_browser) before it checks anything else.
 Skipped, not failed, when Playwright or its browser is missing."""
 
 import threading

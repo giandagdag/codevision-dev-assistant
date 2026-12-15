@@ -165,6 +165,16 @@ success run (any error = 0), and an `elif` in `report` that adds `FLAKY: N`.
 `test_da_a*` 925 passed, 1 skipped; `[b-f]` 1036 passed, 2 xpassed; `[g-q]` 1017 passed (was 988: +29 new G21 tests);
 `[r-z]` plus `test_db_tbl_da_*` 1823 passed. Ruff clean. Smoke check passed.
 
+**Code review round 1** (3 Must fix, all fixed): (1) the page wait also treats "Still opening" as not ready;
+(2) a test file that exits at import: the not_run rows carry `SystemExit`, the frames and the A1 sentence, so the Tests
+tab and the PDF say "Could not test" (`da_sandbox._read_results`); (3) the A10 scan is off for the developer's own
+files in a check run and a merge run (`LayerAContext.scan_exits`). Should fix done: main guard must be `== "__main__"`
+and its `else` is scanned; the argparse frame is skipped for the place; a loop-level test (`test_da_g21_exit_loop.py`,
+new fake switch `exit_code`); the G12 comments about "5 s" corrected (the 5 s limit moved to 45 s by G21 B1, as the
+spec asks). FYI left: `raise SystemExit`, `parse_known_args` and `import sys as s` are not flagged by A10 (the
+prompt rule covers them); the retry's captured output may pile up in a retried test's report.
+Touched-code files after the fixes (G21, build, G15, report, load, sandbox): 430 passed; ruff clean.
+
 The G12 regression tests (R2, R3) are inside batches 3 and 4 (`test_da_g12_*`, `test_da_fake_onprem_server`); all green.
 Full runs take about 75 minutes on this laptop, so after steps 2 and 3 the Z4 run is: the batch 2/3/4/5 files that
 touch the changed code (build, error, report, PDF, G12, G15) plus `tests/ops`; the full 5 batches run again in step 6.

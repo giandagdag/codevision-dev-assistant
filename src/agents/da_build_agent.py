@@ -76,6 +76,7 @@ MAX_ATTEMPTS = 2
 #   slow_test    the first test sleeps past the time limit
 #   code_test_bug    a code test fails and the Tester calls it a code bug (Fix D1)
 #   code_test_wrong  a code test fails and the Tester calls it a wrong test (Fix D1)
+#   exit_code    every written file also holds a function that calls sys.exit (Fix G21)
 #   no_answer    the AI does not answer
 #   too_big      the AI says the prompt is too big
 FAKE_SWITCHES: frozenset[str] = frozenset()
@@ -263,7 +264,10 @@ def _scripted_code(prompt: str, script: dict, switches: frozenset[str]) -> str:
     if path in script["code"]:
         versions = script["code"][path]
         use_fixed = fixing and "always_fail" not in switches
-        return versions["fixed"] if use_fixed else versions["first"]
+        text = versions["fixed"] if use_fixed else versions["first"]
+        # G21: every version also holds a function that exits Python (the same line each round)
+        stop = "\n\ndef _stop():\n    import sys\n    sys.exit(1)\n"
+        return text + stop if "exit_code" in switches else text
     edit = script["edits"].get(path, {"find": "not in the file", "replace": "x"})
     find, replace = edit["find"], edit["replace"]
     if "bad_edit" in switches:

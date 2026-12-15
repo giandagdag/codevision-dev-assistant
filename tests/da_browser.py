@@ -33,7 +33,9 @@ def wait_for_map_ready(page, min_nodes: int = 1, timeout: int = 20000) -> None:
 # G21 B1: one wait for "the page has finished opening". The old own waits had 5 to 15 second limits
 # that a slow runner missed. `target` is a CSS selector that must be visible and not disabled.
 PAGE_READY_JS = """(target) => {
-  if (document.body.innerText.includes('Opening...')) return false;
+  // after 15 s the page swaps "Opening..." for "Still opening...": a stuck page is not ready
+  const text = document.body.innerText;
+  if (text.includes('Opening...') || text.includes('Still opening')) return false;
   if (!target) return true;
   const el = document.querySelector(target);
   return !!(el && el.getClientRects().length > 0 && !el.disabled

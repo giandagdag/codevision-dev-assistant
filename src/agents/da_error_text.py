@@ -124,6 +124,7 @@ def evidence_sentence(exception_type: str, frames: list[ErrorFrame]) -> str:
     from b.py line 14'. With no frames only the type is named."""
     code = _code_frames(frames) or frames
     if exception_type in EXITS:
+        code = [f for f in code if _name(f) != "argparse.py"] or code  # his line, not argparse's
         return hide_sandbox(exit_sentence(_place(code[-1]) if code else ""))
     text = f"Test stopped before it could record evidence: {exception_type}"
     if not code:
