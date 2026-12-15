@@ -62,5 +62,21 @@ The filled style of "Use /<folder>" (C1) therefore already exists (G17 B2): no l
 
 3. **Full checks**: the 5 batches (Z1 to Z5), `ruff check .`, smoke check. Then code review.
 
+## Results (final, after code review round 2)
+- Code review round 1: 1 Must fix (the Use callback also set the Choose button, which a linked start
+  does not draw). Fixed: Choose colour is its own callback (`CHOOSE_BODY`); new browser test
+  `tests/test_da_g22_start_browser.py`; callback count test 8 to 9 workspace hops. Round 2: PASS
+  (0 Must fix); its Should fix (start wrong-step message names both buttons) and the stale
+  "three below" comment were fixed.
+- Z batches: ops 691 pass; a* 925 pass 1 skip; b-f 1036 pass 2 xpass; g-q 1028 pass; r-z plus
+  `test_d[!a]*` 1823 pass. `test_[!d]*.py` and `test_da[!_]*.py` match no files, so batch 5 ran
+  without them. Fail 0 in all.
+- ruff: All checks passed. Smoke check: passed.
+- Not proven: the new browser test was not run against the old callback (stash was refused).
+- Known gaps for the PR body: "Use /<folder>" depends on what the browser remembers, not on the
+  request (nothing remembered = one light button at a linked start); the P26 same-name check is
+  now reachable from the picker only at `ws_blocked`. `ops/quiet.py` crashes on non-cp1252 output
+  from ruff when it finds errors (not touched).
+
 ## Open questions
 None.
