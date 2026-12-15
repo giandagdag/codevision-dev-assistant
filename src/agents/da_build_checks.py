@@ -15,7 +15,7 @@ from pathlib import Path
 
 from agents.da_approach_checks import matches_any, normalise_path
 from agents.da_installed_packages import allowed
-from agents.da_load_errors import EXITS, hide_sandbox, load_error_line
+from agents.da_load_errors import EXITS, hide_sandbox, load_error_line, load_exit_frames
 from agents.da_understand_agent import strip_think_block
 from agents.da_workspace_checks import (
     apply_line_ending,
@@ -30,12 +30,14 @@ from pydantic_classes.da_build_models import (
     Contract,
     ContractFile,
     ContractItem,
+    ErrorFrame,
     FailureItem,
     FailureReport,
     FileEdit,
     LayerAProblem,
     LayerAResult,
     LayerBResult,
+    LoadError,
     TestOutcome,
 )
 from pydantic_classes.da_models import STATUS_NOT_PASSING, STATUS_READY_FOR_REVIEW
@@ -706,6 +708,17 @@ def _files_from_contract(
     }
 
 
+def _exit_fields(error: LoadError) -> dict:
+    """G21 A2: a load error that is an exit gets the same fields as a test Error, so the fix
+    prompt names the cause and the offending line. The trace tail is already free of server paths
+    (clean_result ran when the run was saved), so it is not hidden a second time."""
+    return {
+        "result": "error",
+        "exception_type": error.error_type,
+        "frames": load_exit_frames(error)[-10:],
+    }
+
+
 def build_failure_report(
     layer_a: LayerAResult,
     layer_b: LayerBResult | None,
@@ -736,6 +749,7 @@ def build_failure_report(
                     else plain_load_reason(f"{error.error_type}: {error.message}".strip(": "))
                 ),
                 traceback_tail=error.traceback_tail,
+                **(_exit_fields(error) if error.error_type in EXITS else {}),
             )
         )
     for item in layer_b.tests if layer_b else []:
@@ -799,10 +813,42 @@ ERROR_ADVICE = (
 )
 
 
+# G21 A4: one wording, used by the generator prompt and by the fix prompt (A2).
+NO_EXIT_RULE = (
+    "Never call sys.exit, exit, quit or input(), and never parse command-line arguments "
+    '(argparse parse_args), outside `if __name__ == "__main__":`. Tests import your module and '
+    'call its functions. A criterion that says "prints" means the function returns (or prints) '
+    "that text; it does not make the module a script."
+)
+EXIT_ADVICE = (
+    "Your code exits Python when it is imported or called (line {line}). Move the check into a "
+    "function that returns its result. Keep any command-line code inside "
+    '`if __name__ == "__main__":`. Do not call sys.exit or parse command-line arguments elsewhere.'
+)
+
+
+def _exit_block(item: FailureItem, where: list[ErrorFrame]) -> list[str]:
+    """G21 A2: an Error that stopped Python gets the cause and the offending source line, not just
+    the exception name."""
+    last = where[-1] if where else None
+    lines = [
+        f"Error in {item.test_id} ({item.criterion_id or 'no criterion'}): "
+        f"expected {item.expected}",
+        f"  {item.exception_type}: the code stopped the program, so no test could run.",
+    ]
+    if last is not None:
+        lines.append(f"  in {last.file} line {last.line}: {last.code}")
+    lines.append(f"  {EXIT_ADVICE.format(line=last.line if last else '?')}")
+    lines.append(f"  {NO_EXIT_RULE}")
+    return lines
+
+
 def _error_block(item: FailureItem, planned: list[str] | None) -> list[str]:
     """G15 R3: one Error as the Generator reads it: test, criterion, expected, type and message, the
     two innermost frames in planned files, and one plain sentence."""
     where = [f for f in item.frames if _in_planned(f.file, planned)][-2:]
+    if item.exception_type in EXITS:
+        return _exit_block(item, where or [f for f in item.frames if _in_planned(f.file, None)])
     lines = [
         f"Error in {item.test_id} ({item.criterion_id or 'no criterion'}): "
         f"expected {item.expected}",

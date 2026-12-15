@@ -134,6 +134,16 @@ tests ran (not skipped) on this laptop. Batch 5's glob `tests/test_[!d]*.py` and
 | 4 `test_da_[g-q]*` | 988 passed |
 | 5 `test_da_[r-z]*` | 1703 passed; `test_db_tbl_da_*` 120 passed |
 
+**Step 2** (A1 wording, commit 9f3de52): `test_da_g21_exit_words.py` 8 passed; the 12 related old test files
+(G15, load errors, report, PDF, build checks/loop/screen/view, stalled, e2e) 263 passed; ruff clean.
+**Step 3** (A4 + A2): `test_da_g21_exit_prompts.py` 5 passed; the 17 files that read prompts or reports 296 passed;
+ruff clean. Z4 deviation: the full 5 batches take about 75 minutes here, so steps 2 and 3 ran the touched-code files
+only; the full 5 batches run again in step 6 (and before the code review). Z2: the G15 and report/PDF tests above
+already pin the old wording and stayed green unchanged.
+Found, not fixed (not in scope): `hide_sandbox` is not idempotent on `<sandbox>/src/x.py`
+(it gives `<sandbox><sandbox>/src/x.py`), and `build_failure_report` hides frames that `clean_result` already
+cleaned. The new exit frames are therefore not hidden twice.
+
 The G12 regression tests (R2, R3) are inside batches 3 and 4 (`test_da_g12_*`, `test_da_fake_onprem_server`); all green.
 Full runs take about 75 minutes on this laptop, so after steps 2 and 3 the Z4 run is: the batch 2/3/4/5 files that
 touch the changed code (build, error, report, PDF, G12, G15) plus `tests/ops`; the full 5 batches run again in step 6.

@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from agents.da_approach_agent import fill_template, load_json
 from agents.da_arch_map import layer_block
 from agents.da_build_checks import (
+    NO_EXIT_RULE,
     TOO_BIG_MESSAGE,
     clean_code_reply,
     exact_import_lines,
@@ -472,6 +473,7 @@ def build_code_prompt(
         fill_template(CODE_PROMPT, values)
         + "\n## Import lines, exactly (never start with `src.`)\n\n"
         + f"{exact_import_lines(contract)}\n"
+        + f"\n## Never stop Python (G21)\n\n{NO_EXIT_RULE}\n"
         + errors
         + exception_prompt_lines(context.record)
         + advice_prompt_lines(context.record)

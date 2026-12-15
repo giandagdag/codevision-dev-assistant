@@ -9,7 +9,7 @@ from pathlib import Path
 
 from agents.da_check_words import FROZEN_TEST_TEXT, MISSING_LIBRARY_TEXT, NOT_PROVEN_TEXT
 from agents.da_evidence_helper import hide_secret
-from pydantic_classes.da_build_models import LayerBResult, LoadError
+from pydantic_classes.da_build_models import ErrorFrame, LayerBResult, LoadError
 
 _MISSING = re.compile(r"No module named '([^']+)'")
 _FROM = re.compile(r"cannot import name '[^']+' from '([^']+)'")
@@ -31,10 +31,22 @@ def exit_sentence(place: str = "", many: bool = False) -> str:
     return f"{EXIT_WORDS} at {place}, {end}." if place else f"{EXIT_WORDS}, {end}."
 
 
+def load_exit_frames(error: LoadError) -> list[ErrorFrame]:
+    """The `File "x", line N` lines of a load error's trace as frames (the source line under each
+    one is the frame's code). The trace tail is already cut by the sandbox."""
+    frames: list[ErrorFrame] = []
+    for line in error.traceback_tail:
+        found = _FILE_LINE.search(line)
+        if found:
+            frames.append(ErrorFrame(file=found.group(1), line=int(found.group(2))))
+        elif frames and not frames[-1].code and line.startswith("    "):
+            frames[-1].code = line.strip()  # a source line is indented 4 spaces under its File line
+    return frames
+
+
 def load_exit_place(error: LoadError) -> str:
     """'x.py line 43' from the end of a load error's trace, a test file only as a last choice."""
-    hits = [(name.replace("\\", "/").rsplit("/", 1)[-1], line) for name, line in
-            _FILE_LINE.findall("\n".join(error.traceback_tail))]
+    hits = [(f.file.replace("\\", "/").rsplit("/", 1)[-1], f.line) for f in load_exit_frames(error)]
     code = [hit for hit in hits if not hit[0].startswith("test_")] or hits
     return f"{code[-1][0]} line {code[-1][1]}" if code else ""
 
