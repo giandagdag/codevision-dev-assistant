@@ -1127,7 +1127,7 @@ def refine_buttons(refine: RefineBox) -> list:
 def _workspace_buttons(workspace: WorkspaceView) -> dmc.Box:
     """The folder buttons of this workspace step. Browser-run buttons start JavaScript; the
     server-run ones (Change the approach, Get help) use the normal choice-button path."""
-    # G13 P7-6: Change folder is a light button; the folder-picking buttons stay filled.
+    # G13 P7-6: Pick a different folder is a light button; the folder-picking buttons stay filled.
     shown = [
         parts.choice_button(
             label, ws_button_id(key, "bar"),
@@ -1157,7 +1157,7 @@ def _workspace_buttons(workspace: WorkspaceView) -> dmc.Box:
         shown.append(reconnect)
     if workspace.step == "ws_ready":
         # Browser-run: the page re-scans your folder first (B1), then the server starts the build.
-        # P7-6: Build comes first, so it is the first button read; Change folder follows.
+        # P7-6: Build comes first, so it is the first button read; Pick a different folder follows.
         shown.insert(
             0, parts.choice_button(BUILD_LABEL, ws_button_id(BUILD_KEY, "bar"), parts.PRIMARY)
         )
