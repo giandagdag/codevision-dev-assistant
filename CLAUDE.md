@@ -25,6 +25,7 @@ Gian is an experienced bank programmer (hostcentric background) but new to Pytho
 6. When done, run the tests, ruff and the smoke check, then ask the `code-reviewer` subagent.
 7. Fix findings. Maximum 3 review rounds, then stop and report to Gian.
 8. Commit and push to the phase branch. Gian signs off by merging into `main` himself.
+9. Current phase holds the fix in progress and at most the 2 most recently merged fixes, one short line each. Older history lives in STATUS.md, the specs and the PRs; delete it from here.
 
 ## Stop rules (never loop)
 Stop, push the work so far to the phase branch, and tell Gian what you need when:
@@ -47,7 +48,10 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-Fix G19 (a plan is never thrown away over a list that is too long): in progress, spec `specs/fix-g-19.md`, plan `specs/fix-g-19-plan.md`, branch `phase-g-fix-19`, PR into `auto/phases-7-10`. Fixes G18 (PR #153), G17 and G16 are merged. Upgrade I (PR #142) is merged. Older fixes (G15 and before, Upgrades G to I, Phase 11 and its fixes) are merged. "Review my code" (10b in the spec) comes later.
+- Fix G20 (CLAUDE.md stays small): in progress, spec `specs/fix-g-20.md`, plan `specs/fix-g-20-plan.md`, branch `phase-g-fix-20`, PR into `auto/phases-7-10`.
+- Fix G19: merged (PR #156).
+- Fix G18: merged (PR #153).
+"Review my code" (10b in the spec) comes later.
 (Phases 0 to 6 and Phase A are merged into `main`; Phases 7 to 9 and Phase A fixes 1 to 4 are in `auto/phases-7-10`; their specs stay in `specs/`.)
 
 Phases 4 onwards were redesigned on 31 Oct 2026 (LLM writes 100% of the code, built-in testing,
