@@ -53,27 +53,30 @@ def test_fx_13_the_bar_order_is_rescan_check_restore_then_help_last(settings):
 
     labels = [label for label, _ in bar_buttons(draw(request_id))]
 
-    wanted = ["Re-scan", "Check my edits", "Undo my edits (back to build 1)", "Get help"]
+    # G17 C-S3 (spec C2, C3): Run tests, Discard, then Get help; Re-scan and Restore are hidden.
+    wanted = ["Run tests on my changes", "Discard my changes", "Get help"]
     positions = [labels.index(name) for name in wanted]
     assert positions == sorted(positions)
+    assert "Re-scan" not in labels and "Restore an earlier version" not in labels
 
 
-def test_fx_8_restore_is_greyed_with_the_line_when_there_is_nothing_to_restore(settings):
+def test_fx_8_restore_is_hidden_when_there_is_nothing_to_restore(settings):
+    # G17 C5: hidden (not greyed) after the first build, and no "nothing to restore" line.
     request_id, _ = written_request(settings)
 
     tree = draw(request_id)
 
-    assert ("Restore an earlier version", True) in bar_buttons(tree)
-    assert rflow.NOTHING_TO_RESTORE_LINE in all_text(tree)
-    assert actions.get_refine_bar(settings, request_id).disabled_keys == ["restore"]
+    assert "Restore an earlier version" not in [label for label, _ in bar_buttons(tree)]
+    assert rflow.NOTHING_TO_RESTORE_LINE not in all_text(tree)
+    assert actions.get_refine_bar(settings, request_id).disabled_keys == []
 
 
-def test_fx_9_undo_my_edits_names_the_file_and_puts_back_build_one(settings):
+def test_fx_9_discard_my_changes_names_the_file_and_puts_back_build_one(settings):
     request_id, folder = written_request(settings)
     first = folder.files[MODIFY]
     rescan_after_edit(settings, request_id, folder)
     bar = actions.get_refine_bar(settings, request_id)
-    assert ("restore_pick:1", "Undo my edits (back to build 1)") in bar.buttons
+    assert ("restore_pick:1", "Discard my changes") in bar.buttons
     assert bar.disabled_keys == []
 
     edit.pick_restore(settings, request_id, 1, bar.refine_revision)

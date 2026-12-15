@@ -21,10 +21,11 @@ def test_p2_the_bar_leads_with_the_must_fix_and_has_at_most_5_buttons(make_setti
 
     box = actions.get_refine_bar(settings, request_id)
 
-    assert box.note.startswith("Your edits pass all tests. Fix 1 Must fix to finish")
-    assert "see the Tests tab" in box.note
+    # G17 C-S1b: one merged line, and "My edit is right" stays (5 buttons with Re-scan and Help).
+    assert box.note.startswith("Your edits pass all tests. Handoff unlocks when ")
+    assert "is fixed." in box.note and box.note.endswith("See the Tests tab.")
     assert len(box.buttons) <= 4  # the page adds Get help: 5 in all
-    assert "edit_right" not in [key for key, _ in box.buttons]
+    assert "edit_right" in [key for key, _ in box.buttons]
     assert [label for _, label in box.buttons][0] == "Fix my edit"
     assert "Restore an earlier version" in [label for _, label in box.buttons]
 

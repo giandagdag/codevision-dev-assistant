@@ -10,23 +10,22 @@ from dash.exceptions import PreventUpdate
 from agents import da_build_flow as build_flow
 from agents import da_build_loop as loop
 from agents import da_handoff_flow as flow
+from agents import da_handoff_screen as hscreen
 from agents import da_tester_flow as tester_flow
-from agents.da_handoff_screen import (
-    CHECK_FOLDER_KEY,
-    CHECK_FOLDER_LABEL,
-    UPLOAD_CHECK_LABEL,
-    make_handoff_box,
-)
+from agents.da_handoff_checks import fingerprints_from_facts
+from agents.da_handoff_screen import make_handoff_box
+from agents.da_refine_flow import EditView
 from callbacks.screen_callbacks import da_developer_assistant_page_callbacks as cb
 from callbacks.screen_callbacks import da_handoff_callbacks as hcb
+from callbacks.screen_callbacks import da_workspace_callbacks as wcb
 from db_table_functions.da_db import open_db
-from db_table_functions.db_tbl_da_handoff import get_last_tested_fingerprints
 from layouts import da_developer_assistant_page as page
 from pydantic_classes.da_handoff_models import HandoffRow, HandoffState, HandoffView
 from pydantic_classes.da_workspace_models import FileFact, FolderFacts
 from styles import da_styles
 from tests.da_build_play import chat, ready_with_workspace
 from tests.da_tree import all_text, by_id, components
+from tests.test_da_handoff_flow import facts_of_tested_code
 from web import da_web_components as parts
 
 NOW = datetime(2026, 11, 14, 9, 0, tzinfo=UTC)
@@ -88,20 +87,33 @@ def press(settings, tree, key, refresh=0):
     return hcb.handle_handoff_button(settings, trigger, 1, state_of(tree), refresh)
 
 
-def prints_of(settings, request_id) -> dict[str, str]:
-    with open_db(settings.db_path) as conn:
-        conn.execute("BEGIN")
-        return get_last_tested_fingerprints(conn, request_id)
-
-
 def hand_off(settings, request_id):
     accept_open_findings(settings, request_id)
-    state = flow.ready_for_handoff(
-        settings, request_id, flow.get_handoff_view(settings, request_id).state.revision, NOW
+    return flow.ready_for_handoff(
+        settings,
+        request_id,
+        flow.get_handoff_view(settings, request_id).state.revision,
+        facts_of_tested_code(settings, request_id),
+        build_flow.get_revision(settings, request_id),
+        NOW,
     )
-    return flow.final_check(
-        settings, request_id, state.revision, prints_of(settings, request_id), NOW
-    )
+
+
+def click_ready(settings, request_id, handoff_rev=None):
+    """The one browser click, through the workspace event chain, as the page sends it (G17 C6)."""
+    ctx = {
+        "request_id": request_id,
+        "ws_revision": 0,
+        "handoff_revision": flow.get_handoff_view(settings, request_id).state.revision
+        if handoff_rev is None
+        else handoff_rev,
+        "build_revision": build_flow.get_revision(settings, request_id),
+    }
+    event = {
+        "kind": "handoff_facts",
+        "facts": facts_of_tested_code(settings, request_id).model_dump(mode="json"),
+    }
+    return wcb.handle_workspace_event(settings, event, ctx, 0)
 
 
 # --- the pure rule (10-1, 10-10) ---
@@ -117,17 +129,17 @@ def test_the_box_is_empty_outside_the_handoff_statuses():
 
 
 def test_ready_for_review_offers_only_the_ready_button():
+    # G17 C6: Ready for handoff is one browser button now (it reads the folder itself).
     box = make_handoff_box("READY_FOR_REVIEW", view_at("h_start"))
-    assert box.buttons == [("ready", "Ready for handoff")]
-    assert box.browser_buttons == [] and box.revision == 3
+    assert box.browser_buttons == [("handoff_ready", "Ready for handoff")]
+    assert box.buttons == [] and box.revision == 3
 
 
-def test_a_passing_check_offers_the_folder_button_and_download_mode_the_upload_one():
-    picker = make_handoff_box("READY_FOR_REVIEW", view_at("h_checking"))
-    download = make_handoff_box("READY_FOR_REVIEW", view_at("h_checking"), "download")
-    assert picker.browser_buttons == [(CHECK_FOLDER_KEY, CHECK_FOLDER_LABEL)]
-    assert download.browser_buttons == [(CHECK_FOLDER_KEY, UPLOAD_CHECK_LABEL)]
-    assert "Upload folder to check in" == UPLOAD_CHECK_LABEL
+def test_download_mode_keeps_the_label_and_hints_at_the_upload():
+    picker = make_handoff_box("READY_FOR_REVIEW", view_at("h_start"))
+    download = make_handoff_box("READY_FOR_REVIEW", view_at("h_start"), "download")
+    assert picker.browser_buttons == download.browser_buttons
+    assert download.hint == "Asks you to upload your folder." and picker.hint != download.hint
 
 
 def test_not_passing_offers_no_button_but_says_why():
@@ -148,54 +160,63 @@ def test_handed_off_is_locked_with_a_follow_up_button_and_opens_on_audit():
 # --- the page ---
 
 
-def test_ready_for_review_page_shows_the_ready_button_and_the_state_flag(built_open):
+def test_ready_for_review_page_shows_the_ready_button_and_the_state_flag(built_open, monkeypatch):
+    # G17 (spec C-S1/C-S2): Ready for handoff is hidden while a fix is open, shown when none is.
+    # This fixture never writes the folder, so its scanned file would look like a waiting edit:
+    # no edits are stood in for here (the edits case has its own tests).
+    monkeypatch.setattr(hscreen, "get_edit_view", lambda s, r: EditView())
     settings, request_id = built_open
     tree = draw(request_id)
 
-    assert handoff_keys(tree) == ["ready"]
+    assert "handoff_ready" not in ws_keys(tree) and "Ready for handoff" not in all_text(tree)
     state = state_of(tree)
     assert state["handoff"] is True and state["handoff_revision"] == 0
 
+    accept_open_findings(settings, request_id)
+    assert "handoff_ready" in ws_keys(draw(request_id))
 
-def test_a_blocked_check_lists_the_finding_and_opens_the_tests_tab(built_open):
+
+def test_a_blocked_click_lists_the_finding_and_opens_the_tests_tab(built_open):
+    # The button is hidden in C-S1, but the server guard stays (spec C10): a direct call is refused.
     settings, request_id = built_open
-    tree = draw(request_id)
 
-    refresh, search, message = press(settings, tree, "ready")
-    assert refresh == 1 and search is no_update and message == ""
+    refresh, job, pack, message = click_ready(settings, request_id)
+    assert refresh == 1 and message == ""
 
     again = draw(request_id)
     assert "F-1 (Should fix) is still open: Fix it or Accept, with reason." in all_text(again)
     assert components(again, "Tabs")[0].value == "tests"
-    assert handoff_keys(again) == ["ready"]  # he can press it again after fixing
+    assert "handoff_ready" not in ws_keys(again)
 
 
-def test_a_clean_check_shows_the_folder_button(built_open):
+def test_one_click_hands_off_and_there_is_no_folder_check_step(built_open, monkeypatch):
+    # G17-14: no "Check my folder" button at any point. The fixture never writes the folder, so no
+    # scanned file may look like a waiting edit.
+    monkeypatch.setattr(hscreen, "get_edit_view", lambda s, r: EditView())
     settings, request_id = built_open
     accept_open_findings(settings, request_id)
-    press(settings, draw(request_id), "ready")
+    assert "handoff_ready" in ws_keys(draw(request_id))
+
+    click_ready(settings, request_id)
 
     tree = draw(request_id)
-
-    assert "handoff_check" in ws_keys(tree)
-    assert "Check my folder" in all_text(tree)
-    assert handoff_keys(tree) == []
+    assert "HANDED OFF" in all_text(tree)
+    assert "Check my folder" not in all_text(tree) and "handoff_ready" not in ws_keys(tree)
 
 
 def test_a_stale_window_is_shown_under_the_chat(built_open):
     settings, request_id = built_open
-    tree = draw(request_id)
-    press(settings, tree, "ready")  # moves the revision on
+    click_ready(settings, request_id)  # moves the revision on
 
-    refresh, search, message = press(settings, tree, "ready")
+    refresh, job, pack, message = click_ready(settings, request_id, handoff_rev=0)
 
-    assert refresh is no_update and "updated in another window" in message
+    assert "updated in another window" in message
 
 
 def test_a_click_without_the_handoff_flag_is_ignored(settings):
     with pytest.raises(PreventUpdate):
         hcb.handle_handoff_button(
-            settings, {"type": page.HANDOFF_TYPE, "index": "ready"}, 1, {}, 0
+            settings, {"type": page.HANDOFF_TYPE, "index": "follow_up"}, 1, {}, 0
         )
 
 
@@ -289,7 +310,7 @@ def test_fingerprints_come_from_the_text_and_skip_missing_files():
         ],
     )
 
-    seen = hcb.fingerprints_from_facts(facts)
+    seen = fingerprints_from_facts(facts)
 
     assert set(seen) == {"src/a.py", "src/c.py"} and seen["src/c.py"] == "big-hash"
 

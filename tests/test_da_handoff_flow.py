@@ -7,10 +7,12 @@ import pytest
 from agents import da_build_flow as build_flow
 from agents import da_build_loop as loop
 from agents import da_handoff_flow as flow
+from agents import da_refine_flow as rflow
 from agents import da_tester_flow as tester_flow
 from agents import da_workspace_flow as workspace_flow
 from agents.da_handoff_facts import _accepted_approach
 from db_table_functions.da_db import open_db
+from db_table_functions.db_tbl_da_build import read_latest_code
 from db_table_functions.db_tbl_da_escalation import (
     insert_escalation,
     read_open_escalation,
@@ -25,6 +27,7 @@ from db_table_functions.db_tbl_da_requests import get_request
 from db_table_functions.db_tbl_da_understand import StaleRevisionError
 from pydantic_classes.da_escalation_models import EscalationRow
 from pydantic_classes.da_handoff_models import LOCKED_MESSAGE
+from pydantic_classes.da_workspace_models import FileFact, FolderFacts
 from tests.da_build_play import chat, event_types, ready_with_workspace, request_status
 
 NOW = datetime(2026, 11, 14, 9, 0, tzinfo=UTC)
@@ -58,7 +61,7 @@ def built(built_open):
 def test_an_open_should_fix_blocks_handoff_and_names_the_finding(built_open):
     settings, request_id = built_open
 
-    state = flow.ready_for_handoff(settings, request_id, 0, NOW)
+    state = ready(settings, request_id)
 
     assert state.step == "h_blocked_findings"
     assert state.blockers[0].text == (
@@ -78,20 +81,41 @@ def prints_of(settings, request_id) -> dict[str, str]:
         return get_last_tested_fingerprints(conn, request_id)
 
 
-def to_checking(settings, request_id):
-    state = flow.ready_for_handoff(settings, request_id, revision(settings, request_id), NOW)
-    assert state.step == "h_checking", state.blockers
-    return state
+def facts_of_tested_code(settings, request_id, edit=None, drop=None) -> FolderFacts:
+    """What the browser would read: the tested text of every planned file (G17 one-click Ready).
+    `edit` adds a line to the first file, `drop` leaves the first file out. The browser reads
+    only planned files, so no other file is ever sent."""
+    with open_db(settings.db_path) as conn:
+        conn.execute("BEGIN")
+        number = build_flow.get_state(settings, request_id).build_number
+        code = read_latest_code(conn, request_id, number)
+    files = []
+    for index, (path, item) in enumerate(sorted(code.items())):
+        if index == 0 and drop:
+            files.append(FileFact(path=path, exists=False, parent_exists=True))
+            continue
+        text = ("# my own line\n" + item.text) if index == 0 and edit else item.text
+        files.append(FileFact(path=path, exists=True, parent_exists=True, text=text))
+    return FolderFacts(folder_name="my-folder", files=files)
+
+
+def ready(settings, request_id, facts=None, handoff_rev=None, build_rev=None):
+    """One click of Ready for handoff, with both revisions read from the screen as the page does."""
+    return flow.ready_for_handoff(
+        settings,
+        request_id,
+        revision(settings, request_id) if handoff_rev is None else handoff_rev,
+        facts or facts_of_tested_code(settings, request_id),
+        build_flow.get_revision(settings, request_id) if build_rev is None else build_rev,
+        NOW,
+    )
 
 
 def test_a_clean_request_passes_both_checks_and_is_handed_off(built):
     settings, request_id = built
     assert request_status(settings, request_id) == "READY_FOR_REVIEW"
-    state = to_checking(settings, request_id)
 
-    done = flow.final_check(
-        settings, request_id, state.revision, prints_of(settings, request_id), NOW
-    )
+    done = ready(settings, request_id)
 
     assert done.step == "h_done"
     assert request_status(settings, request_id) == "HANDED_OFF"
@@ -105,55 +129,43 @@ def test_a_clean_request_passes_both_checks_and_is_handed_off(built):
     assert flow.get_handoff_view(settings, request_id).locked
 
 
-def test_a_changed_file_writes_nothing_but_the_state_audit_and_chat(built):
+def test_a_changed_file_is_saved_as_his_edit_and_nothing_is_handed_off(built):
+    # G17 C6 (G17-15): a difference saves the differing text as a Re-scan would and goes to C-S3.
     settings, request_id = built
-    state = to_checking(settings, request_id)
-    seen = {path: "changed-" + fp for path, fp in prints_of(settings, request_id).items()}
+    facts = facts_of_tested_code(settings, request_id, edit=True)
 
-    blocked = flow.final_check(settings, request_id, state.revision, seen, NOW)
+    state = ready(settings, request_id, facts)
 
-    assert blocked.step == "h_blocked_folder"
-    assert {item.result for item in blocked.checks} == {"changed"}
+    assert state.step == "h_start"
     assert request_status(settings, request_id) == "READY_FOR_REVIEW"
     with open_db(settings.db_path) as conn:
         conn.execute("BEGIN")
         assert read_handoff(conn, request_id) is None
-    assert any("Changed since the last test" in line for line in chat(settings, request_id))
-    # He can fix the folder and check again from the blocked step.
-    again = flow.final_check(
-        settings, request_id, blocked.revision, prints_of(settings, request_id), NOW
-    )
-    assert again.step == "h_done"
+    lines = chat(settings, request_id)
+    assert any("Your folder differs from the last test" in line for line in lines)
+    assert len(rflow.get_edit_view(settings, request_id).changed) == 1
+    types = event_types(settings, request_id)
+    assert "handoff_checked" in types and "rescan" in types and "handed_off" not in types
 
 
-def test_a_missing_file_blocks_and_extra_files_are_ignored(built):
+def test_a_missing_file_does_not_hand_off_and_the_folder_can_be_read_again(built):
     settings, request_id = built
-    state = to_checking(settings, request_id)
-    seen = prints_of(settings, request_id)
-    gone = sorted(seen)[0]
-    del seen[gone]
-    seen["not_planned.py"] = "whatever"
 
-    blocked = flow.final_check(settings, request_id, state.revision, seen, NOW)
+    state = ready(settings, request_id, facts_of_tested_code(settings, request_id, drop=True))
 
-    assert [c.path for c in blocked.checks if c.result == "missing"] == [gone]
-    assert "not_planned.py" not in [c.path for c in blocked.checks]
+    assert state.step == "h_start" and request_status(settings, request_id) == "READY_FOR_REVIEW"
+    assert any("differs from the last test" in line for line in chat(settings, request_id))
+    assert ready(settings, request_id).step == "h_done"  # the file is back: it hands off
 
 
 def test_a_stale_window_is_refused(built):
     settings, request_id = built
-    state = to_checking(settings, request_id)
+    current = revision(settings, request_id)
     with pytest.raises(StaleRevisionError):
-        flow.ready_for_handoff(settings, request_id, state.revision - 1, NOW)
+        ready(settings, request_id, handoff_rev=current + 1)
     with pytest.raises(StaleRevisionError):
-        flow.final_check(settings, request_id, state.revision + 5, {}, NOW)
+        ready(settings, request_id, build_rev=build_flow.get_revision(settings, request_id) + 5)
     assert request_status(settings, request_id) == "READY_FOR_REVIEW"
-
-
-def test_final_check_needs_ready_for_handoff_first(built):
-    settings, request_id = built
-    with pytest.raises(flow.HandoffError):
-        flow.final_check(settings, request_id, 0, prints_of(settings, request_id), NOW)
 
 
 def test_blocked_findings_write_only_state_audit_and_chat(built, monkeypatch):
@@ -165,7 +177,7 @@ def test_blocked_findings_write_only_state_audit_and_chat(built, monkeypatch):
         flow, "findings_check", lambda *a, **k: [Blocker(kind="label", text=UNABLE_TEXT)]
     )
 
-    state = flow.ready_for_handoff(settings, request_id, 0, NOW)
+    state = ready(settings, request_id)
 
     assert state.step == "h_blocked_findings"
     assert state.blockers[0].text == UNABLE_TEXT
@@ -176,8 +188,7 @@ def test_blocked_findings_write_only_state_audit_and_chat(built, monkeypatch):
 
 def test_every_developer_action_is_refused_after_handoff(built):
     settings, request_id = built
-    state = to_checking(settings, request_id)
-    flow.final_check(settings, request_id, state.revision, prints_of(settings, request_id), NOW)
+    ready(settings, request_id)
     build_rev = build_flow.get_revision(settings, request_id)
 
     for action in (
@@ -188,7 +199,7 @@ def test_every_developer_action_is_refused_after_handoff(built):
         lambda: tester_flow.accept_finding(settings, request_id, build_rev, "F-1", "x" * 40),
         lambda: workspace_flow.change_approach(settings, request_id, 0),
         lambda: flow.request_help(settings, request_id, revision(settings, request_id)),
-        lambda: flow.ready_for_handoff(settings, request_id, revision(settings, request_id)),
+        lambda: ready(settings, request_id),
     ):
         with pytest.raises((HandoffLockedError, flow.HandoffError)) as caught:
             action()
@@ -203,8 +214,7 @@ def test_a_follow_up_request_links_to_the_handed_off_one(built):
     settings, request_id = built
     with pytest.raises(flow.HandoffError):
         flow.start_follow_up(settings, request_id, "dev-home-01", NOW)
-    state = to_checking(settings, request_id)
-    flow.final_check(settings, request_id, state.revision, prints_of(settings, request_id), NOW)
+    ready(settings, request_id)
 
     follow = flow.start_follow_up(settings, request_id, "dev-home-01", NOW)
 
@@ -230,7 +240,7 @@ def test_an_open_escalation_blocks_handoff(built):
         insert_escalation(conn, row, NOW)
 
     with pytest.raises(flow.HandoffError, match="A senior is looking"):
-        flow.ready_for_handoff(settings, request_id, 0, NOW)
+        ready(settings, request_id)
 
     with open_db(settings.db_path) as conn:
         conn.execute("BEGIN")
@@ -238,16 +248,14 @@ def test_an_open_escalation_blocks_handoff(built):
         closed = open_row.model_copy(update={"outcome": "returned"})
         update_escalation(conn, closed, open_row.revision, NOW)
 
-    assert flow.ready_for_handoff(settings, request_id, 0, NOW).step != "h_blocked_findings"
+    assert ready(settings, request_id).step != "h_blocked_findings"
 
 
-def test_a_check_my_edits_run_hands_off_the_edited_text(built):
+def test_a_run_tests_run_hands_off_the_edited_text(built):
     """10-8: after his edit is the last tested text, the folder with that text passes."""
     settings, request_id = built
-    prints = prints_of(settings, request_id)
-    state = to_checking(settings, request_id)
-    # The folder still holds the (unedited) tested text, so the same prints pass.
-    assert flow.final_check(settings, request_id, state.revision, prints, NOW).step == "h_done"
+    # The folder still holds the (unedited) tested text, so the same text passes.
+    assert ready(settings, request_id).step == "h_done"
     with open_db(settings.db_path) as conn:
         conn.execute("BEGIN")
         assert _accepted_approach(conn, request_id) is not None

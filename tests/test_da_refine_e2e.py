@@ -78,12 +78,13 @@ def test_8_42_his_edit_survives_a_bug_lane_rebuild_in_a_real_browser(make_live_p
     button(page, "Re-scan").click()
     wait_for_text(page, "Your edits are not tested yet")
     wait_for_text(page, "Your edits")
-    button(page, "Check my edits").wait_for(timeout=WAIT_MS)
+    button(page, "Run tests on my changes").wait_for(timeout=WAIT_MS)
 
-    # 2. Check my edits runs on the server and ends green; the Refine buttons come back.
-    button(page, "Check my edits").click()
+    # 2. Run tests on my changes runs on the server and ends green; the Refine buttons come back.
+    button(page, "Run tests on my changes").click()
     wait_for_text(page, "Running on the server", BUILD_WAIT_MS)
-    button(page, "Re-scan").wait_for(timeout=BUILD_WAIT_MS)
+    # G17: a clean run may land on C-S2 where Re-scan is hidden; Restore shows after edits (C5).
+    button(page, "Restore an earlier version").wait_for(timeout=BUILD_WAIT_MS)
     assert page.evaluate(READ_JS, MODIFY).startswith(NOTE)  # a check run writes nothing
 
     # 3. A bug: type it, pick the bug lane, confirm the repro test. The fix build starts by itself.
@@ -100,7 +101,8 @@ def test_8_42_his_edit_survives_a_bug_lane_rebuild_in_a_real_browser(make_live_p
     button(page, "Keep mine").click()
     wait_for_text(page, "Picked:")  # Apply before the pick is saved would send no choice (#57)
     button(page, "Apply my choices").click()
-    button(page, "Re-scan").wait_for(timeout=BUILD_WAIT_MS)  # b_written again: the code is written
+    # b_written again: the code is written (after an AI rebuild Restore shows, C5; Re-scan may not)
+    button(page, "Restore an earlier version").wait_for(timeout=BUILD_WAIT_MS)
 
     # 4. His edited line is still in the file, and Dash raised no missing-button error.
     assert NOTE in page.evaluate(READ_JS, MODIFY)

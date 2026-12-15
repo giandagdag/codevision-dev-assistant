@@ -33,7 +33,19 @@ from agents.da_understand_agent import strip_think_block
 from agents.da_understand_rules import exception_prompt_lines
 from configs.da_config import Settings
 from da_logging import get_logger
-from pydantic_classes.da_approach_models import ApproachDecision, ApproachReply, ApproachVersion
+from pydantic_classes.da_approach_models import (
+    DESIGN_CHOICE_LIMIT,
+    FILE_COUNT_LIMIT,
+    LIBRARY_COUNT_LIMIT,
+    NEEDS_PEOPLE_LIMIT,
+    OPTION_COUNT_MAX,
+    OPTION_COUNT_MIN,
+    REUSE_COUNT_LIMIT,
+    REUSE_DECISION_LIMIT,
+    ApproachDecision,
+    ApproachReply,
+    ApproachVersion,
+)
 from pydantic_classes.da_discovery_models import DiscoveryResult
 from pydantic_classes.da_enhance_models import SafetyCase
 from pydantic_classes.da_request_record_models import RequestRecord
@@ -216,6 +228,7 @@ def build_prompt(call: str, context: ApproachContext) -> str:
         "decisions": _decisions_section(context.decisions),
         "change_section": _change_section(context.change_text),
         "call_rules": CALL_RULES[call],
+        "list_limits": list_limits_text(),
     }
     return (
         fill_template(PROMPT_FILE, values)
@@ -223,6 +236,21 @@ def build_prompt(call: str, context: ApproachContext) -> str:
         + advice_prompt_lines(context.record)
         + guidance_block(context.senior_guidance)
         + placement_prompt_lines(charter.arch_rules)
+    )
+
+
+def list_limits_text() -> str:
+    """The hard list limits, written from the constants so the prompt can never drift from them."""
+    return "\n".join(
+        [
+            f"  - files: at most {FILE_COUNT_LIMIT}. "
+            f"reuses on one file: at most {REUSE_COUNT_LIMIT}.",
+            f"  - needs_people: at most {NEEDS_PEOPLE_LIMIT}. "
+            f"reuse_decisions: at most {REUSE_DECISION_LIMIT}.",
+            f"  - design_choices: at most {DESIGN_CHOICE_LIMIT}, each with "
+            f"{OPTION_COUNT_MIN} to {OPTION_COUNT_MAX} options.",
+            f"  - libraries: at most {LIBRARY_COUNT_LIMIT}.",
+        ]
     )
 
 
@@ -299,7 +327,11 @@ def _previous_section(previous: ApproachVersion | None) -> str:
     if previous is None:
         return "Earlier plan: (none)"
     # The app's own fields (full_text, labels) are not for the AI.
-    skip = {"full_text": True, "design_choices": {"__all__": {"full_text", "labels"}}}
+    skip = {
+        "full_text": True,
+        "reuses_trimmed": True,
+        "design_choices": {"__all__": {"full_text", "labels"}},
+    }
     return "Earlier plan (JSON):\n" + previous.plan.model_dump_json(indent=2, exclude=skip)
 
 
