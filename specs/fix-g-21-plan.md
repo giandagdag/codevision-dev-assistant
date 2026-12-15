@@ -144,6 +144,17 @@ Found, not fixed (not in scope): `hide_sandbox` is not idempotent on `<sandbox>/
 (it gives `<sandbox><sandbox>/src/x.py`), and `build_failure_report` hides frames that `clean_result` already
 cleaned. The new exit frames are therefore not hidden twice.
 
+**Step 4** (A10 scan + A3 stop; WAITING #160 built as option A): `test_da_g21_exit_scan.py` 8 passed; `test_da_build*.py`
+249 passed; ruff clean. The A10 problem text holds the A2 sentence, the source line and `NO_EXIT_RULE`; the Tests tab
+shows the A1 sentence with file and line (`BuildView.tests_not_run_note`). The PDF has no rows when no test ran, so no
+PDF change.
+**Step 5** (B1): the page text is "Opening..." (not "Still opening"). `wait_page_ready` in `tests/da_browser.py`; used by
+`test_da_g12_w41_orders_browser.py` (`opening_gone`), `test_da_g12_click_paths_browser.py` and
+`test_g6_14_no_label_overlaps_at_1366_and_1920` in `test_da_capability_map_browser.py`. Left as they are: the other
+`timeout=` waits wait for a button, tab or text on a page that is already open, not for the page to open; two
+`Opening...` waits (`test_da_g15_loop_browser.py` 15 s, `test_da_g15_redraw_browser.py` 30 s) already have long limits.
+Tests: `test_da_g21_page_ready.py` plus the 3 browser files: 18 passed, 2 xpassed; ruff clean.
+
 The G12 regression tests (R2, R3) are inside batches 3 and 4 (`test_da_g12_*`, `test_da_fake_onprem_server`); all green.
 Full runs take about 75 minutes on this laptop, so after steps 2 and 3 the Z4 run is: the batch 2/3/4/5 files that
 touch the changed code (build, error, report, PDF, G12, G15) plus `tests/ops`; the full 5 batches run again in step 6.

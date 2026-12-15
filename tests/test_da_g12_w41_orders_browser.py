@@ -12,6 +12,7 @@ from callbacks.screen_callbacks import da_admin_page_callbacks as admin_cb
 from callbacks.screen_callbacks import da_developer_assistant_page_callbacks as cb
 from callbacks.screen_callbacks import da_inbox_page_callbacks as inbox_cb
 from layouts.da_capability_map_view import MAP_PATH, MAP_SHELL_ID
+from tests.da_browser import wait_page_ready
 from tests.da_old_shapes import build_old_data_pack, open_escalation
 from web import da_home_web_server as server_module
 
@@ -34,7 +35,7 @@ def live(make_settings, monkeypatch):
 
 
 def opening_gone(page):
-    page.wait_for_function("() => !document.body.innerText.includes('Opening...')", timeout=5000)
+    wait_page_ready(page)  # G21 B1: the shared wait (45 s on a slow runner)
 
 
 def start(page):

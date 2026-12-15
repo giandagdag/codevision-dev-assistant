@@ -15,7 +15,7 @@ from agents.da_code_graph import save_graph
 from callbacks.screen_callbacks import da_capability_map_callbacks as map_cb
 from layouts.da_capability_map_view import MAP_PATH
 from pydantic_classes.da_rulebook_models import Capability
-from tests.da_browser import wait_for_map_ready, wait_for_tap_hook
+from tests.da_browser import wait_for_map_ready, wait_for_tap_hook, wait_page_ready
 from web import da_home_web_server as server_module
 
 OUT = Path(__file__).resolve().parents[1] / "logs" / "admin-screens" / "g6"
@@ -112,6 +112,7 @@ def test_g6_14_no_label_overlaps_at_1366_and_1920(make_live_page, live):
 def check_sizes_g6_14(page, size) -> None:
     page.set_viewport_size(size)
     page.reload()  # lay the map out at this width
+    wait_page_ready(page, "#da-map-graph")  # G21 B1: open before bubbles are counted
     wait_for_map_ready(page, min_nodes=10)
     page.wait_for_timeout(800)
     found = page.evaluate(BOXES_JS)

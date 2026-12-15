@@ -30,6 +30,22 @@ def wait_for_map_ready(page, min_nodes: int = 1, timeout: int = 20000) -> None:
         arg=min_nodes, timeout=timeout)
 
 
+# G21 B1: one wait for "the page has finished opening". The old own waits had 5 to 15 second limits
+# that a slow runner missed. `target` is a CSS selector that must be visible and not disabled.
+PAGE_READY_JS = """(target) => {
+  if (document.body.innerText.includes('Opening...')) return false;
+  if (!target) return true;
+  const el = document.querySelector(target);
+  return !!(el && el.getClientRects().length > 0 && !el.disabled
+            && el.getAttribute('aria-disabled') !== 'true');
+}"""
+
+
+def wait_page_ready(page, target: str | None = None, timeout: int = 45000) -> None:
+    """Wait until 'Opening...' is gone and `target` (if given) is visible and enabled."""
+    page.wait_for_function(PAGE_READY_JS, arg=target, timeout=timeout)
+
+
 def wait_for_tap_hook(page) -> None:
     """G11 W8: the map page sets `cy._daBg` once its tap hook is in place. A tap before that can be
     lost (the flake of G9-c), so tests tap the map only after this returns."""
