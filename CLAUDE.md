@@ -25,6 +25,7 @@ Gian is an experienced bank programmer (hostcentric background) but new to Pytho
 6. When done, run the tests, ruff and the smoke check, then ask the `code-reviewer` subagent.
 7. Fix findings. Maximum 3 review rounds, then stop and report to Gian.
 8. Commit and push to the phase branch. Gian signs off by merging into `main` himself.
+9. Current phase holds the fix in progress and at most the 2 most recently merged fixes, one short line each. Older history lives in STATUS.md, the specs and the PRs; delete it from here.
 
 ## Stop rules (never loop)
 Stop, push the work so far to the phase branch, and tell Gian what you need when:

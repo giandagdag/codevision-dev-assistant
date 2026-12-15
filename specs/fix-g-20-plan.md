@@ -27,7 +27,7 @@ Filled in by step 1. Plan review: round 1 had 1 Must fix (update Current phase i
 Batch 5 note: the glob `tests/test_[!d]*.py` is refused by pytest ("path cannot contain [] parametrization"), and no file matches `test_[!d]*` or `test_da[!_]*` anyway. So batch 5 was run as `tests/test_da_[r-z]*.py` (1703 passed, 28 min) plus the 8 `tests/test_db_tbl_da_*.py` files (the `test_d[!a]*` match, 120 passed). Together they cover every test file once.
 
 ## Size (G20-1)
-Today (G19 line, untouched): 5,504 bytes. The P1 line adds about 230 bytes; the three one-line bullets replace the 370-byte paragraph at CLAUDE.md:50 with about 450 bytes. Target at most 5,800 bytes (the real number is written here after step 2: ____).
+Today (G19 line, untouched): 5,504 bytes. The P1 line adds about 230 bytes; the three one-line bullets replace the 370-byte paragraph at CLAUDE.md:50 with about 450 bytes. Target at most 5,800 bytes (measured after step 2: **5,563 bytes**, 437 under the budget).
 
 ## Steps (at most 3). Every commit is green; after every step all 5 batches run (Z4)
 | # | Step | Proof |
