@@ -175,6 +175,11 @@ spec asks). FYI left: `raise SystemExit`, `parse_known_args` and `import sys as 
 prompt rule covers them); the retry's captured output may pile up in a retried test's report.
 Touched-code files after the fixes (G21, build, G15, report, load, sandbox): 430 passed; ruff clean.
 
+**Code review round 2** (1 Must fix, fixed): the A10 scan flagged exit lines an Enhance file already had; it now skips
+a call whose source line is in the file's start text (`LayerAContext.start_texts`). Should fix done: the import-time
+place skips `argparse.py` too (`load_exit_place`). FYI left: the A3 key uses file names, not full paths. Touched-code
+files (G21, build, enhance, G15, load): 601 passed; ruff clean.
+
 The G12 regression tests (R2, R3) are inside batches 3 and 4 (`test_da_g12_*`, `test_da_fake_onprem_server`); all green.
 Full runs take about 75 minutes on this laptop, so after steps 2 and 3 the Z4 run is: the batch 2/3/4/5 files that
 touch the changed code (build, error, report, PDF, G12, G15) plus `tests/ops`; the full 5 batches run again in step 6.

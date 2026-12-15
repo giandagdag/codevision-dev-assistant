@@ -141,6 +141,28 @@ def test_an_exit_at_import_time_reads_could_not_test_on_every_row(tmp_path):
     assert "Could not test" in pdf[0] and any("v.py line 43" in str(line) for line in pdf[1:])
 
 
+def test_an_existing_exit_line_of_an_enhance_is_not_flagged():
+    before = "def main(argv):\n    return parser.parse_args(argv)\n"
+    after = before + "\ndef extra():\n    return 1\n"
+    assert _exit_call_problems(ast.parse(after), after, before) == []
+    added = after + "\ndef more():\n    quit()\n"
+    found = _exit_call_problems(ast.parse(added), added, before)
+    assert len(found) == 1 and found[0].startswith("Line 8:")
+
+
+def test_an_import_time_argparse_exit_names_his_line_not_argparse():
+    from agents.da_load_errors import load_exit_place
+
+    load = LoadError(
+        kind="import", error_type="SystemExit",
+        traceback_tail=[
+            '  File "<sandbox>/src/v.py", line 9, in <module>', "    parser.parse_args()",
+            '  File "/usr/lib/argparse.py", line 2600, in error', "    self.exit(2)",
+        ],
+    )
+    assert load_exit_place(load) == "v.py line 9"
+
+
 def test_the_tests_tab_says_why_no_test_ran():
     assert "v.py line 43" in _exit_scan_note(_round(1, a10=[("src/v.py", 43)]))
     assert _exit_scan_note(_round(1)) == "" and _exit_scan_note(None) == ""

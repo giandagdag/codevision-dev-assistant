@@ -1137,6 +1137,7 @@ class _Run:
     ) -> LayerAResult:
         context = LayerAContext(
             scan_exits=scan_exits,
+            start_texts=dict(self.inp.start_texts),
             planned_paths=[_clean(i.path) for i in self.inp.planned],
             policy=self.inp.policy,
             contract=contract,

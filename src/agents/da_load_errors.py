@@ -48,6 +48,7 @@ def load_exit_place(error: LoadError) -> str:
     """'x.py line 43' from the end of a load error's trace, a test file only as a last choice."""
     hits = [(f.file.replace("\\", "/").rsplit("/", 1)[-1], f.line) for f in load_exit_frames(error)]
     code = [hit for hit in hits if not hit[0].startswith("test_")] or hits
+    code = [hit for hit in code if hit[0] != "argparse.py"] or code  # his line, not argparse's
     return f"{code[-1][0]} line {code[-1][1]}" if code else ""
 
 

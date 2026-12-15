@@ -10,7 +10,7 @@ import keyword
 import re
 import sys
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from agents.da_approach_checks import matches_any, normalise_path
@@ -481,6 +481,9 @@ class LayerAContext:
     python_where: str = ""
     # G21 A5: False in a check run and a merge run, where the files are the developer's own.
     scan_exits: bool = True
+    # The text of each file before this run (an Enhance edits an existing file): an exit call on a
+    # line it already had is not the AI's and is never flagged (G21 A5).
+    start_texts: dict[str, str] = field(default_factory=dict)
 
 
 def check_layer_a(files: dict[str, str], context: LayerAContext) -> LayerAResult:
@@ -507,7 +510,8 @@ def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerA
     found += [("A5", message) for message in _risky_call_problems(tree, "generated code")]
     found += [("A6", message) for message in _contract_problems(path, tree, context.contract)]
     if context.scan_exits:
-        found += [("A10", message) for message in _exit_call_problems(tree, text)]
+        before = context.start_texts.get(path, "")
+        found += [("A10", message) for message in _exit_call_problems(tree, text, before)]
     return [problem(code, message) for code, message in found]
 
 
@@ -534,10 +538,12 @@ def _exits_python(call: ast.Call) -> bool:
     return False
 
 
-def _exit_call_problems(tree: ast.AST, text: str) -> list[str]:
+def _exit_call_problems(tree: ast.AST, text: str, before: str = "") -> list[str]:
     """G21 A5: calls that stop Python (sys.exit, exit, quit, parse_args) anywhere except inside
-    `if __name__ == "__main__":`. The message starts "Line N:" (the early stop reads the line)."""
+    `if __name__ == "__main__":`. The message starts "Line N:" (the early stop reads the line).
+    A call on a line the file already had (`before`) is the developer's, so it is skipped."""
     source = text.splitlines()
+    old_lines = {line.strip() for line in before.splitlines()}
     problems: list[str] = []
 
     def visit(node: ast.AST) -> None:
@@ -547,6 +553,8 @@ def _exit_call_problems(tree: ast.AST, text: str) -> list[str]:
             return
         if isinstance(node, ast.Call) and _exits_python(node):
             code = source[node.lineno - 1].strip() if node.lineno <= len(source) else ""
+            if code in old_lines:
+                return
             advice = EXIT_ADVICE.format(line=node.lineno)
             problems.append(f"Line {node.lineno}: `{code}`. {advice} {NO_EXIT_RULE}")
         for child in ast.iter_child_nodes(node):
