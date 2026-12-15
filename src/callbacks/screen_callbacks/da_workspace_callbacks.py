@@ -382,7 +382,7 @@ def register_da_workspace_callbacks(app, current_settings) -> None:
         Input(WS_PACK_ID, "data"),
         prevent_initial_call=True,
     )
-    # The three below listen to the workspace store itself (P38). Dash runs a callback only when
+    # The four below listen to the workspace store itself (P38). Dash runs a callback only when
     # its Input exists, so they run on workspace pages and not on the map or Admin pages, which
     # have no `da-ws-ctx` (a State on a missing store logged a console error).
     app.clientside_callback(

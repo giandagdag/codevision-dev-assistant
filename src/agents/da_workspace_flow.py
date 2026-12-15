@@ -824,7 +824,7 @@ def _require_step(snap: _Snap, *steps: str) -> None:
 
 def _wrong_step_message(step: str) -> str:
     messages = {
-        "start": f"Please press {CHOOSE_LABEL} first.",
+        "start": f"Please press {CHOOSE_LABEL} first (or {CHANGE_FOLDER_LABEL} if you linked one).",
         "ws_blocked": "This folder doesn't match the plan yet. Choose another folder, change "
         f"the approach, or {HELP_BUTTON}.",
         "ws_ready": f"The workspace is ready. Press Build, or use {CHANGE_FOLDER_LABEL}.",
