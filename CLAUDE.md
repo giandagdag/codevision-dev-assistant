@@ -27,6 +27,12 @@ Gian is an experienced bank programmer (hostcentric background) but new to Pytho
 8. Commit and push to the phase branch. Gian signs off by merging into `main` himself.
 9. Current phase holds the fix in progress and at most the 2 most recently merged fixes, one short line each. Older history lives in STATUS.md, the specs and the PRs; delete it from here.
 
+## Quick fix lane
+Only when Gian's own words say "quick fix". Allowed: screen only (layout, style, label, button
+place); no callbacks, saved data, logic, prompts or agents; at most 3 files. Skip the spec and
+plan review; still run tests, ruff, the smoke check and one code-review round, on a branch with
+a PR. Goes beyond that, or unsure? Tell Gian why and use the full steps above.
+
 ## Stop rules (never loop)
 Stop, push the work so far to the phase branch, and tell Gian what you need when:
 - a test still fails after 2 fix attempts,
