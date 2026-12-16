@@ -16,6 +16,10 @@ force-push, never touch `.env`, never delete files outside `logs/` and `ops/stat
 never install a plugin. Follow the stop rules in CLAUDE.md; when one fires, write the reason
 into `ops/state/worker_note.md` and stop.
 
+Quick fix lane: when the ask quotes Gian saying "quick fix", follow the Quick fix lane in
+CLAUDE.md instead (no spec, no plan review, one code-review round). If the change goes beyond its
+limits, or you are unsure, write why in `ops/state/worker_note.md` and stop: it goes the full way.
+
 Headless rule: never start a subagent in the background. You run headless (`claude -p`), so when your
 turn ends the process ends and takes a background reviewer with it. Start `plan-reviewer` and
 `code-reviewer` in the foreground and wait for the report.
