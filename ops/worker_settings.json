@@ -22,6 +22,7 @@
       "Bash(git switch:*)",
       "Bash(git merge:*)",
       "Bash(git pull --ff-only:*)",
+      "Bash(git mv:*)",
       "Bash(gh issue:*)",
       "Bash(gh pr create:*)",
       "Bash(gh pr view:*)",

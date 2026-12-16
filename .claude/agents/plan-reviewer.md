@@ -57,3 +57,11 @@ Applies from Fix G11 on (branch `phase-g-fix-11` and every later fix). On any ea
 - At most 5 FYI rows; drop the rest.
 - Keep the verdict, every Must fix and Should fix, each exact location, and the "Done when" table complete.
 Never write briefly in what people or the next agent read cold: code, comments, the plan file, `ops/state/worker_note.md`, commit messages, the PR body, GitHub issues, docs, screen labels, and the 3-line summary for Gian. Those stay in full, plain sentences. Never drop a fact, a file:line, a number or a reason to save words.
+
+## Impact check on the spec (Gian, 16 Dec)
+Applies from Fix G24 on. On any earlier fix, ignore this section. Before reviewing the plan, check the spec:
+- "Screens and flows this touches" lists every button, field and saved value already on each screen it names, and says for each one: stays, changes or goes. A screen named without that list is a Must fix.
+- "Saved data from older versions: what still reads it" is there.
+- If the spec has "Assumptions for Gian", it says "Confirmed by Gian" with a date.
+- A step that edits `ops/` or `.claude/` names who makes that edit (Gian or Claude chat), because workers cannot.
+These are spec gaps, not plan gaps: report them in round 1 so the builder asks Gian before any code is written.
