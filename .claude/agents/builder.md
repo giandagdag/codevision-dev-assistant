@@ -15,6 +15,9 @@ One command per Bash call: never `;`, `&&` or `|` (they are refused). Use Read, 
 force-push, never touch `.env`, never delete files outside `logs/` and `ops/state/`,
 never install a plugin. Follow the stop rules in CLAUDE.md; when one fires, write the reason
 into `ops/state/worker_note.md` and stop.
+Commit only the files your step changed, by name. Never `git add .` or `git add -A` (issue #154:
+a commit picked up `ops/work_queue.json` and two pictures). To rename a file use `git mv old new`;
+it works only inside `src/`, `tests/` and `specs/`.
 
 Quick fix lane: when the ask quotes Gian saying "quick fix", follow the Quick fix lane in
 CLAUDE.md instead (no spec, no plan review, one code-review round). If the change goes beyond its
