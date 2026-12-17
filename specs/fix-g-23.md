@@ -34,6 +34,10 @@ Build & Test (My edit is right, revision chat, status badge), escalation count.
 | U4 | **A limit needs a number (gap question).** When the summary, inputs and outputs or a criterion mention a limit without a number ("too short", "too long", "minimum", "maximum", "at least", "at most", "limit", "range"), Understand asks one gap question: "What are the minimum and maximum lengths?" (wording follows the word found). Plain-code word list plus the AI gap check. A number anywhere in the same sentence satisfies it |
 | U5 | **Approach decisions must agree with confirmed criteria.** When a design decision covers results ("for all failures", "always print") and an accepted criterion expects a different result, Approach shows a LOGIC conflict and **Accept approach is blocked**: "Decision DD-2 says every failure prints INVALID USERNAME, but AC-2 expects 'Username is too short.'" Options: **Change the criterion** (starts a revision, v2, with AC-2 pre-filled) or **Change the decision** |
 
+Decisions (Gian, 18 Dec):
+- **Chosen by Gian 18 Dec (#164, Option B), U5:** "Change the criterion" goes back to Understand with AC-2 shown for editing. Accept approach stays blocked until the decision and the criterion match. No v2 number is made (this replaces "starts a revision, v2" in U5 and G23-6).
+- **Chosen by Gian 18 Dec (#165, Option A), E1:** a build whose tests were all "Could not test" OR whose test file failed to load (any error type) does not count toward escalation. Sandbox errors stay counted (parked G23-a).
+
 ## Part 2. One revision per edit (W15-2, W15-3, W15-4)
 
 | # | Piece |

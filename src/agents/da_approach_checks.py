@@ -401,6 +401,46 @@ def _case_problems(
     return problems
 
 
+# --- G23 U5: a design decision must agree with the accepted criteria ---
+
+_ALL_RESULTS = re.compile(r"for all failures|every failure|always print|all errors", re.I)
+_CAPS_RESULT = re.compile(r"\b[A-Z]{2,}(?: [A-Z]{2,})*\b")
+_QUOTE = re.compile(r"'([^']+)'|\"([^\"]+)\"")
+
+
+def _decision_result(text: str) -> str:
+    """The result a decision names: the first quoted text, else a run of CAPITAL words."""
+    quoted = _QUOTE.search(text)
+    if quoted:
+        return (quoted.group(1) or quoted.group(2)).strip()
+    caps = _CAPS_RESULT.search(text)
+    return caps.group() if caps else ""
+
+
+def decision_conflicts(record: RequestRecord, approach: ApproachVersion | None) -> list[str]:
+    """One plain sentence per accepted failure criterion whose quoted result differs from the
+    result a "for all failures" style decision names. Plain code, no AI. Decisions are numbered
+    DD-1.. over the Understand decisions first, then the Approach ones."""
+    texts = [f"{d.question} {d.choice}" for d in record.decisions]
+    texts += [f"{d.question} {d.choice}" for d in (approach.decisions if approach else [])]
+    found = []
+    for number, text in enumerate(texts, 1):
+        result = _decision_result(text) if _ALL_RESULTS.search(text) else ""
+        if not result:
+            continue
+        for criterion in record.acceptance_criteria:
+            quoted = _QUOTE.search(criterion.then)
+            if criterion.kind != "failure" or not quoted:
+                continue
+            expected = (quoted.group(1) or quoted.group(2)).strip()
+            if expected.lower().rstrip(".") != result.lower().rstrip("."):
+                found.append(
+                    f"Decision DD-{number} says every failure prints {result}, but "
+                    f"{criterion.id} expects '{expected}'."
+                )
+    return found
+
+
 # --- typed text (spec section 1, rule G7) ---
 
 

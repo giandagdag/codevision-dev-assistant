@@ -100,7 +100,8 @@ fills those cells, and the answer goes in the PR body (expected or not for CVDA-
 - E1: see M1/M2 above. A new helper `all_could_not_test(layer_b)` in `da_error_text.py` is the
   one place that decides; `failed_counts` calls it for its exit case (no second way). Not counted
   = `add_build_result` is not called (the in-a-row count stays as it was). Sandbox errors stay
-  counted unless #165 says otherwise.
+  counted. ANSWERED #165 (Gian, 18 Dec): Option A, not counted = "Could not test" OR the test file
+  failed to load (`load_error`, any type); sandbox errors stay counted, parked as G23-a.
 - U5 checks both `record.decisions` (Understand) and the approach's decisions
   (`ApproachVersion.decisions`, da_approach_models.py:165): `decision_conflicts(record,
   approach)`. Its second button waits on #164 (see M3).
@@ -171,6 +172,18 @@ existing G13 L-tests (`tests/test_da_g13_*.py`); step 1 lists the exact names it
   skipped; same Given and When still conflicts), the two banners, the LOGIC line of the rule check
   prompt, the revise failure line. The `cap_hit_twice` count of a plain failed build is pinned by
   the existing build-loop tests (G21 and `test_da_build_loop.py`), not by a new test.
+
+- Step 4 (U5), 18 Dec: #164 ANSWERED Option B (see spec "Decisions"): the criterion is changed in
+  Understand, no v2. Built: `decision_conflicts` (da_approach_checks.py), `_accept` refuses with the
+  spec sentence (covers Accept approach and the limit-reason path); "Change the decision" is the
+  existing Change something button. `tests/test_da_g23_approach_decisions.py` 5 pass; approach flow
+  and screen tests 92 pass; ruff clean.
+  PARKED step 4 (the "Change the criterion" button): Option B needs the confirmed request to go back
+  to Understand from APPROACH_PROPOSED. There is no such move: `ALLOWED_MOVES` has none, and the
+  Discover and Approach rows saved on the confirmed record would have to be retired. That is a new
+  flow, not in the plan or the spec; not guessed. The block message already says to change the
+  criterion in Understand. Severity High (no column), so the worker note says "stopped before code
+  review" and the chief asks Gian how to build it (needs-gian).
 
 ## Plan review
 - Round 1: 6 Must fix, answered above. Round 2: 1 Must fix left (M4): `BuildState.write_state`

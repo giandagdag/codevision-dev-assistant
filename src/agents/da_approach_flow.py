@@ -37,6 +37,7 @@ from agents.da_approach_checks import (
     compute_gate,
     compute_warnings,
     custom_answer_problem,
+    decision_conflicts,
     folder_for_tests,
     gate_problem_lines,
     limit_reason_problem,
@@ -998,6 +999,12 @@ def _accept(
     """Save 1: the approach is accepted (with the reason if over the file limit). Then the
     Tester writes the test plan (save 2, in _run_tester)."""
     request_id = snap.request.request_id
+    clashes = decision_conflicts(snap.record, snap.approach)
+    if clashes:  # G23 U5: blocked until the decision and the criterion match
+        raise ApproachError(
+            f"{clashes[0]} Choose Change something to change the decision, or change the "
+            "criterion in Understand. Accept approach stays blocked until they match."
+        )
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         state = turn.state
         version = snap.approach.approach_version
