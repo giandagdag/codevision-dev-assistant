@@ -185,6 +185,16 @@ existing G13 L-tests (`tests/test_da_g13_*.py`); step 1 lists the exact names it
   criterion in Understand. Severity High (no column), so the worker note says "stopped before code
   review" and the chief asks Gian how to build it (needs-gian).
 
+- Step 5 (R1 to R4), 18 Dec: `da_refine_edit.py` (`_Failure` keeps every failing item; pre-fill names
+  each test and criterion), `da_refine_checks.py` (`typed_criterion_ops`; unknown `field_updates`
+  names dropped and logged), `da_refine_lanes.py` (`revise`: typed edits first, the AI is skipped
+  when the new text is only typed edits, typed beats AI per id, typed edits apply if the AI fails;
+  `_missed_line`; `REVISE_UNCLEAR_LINE`), `da_refine_models.py` (`revise_unclear`),
+  `da_refine_actions.py` (open box, no Try again; Send works at `req_revise`). The AI-not-called
+  rule reads the text he just typed, not the saved feedback. When the correction is unclear the
+  chat repeats only problems that start with "AC-" (so the old "AC-99 does not exist" line stays).
+  `tests/test_da_g23_refine.py` 8 pass; 7 old refine test files (72 tests) pass unchanged; ruff clean.
+
 ## Plan review
 - Round 1: 6 Must fix, answered above. Round 2: 1 Must fix left (M4): `BuildState.write_state`
   goes back to `not_written` on a new refine, check run and rebuild close, so it cannot tell

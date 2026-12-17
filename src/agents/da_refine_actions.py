@@ -203,7 +203,7 @@ def get_refine_bar(settings, request_id: str) -> RefineBox:
     if step == STEP_REQ_FINDINGS:
         return _findings_bar(settings, request_id, rev)
     if step in LANE_STEPS:
-        box = _lane_bar(step, request.status, rev)
+        box = _lane_bar(step, request.status, rev, state)
         if step == lanes.STEP_REQ_CHECKPOINT and state and request.status == STATUS_REVISION:
             box.buttons = [*rules.rule_buttons(state), *box.buttons]  # F5: conflicts and gaps
             box.note = "\n".join(part for part in (box.note, rules.rule_note(state)) if part)
@@ -340,9 +340,13 @@ def _findings_bar(settings, request_id: str, rev: int) -> RefineBox:
     )
 
 
-def _lane_bar(step: str, status: str, rev: int) -> RefineBox:
+def _lane_bar(step: str, status: str, rev: int, state=None) -> RefineBox:
     note, buttons, prompt, send = LANE_STEPS[step]
     buttons = list(buttons)
+    if step == lanes.STEP_REQ_REVISE and state and state.revise_unclear:
+        # G23 R4: not a technical failure, so no Try again; the text box is open for the answer.
+        buttons = [item for item in buttons if item[0] != "revise"]
+        prompt, note = lanes.REVISE_UNCLEAR_LINE, "Say what to change."
     if status in HELP_STATUSES:
         buttons.append(("help", LABELS["help"]))
     return RefineBox(
@@ -417,7 +421,7 @@ def _send(call: _Call) -> Outcome:
     state = lanes.get_refine_state(call.settings, call.request_id)
     step = state.step if state else lanes.STEP_START
     s, r, rr = call.settings, call.request_id, call.refine_revision
-    if step == lanes.STEP_REQ_CHECKPOINT:
+    if step in (lanes.STEP_REQ_CHECKPOINT, lanes.STEP_REQ_REVISE):  # REVISE: only when it is open
         lanes.revise(s, r, rr, correction=call.text)
     elif step == lanes.STEP_BUG:
         bug.start_repro(s, r, rr, description=call.text)
