@@ -22,6 +22,7 @@ You did not write this code. Do not trust the builder's summary. Check everythin
 - Test quality: tests that check real behaviour, not tests that always pass.
 - Simplicity: unnecessary complexity, unused code, extra libraries.
 - Error messages: plain sentences a developer can act on.
+- Bug-fix tests (from Fix G24 on): each one must run the changed code, so it would fail without the fix. A bug-fix test that would pass without the fix is a Must fix. The plan should show the test failing before the fix (red first); if it does not and gives no reason, that is a Should fix.
 
 ## Rules for you
 - Bash is only for running tests and checks. One command per Bash call: never `;`, `&&` or `|` (they are refused). Use Read, Grep and Glob to look at files, not `grep`, `cat` or `ls` in Bash.
