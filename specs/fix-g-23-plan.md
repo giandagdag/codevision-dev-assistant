@@ -51,8 +51,18 @@ fills those cells, and the answer goes in the PR body (expected or not for CVDA-
   file also comes through `load_error`; step 6 builds `load_error` with an exit type now, and the
   non-exit load errors per the answer). M3: question for Gian, issue #164: the requirement lane
   needs a built request; **step 4 waits on #164**, steps 5 to 7 go on. M4: "code was ever
-  written" is read from saved state (any build of this request with write_state `written`), not
-  from `code_written` of the current build, and the Understand/Approach/revision views get it too.
+  written" is read from the append-only audit log: **any `workspace_written` event for this
+  request** (Gian's answer on #166, Option A). `write_state` is NOT used (it goes back to
+  `not_written` on a refine, check run and rebuild close). Checked in the code: the event is
+  logged by `da_build_flow.save_write` (:456; a first build, a rebuild, a merge and a Refine bug
+  build all write through this hop 2), `da_refine_flow.save_restore` (:424),
+  `da_workspace_flow.prepare_download` (:372) and `da_workspace_flow._save_written` (:596). A check
+  run writes no file (da_build_loop.py:1431), so it needs no event. The event is logged only when
+  files were written, which is right: no file, no code written; the folder check writes an empty
+  job and logs none. New helper `code_ever_written(conn, request_id)` in
+  `src/agents/da_workspace_flow.py` (touch list, step 6) counts those events; the page builder
+  passes the flag to the Understand, Approach and revision views. Step 6 test: a later build
+  resets `write_state` to `not_written`, and the badge stays hidden.
   M5: above. M6: LOGIC card has one button per result: "Use '<result of AC-10>'" and
   "Use '<result of AC-11>'", plus My own answer. Picking a result writes it into the *other*
   criterion (the ids are found with `AC-\d+` in the conflict `why`, both must exist, else the
@@ -146,7 +156,15 @@ Step 1: CLAUDE.md (Current phase line), this plan. Step 3: also
 existing G13 L-tests (`tests/test_da_g13_*.py`); step 1 lists the exact names it ran.
 
 ## Results
-- Not run yet.
+- Step 1, Z1 baseline on the untouched branch (all green): `tests/ops` 691 pass; `test_da_a*` 925
+  pass, 1 skip; `test_da_[b-f]*` 1036 pass, 2 xpass; `test_da_[g-q]*` 1028 pass; batch 5 1823 pass.
+  Batch 5 was run as `tests/test_da_[r-z]*.py tests/test_d[!a]*.py`: the patterns `test_[!d]*.py`
+  and `test_da[!_]*.py` match no file (pytest refuses an unmatched `[...]` path). Same files covered.
+  `ruff check .` clean. Smoke check passed (42 lines).
+- Step 1, Z2: `tests/test_da_g23_baseline.py` 5 pass on untouched code: U3 cause (different When is
+  skipped; same Given and When still conflicts), the two banners, the LOGIC line of the rule check
+  prompt, the revise failure line. The `cap_hit_twice` count of a plain failed build is pinned by
+  the existing build-loop tests (G21 and `test_da_build_loop.py`), not by a new test.
 
 ## Plan review
 - Round 1: 6 Must fix, answered above. Round 2: 1 Must fix left (M4): `BuildState.write_state`
@@ -157,4 +175,9 @@ existing G13 L-tests (`tests/test_da_g13_*.py`); step 1 lists the exact names it
   the sandbox-error part of E1 waits on #165 (no default); the caller of `_close`
   (da_build_loop.py:1415) gets the last run's result for the E1 helper; `INTERPRETER_FIELDS` is read
   as the spec's "summary" fields (named in the PR body).
-- The plan review cap (1 fix round) is used. Plan NOT approved: stopped for Gian (CLAUDE.md).
+- Round 3 (the one extra round Gian allowed, only for the M4 change): **0 Must fix, approved.**
+  Should fix taken: step 6 touch list also names `src/agents/da_workspace_flow.py`
+  (`code_ever_written`, built on `list_audit_events` in `db_tbl_da_audit.py:117` or one count query)
+  and `src/layouts/da_developer_assistant_page.py`, where line ~843 (the flag set only from rows
+  marked Written while building) is replaced by the helper for every view.
+- Plan APPROVED. Step 4 still waits on #164 (needs-gian); E1 sandbox part waits on #165.

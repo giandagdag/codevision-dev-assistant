@@ -48,9 +48,9 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-- Fix G22 (two folder buttons, not three): in progress, spec `specs/fix-g-22.md`, plan `specs/fix-g-22-plan.md`, branch `phase-g-fix-22`, PR into `auto/phases-7-10`.
+- Fix G23 (Understand contradictions, one revision per edit): in progress, spec `specs/fix-g-23.md`, plan `specs/fix-g-23-plan.md`, branch `phase-g-fix-23`, PR into `auto/phases-7-10`.
+- Fix G22: merged (PR #163).
 - Fix G21: merged (PR #162).
-- Fix G20: merged.
 "Review my code" (10b in the spec) comes later.
 (Phases 0 to 6 and Phase A are merged into `main`; Phases 7 to 9 and Phase A fixes 1 to 4 are in `auto/phases-7-10`; their specs stay in `specs/`.)
 
