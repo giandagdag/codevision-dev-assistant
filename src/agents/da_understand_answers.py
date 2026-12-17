@@ -17,6 +17,7 @@ from agents.da_package_question import BUILD_ASK
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION
 from agents.da_question_popup import (
     ADD_CRITERION,
+    ADD_TO_OUTPUTS,
     ADVICE,
     ASK_SENIOR,
     CONFLICT,
@@ -26,6 +27,7 @@ from agents.da_question_popup import (
     OWN_ANSWER,
     PACKAGE,
     USE_ALTERNATIVE_PREFIX,
+    USE_OUTPUT_PREFIX,
     USE_WORDING,
     Question,
     answer_for,
@@ -37,6 +39,7 @@ from agents.da_question_popup import (
     recommended_label,
     save_answer,
 )
+from agents.da_rule_conflicts import unlisted_value
 from agents.da_understand_checks import refresh_scope_conflicts
 from agents.da_understand_flow import (
     CUSTOM_ANSWER_LIMIT,
@@ -391,7 +394,13 @@ def _apply_conflict(session, record, question: Question, option: str, text: str)
         text = text[:500]  # ExceptionAsk.reason allows 500; the old path cuts the same way
         who = "an Admin to install" if option != ASK_SENIOR else "a senior"
         return record, f"{conflict.criterion} → Ask {who}: {text}", (conflict, text)
-    chosen = conflict if option == USE_WORDING else replace(conflict, fix=text)
+    if option == ADD_TO_OUTPUTS:  # G23 U1: the criterion is right, the Outputs list was short
+        value = unlisted_value(record, conflict.criterion)
+        listed = f"{record.outputs}, '{value}'" if record.outputs.strip() else f"'{value}'"
+        record = record.model_copy(update={"outputs": listed})
+        return record, f"{conflict.criterion} → {option}: '{value}'", None
+    use = option == USE_WORDING or option.startswith(USE_OUTPUT_PREFIX)
+    chosen = conflict if use else replace(conflict, fix=text)
     try:
         record, _ = rules.with_wording(record, chosen)
     except ValueError as error:

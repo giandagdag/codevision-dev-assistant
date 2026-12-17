@@ -111,7 +111,64 @@ def plain_conflicts(record: RequestRecord, rulebook: Rulebook) -> list[RuleConfl
                 )
     found += _zone_conflicts(record)
     found += _outcome_conflicts(record)
+    found += _output_conflicts(record)
     return [conflict.cut() for conflict in found]
+
+
+OUTPUT_RULE = "CONSISTENCY:output"  # G23 U1; the ":" keeps apply_rewords from pasting it alone
+_NEGATIVE_WORDS = ("invalid", "error")  # not "not"/"no": 'NOT ELIGIBLE' is a normal result
+
+
+def output_values(record: RequestRecord) -> list[str]:
+    """G23 U1: the exact results the Outputs field lists in quotes (none = U1 does nothing)."""
+    values = (match.group()[1:-1].strip() for match in _QUOTED.finditer(record.outputs))
+    return [value for value in values if value]
+
+
+def _unlisted_quote(then: str, values: list[str]):
+    """The first quoted result in a Then that is not one of the listed outputs, or None."""
+    known = {value.lower() for value in values}
+    return next(
+        (m for m in _QUOTED.finditer(then) if m.group()[1:-1].strip().lower() not in known), None
+    )
+
+
+def unlisted_value(record: RequestRecord, criterion_id: str) -> str:
+    """The quoted result of this criterion that is missing from the Outputs list ("" = none)."""
+    item = next((c for c in record.acceptance_criteria if c.id == criterion_id), None)
+    match = item and _unlisted_quote(item.then, output_values(record))
+    return match.group()[1:-1].strip() if match else ""
+
+
+def best_output_value(record: RequestRecord, criterion_id: str) -> str:
+    """G23 U1: for a failure scenario, the one listed result that names an invalid input or an
+    error. "" when none or more than one does: then no Use button is offered."""
+    item = next((c for c in record.acceptance_criteria if c.id == criterion_id), None)
+    if item is None or item.kind != "failure":
+        return ""
+    hits = [v for v in output_values(record) if any(w in v.lower() for w in _NEGATIVE_WORDS)]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def _output_conflicts(record: RequestRecord) -> list[RuleConflict]:
+    """G23 U1: when the Outputs field lists exact quoted results, a criterion that returns another
+    quoted result contradicts it. The fix keeps the criterion's own Then and swaps only the quoted
+    value, so every number and fact stays."""
+    values = output_values(record)
+    found = []
+    for item in record.acceptance_criteria if values else []:
+        match = _unlisted_quote(item.then, values)
+        if match is None:
+            continue
+        why = (
+            f"{item.id} expects {match.group()}, which is not one of the outputs "
+            "in Inputs and outputs."
+        )
+        best = best_output_value(record, item.id)
+        quote = match.group()
+        fix = item.then.replace(quote, quote[0] + best + quote[-1]) if best else ""
+        found.append(RuleConflict(item.id, OUTPUT_RULE, why, fix))
+    return found
 
 
 _EITHER_OR = re.compile(r"\bor (?:return|raise)s?\b", re.I)
