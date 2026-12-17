@@ -578,11 +578,13 @@ def _draw_page(search: str | None, refresh: int | None):
             ):
                 return render_enhance_workspace(enhance)
             view = get_understand_view(settings, request_id)
+            written = workspace_flow.code_ever_written(settings, request_id)  # G23 S1: every view
             if view.request.status in UNDERSTAND_STATUSES:
                 page = render_workspace(
                     view,
                     switch_offer=enhance_flow.has_open_offer(settings, request_id),
                     enhance=understand_extras(settings, view, enhance),
+                    code_written=written,
                 )
                 return _with_popup(page, settings, view)
             try:
@@ -596,6 +598,7 @@ def _draw_page(search: str | None, refresh: int | None):
                     view,
                     switch_offer=enhance_flow.has_open_offer(settings, request_id),
                     enhance=understand_extras(settings, view, enhance),
+                    code_written=written,
                 )
             status = view.request.status
             if status in APPROACH_STATUSES or (
@@ -633,6 +636,7 @@ def _draw_page(search: str | None, refresh: int | None):
                     view, discovery, approach, workspace, build, refine, history, panel,
                     enhance=approach_extras(settings, request_id, enhance),
                     handoff=handoff,
+                    code_written=written,
                 )
                 page = [*(dmc.Text(text, c="red", mb="sm") for text in notices), *page]
                 if view.open_questions == 0:  # one card at a time: a package question comes first
@@ -644,9 +648,11 @@ def _draw_page(search: str | None, refresh: int | None):
             if status == STATUS_DISCOVERY_CONFIRMED:
                 approach = approach_flow.get_approach_view(settings, request_id)
                 return render_discover_workspace(
-                    view, discovery, approach, lane_bar, enhance=extras
+                    view, discovery, approach, lane_bar, enhance=extras, code_written=written
                 )
-            return render_discover_workspace(view, discovery, None, lane_bar, enhance=extras)
+            return render_discover_workspace(
+                view, discovery, None, lane_bar, enhance=extras, code_written=written
+            )
         except (UnderstandError, DatabaseBusyError) as error:
             return render_message_page(str(error))
     if params.get("new"):

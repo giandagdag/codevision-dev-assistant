@@ -5,7 +5,7 @@ from pathlib import Path
 
 from agents.da_rule_conflicts import plain_conflicts
 from db_table_functions.db_tbl_da_rulebook import SEED_RULEBOOK_FILE, load_rulebook_file
-from layouts.da_developer_assistant_page import CODE_BANNER, CODE_WRITTEN_BANNER
+from layouts.da_developer_assistant_page import CODE_BANNER
 from pydantic_classes.da_request_record_models import AcceptanceCriterion, RequestRecord
 
 SRC = Path(__file__).resolve().parents[1] / "src"
@@ -45,9 +45,9 @@ def test_u3_same_given_and_when_is_still_a_conflict():
     assert [c.criterion for c in _outcome(first, second)] == ["AC-12"]
 
 
-def test_the_two_code_banners_keep_their_words():
+def test_the_code_banner_keeps_its_words():
+    # G23 S1: "Code is written to your folder" is gone; the badge is hidden after a write.
     assert CODE_BANNER == "No code is written yet"
-    assert CODE_WRITTEN_BANNER == "Code is written to your folder"
 
 
 def test_the_rule_check_prompt_keeps_its_logic_line():

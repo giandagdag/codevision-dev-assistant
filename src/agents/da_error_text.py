@@ -20,11 +20,28 @@ def result_word(result: str, exception_type: str) -> str:
     return f"Error: {exception_type}" if exception_type else OLD_ERROR_TEXT
 
 
+NOT_COUNTED_LINE = (
+    "This build stopped before the tests ran, so it does not count toward escalation."
+)
+
+
+def _all_ended_in_an_exit(layer_b) -> bool:
+    failing = [t for t in layer_b.tests if t.result in ("fail", "error")] if layer_b else []
+    return bool(failing) and all(t.exception_type in EXITS for t in failing)
+
+
+def all_could_not_test(layer_b) -> bool:
+    """G23 E1: no test really ran. Every failing test ended in an exit (G21 "Could not test"), or
+    the test file failed to load at all (any type; Gian, #165 Option A). The one place to decide."""
+    if layer_b is None:
+        return False
+    return _all_ended_in_an_exit(layer_b) or layer_b.load_error is not None
+
+
 def failed_counts(layer_b, cases: int) -> str:
     """The chat/banner count: '7 of 7 tests failed', or for tests that all ended in an exit
     '7 of 7 tests could not run: the code stopped the program (...)' (G21 A1)."""
-    failing = [t for t in layer_b.tests if t.result in ("fail", "error")] if layer_b else []
-    if failing and all(t.exception_type in EXITS for t in failing):
+    if _all_ended_in_an_exit(layer_b):
         return (f"{layer_b.failed} of {cases} tests could not run: the code stopped the program "
                 "(sys.exit or command-line parsing)")
     return f"{layer_b.failed if layer_b else 0} of {cases} tests failed"

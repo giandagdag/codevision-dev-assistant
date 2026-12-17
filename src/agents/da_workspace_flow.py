@@ -473,6 +473,19 @@ def request_help(
 # --- what the screen shows ---
 
 
+def code_ever_written(settings, request_id: str) -> bool:
+    """G23 S1: true once any build wrote files for this request. Read from the append-only audit
+    log (`workspace_written` is logged only when files were written), because the build's own
+    write state goes back to "not written" on a refine, a check run or a rebuild."""
+    with open_db(settings.db_path) as conn:
+        ensure_audit_table(conn)
+        row = conn.execute(
+            "SELECT 1 FROM da_audit_events WHERE request_id = ? AND event_type = ? LIMIT 1",
+            (request_id, "workspace_written"),
+        ).fetchone()
+    return row is not None
+
+
 def get_workspace_view(settings, request_id: str) -> WorkspaceView:
     """Everything the screen needs for the workspace, read on one connection."""
     with open_db(settings.db_path) as conn:

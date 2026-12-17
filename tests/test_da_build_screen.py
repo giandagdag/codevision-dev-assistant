@@ -336,7 +336,9 @@ def test_poll_decision_running_changed_unchanged_and_no_build():
 
 
 def code_badge(tree):
-    return all_text(by_id(tree, "da-code-badge"))
+    """G23 S1: the badge text, or "" when it is not drawn (hidden once code was written)."""
+    badge = by_id(tree, "da-code-badge")
+    return all_text(badge) if badge is not None else ""
 
 
 def test_f9c_the_chat_badge_follows_the_real_write_state(settings, ready):
@@ -351,7 +353,7 @@ def test_f9c_the_chat_badge_follows_the_real_write_state(settings, ready):
     revision = flow.get_revision(settings, request_id)
     flow.save_write(settings, request_id, folder.run_job(job), revision)
 
-    assert code_badge(draw(request_id)) == "Code is written to your folder"
+    assert code_badge(draw(request_id)) == ""  # G23 S1: hidden, not turned green
 
 
 def test_f9c_a_not_passing_build_that_was_written_also_changes_the_badge(
@@ -368,7 +370,7 @@ def test_f9c_a_not_passing_build_that_was_written_also_changes_the_badge(
     tree = draw(request_id)
 
     assert "NOT PASSING" in all_text(by_id(tree, "da-build-chat-status"))
-    assert code_badge(tree) == "Code is written to your folder"
+    assert code_badge(tree) == ""  # G23 S1
 
 
 def test_f9b_the_tests_tab_says_why_no_test_has_a_result(settings, ready, monkeypatch):

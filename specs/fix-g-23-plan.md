@@ -195,6 +195,21 @@ existing G13 L-tests (`tests/test_da_g13_*.py`); step 1 lists the exact names it
   chat repeats only problems that start with "AC-" (so the old "AC-99 does not exist" line stays).
   `tests/test_da_g23_refine.py` 8 pass; 7 old refine test files (72 tests) pass unchanged; ruff clean.
 
+- Step 6 (S1, E1, E2), 18 Dec: S1: `code_ever_written(settings, request_id)` in
+  `da_workspace_flow.py` (one query on `workspace_written`); `_draw_page` reads it once and passes
+  `code_written` to `render_workspace`, `render_discover_workspace` and `render_approach_workspace`;
+  the badge is not drawn when true; `CODE_WRITTEN_BANNER` removed (spec S1). Old F9c tests in
+  `test_da_build_screen.py` changed on spec line S1 (badge hidden, not green). The senior inbox
+  screens (`da_inbox_page_callbacks.py`) still use the default (badge shown): not on the touch list,
+  reported as a risk. E1: `all_could_not_test` + `NOT_COUNTED_LINE` in `da_error_text.py`
+  (`failed_counts` keeps its exit text through `_all_ended_in_an_exit`, so a load error does not
+  read "code stopped the program"); `da_build_loop._close` reads the last round and, for a build or
+  rebuild that did not pass and could not test, says the E1 sentence and skips `add_build_result`.
+  Tests: `test_da_g23_badge.py` 3, `test_da_g23_escalation_count.py` 4 (G23-11 uses a real
+  `load_error` of type SystemExit with a planned file in the trace, so it ends `done`, not paused).
+  Related old tests (build screen, load errors, g21 exit loop, escalation flow, baseline) 68 pass.
+  Not built: a layer A failure with no layer B (layer_b None) is still counted, as today.
+
 ## Plan review
 - Round 1: 6 Must fix, answered above. Round 2: 1 Must fix left (M4): `BuildState.write_state`
   goes back to `not_written` on a new refine, check run and rebuild close, so it cannot tell
