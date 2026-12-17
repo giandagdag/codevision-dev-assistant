@@ -33,6 +33,10 @@ DENY_BEFORE = [
     "Bash(.venv\\Scripts\\python ops/chief_tick.py stop:*)",
     "Bash(.venv/Scripts/python ops/chief_tick.py stop:*)",
     'Bash("$DA_PYTHON" ops/chief_tick.py stop:*)', "Bash(python ops/chief_tick.py stop:*)",
+    # Gian, 17 Dec: the builder may start only plan-reviewer and code-reviewer.
+    "Agent(Explore)", "Agent(Plan)", "Agent(general-purpose)", "Agent(statusline-setup)",
+    "Agent(claude-code-guide)", "Agent(web-fetch)", "Agent(claude)", "Agent(chief)",
+    "Agent(builder)", "Agent(spec-writer)", "Agent(status-digest)",
 ]
 
 

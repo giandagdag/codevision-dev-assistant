@@ -58,6 +58,9 @@ FABLE_BAR_STOP = 90.0
 # two reviewers run on opus (in the Pro plan, about half of Fable per review, still a different and
 # stronger judge than the sonnet builder). Only the spec writer, a run of its own, keeps Fable.
 FABLE_AGENTS = ("spec-writer",)
+# Gian, 17 Dec: a quick fix (Gian's own words say "quick fix", CLAUDE.md Quick fix lane) is screen
+# only and gets one code-review round, so that review runs on sonnet. Full fixes keep opus.
+QUICK_FIX_REVIEW_MODEL = "sonnet"
 # Turns a worker may use (F7). A whole-phase builder needs far more than a chief step.
 AGENT_MAX_TURNS = {"chief": 60, "spec-writer": 80, "builder": 400, "status-digest": 20,
                    "plan-reviewer": 80, "code-reviewer": 80}
@@ -635,8 +638,13 @@ def model_for(agent: str, now: float | None = None, fable_bar=_UNREAD) -> str:
     return AGENT_MODELS[agent]
 
 
+def is_quick_fix(prompt: str) -> bool:
+    """True when the builder's ask carries Gian's words "quick fix" (same test as builder.md)."""
+    return "quick fix" in prompt.lower()
+
+
 def worker_env(agent: str, base: dict | None = None, platform: str | None = None,
-               exists=os.path.exists, now: float | None = None) -> dict:
+               exists=os.path.exists, now: float | None = None, quick: bool = False) -> dict:
     """The environment a worker runs in.
 
     DA_PYTHON is the interpreter the hooks use. DA_AGENT tells the safety hook who is writing.
@@ -653,8 +661,10 @@ def worker_env(agent: str, base: dict | None = None, platform: str | None = None
             env["CLAUDE_CODE_GIT_BASH_PATH"] = GIT_BASH_DEFAULT
     # Fix 5/5e: the builder starts plan-reviewer and code-reviewer itself, as subagents. FORCE
     # makes every subagent of the builder use the reviewers' model (opus since fix 5e).
+    # A quick fix (17 Dec) has only the one code review, and it runs on sonnet.
     if agent == "builder":
-        env["CLAUDE_CODE_SUBAGENT_MODEL"] = model_for("code-reviewer", now)
+        reviewer = QUICK_FIX_REVIEW_MODEL if quick else model_for("code-reviewer", now)
+        env["CLAUDE_CODE_SUBAGENT_MODEL"] = reviewer
         env["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"] = "1"
     return env
 
@@ -989,7 +999,8 @@ def real_launcher(prompt: str, agent: str = "chief", platform: str | None = None
     # (which could be closed by mistake). CREATE_NO_WINDOW keeps it hidden.
     extra = {"creationflags": CREATE_NO_WINDOW} if (platform or sys.platform) == "win32" else {}
     done = subprocess.run(worker_command(prompt, agent, model_for(agent)), capture_output=True,
-                          text=True, env=worker_env(agent), cwd=ROOT, check=False, **extra)
+                          text=True, env=worker_env(agent, quick=is_quick_fix(prompt)),
+                          cwd=ROOT, check=False, **extra)
     return WorkerResult(done.returncode, done.stdout, stderr=done.stderr)
 
 
