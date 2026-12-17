@@ -16,6 +16,7 @@ from agents.da_rule_conflicts import (
     TWO_RESULTS_LINE,
     best_output_value,
     is_either_or,
+    logic_pair,
     same_result,
 )
 from agents.da_understand_rules import (
@@ -173,6 +174,9 @@ def _conflict_question(conflict, session: UnderstandSession) -> Question:
         text = f"{conflict.criterion} may expect the wrong result: {conflict.why}"
     if conflict.rule == OUTPUT_RULE:  # G23 U1: pick a listed output, add this one, or write it
         return _output_question(conflict, session)
+    pair = logic_pair(session.record, conflict)
+    if pair:  # G23 U2: one question names both criteria; each result is an answer
+        return _pair_question(conflict, pair)
     current = next((c.then for c in session.record.acceptance_criteria
                     if c.id == conflict.criterion), "")  # fmt: skip
     back = any(same_result(conflict.fix, old)
@@ -207,6 +211,26 @@ def _output_question(conflict, session: UnderstandSession) -> Question:
         options.insert(0, Option(use_output_label(best), recommended=True))
     key = f"{CONFLICT}:{conflict.criterion}:{conflict.rule}"
     return Question(key, CONFLICT, conflict.why, tuple(options), conflict.fix)
+
+
+def _pair_question(conflict, pair) -> Question:
+    first, second = pair
+    text = (
+        f"{first.id} ({first.given[:50]}) and {second.id} ({second.given[:50]}) are the same kind "
+        "of bad input but expect different results. Which is right?"
+    )
+    options = [Option(use_output_label(c.then)) for c in pair] + [Option(OWN_ANSWER, own=True)]
+    key = f"{CONFLICT}:{conflict.criterion}:{conflict.rule}"
+    return Question(key, CONFLICT, text, tuple(options))
+
+
+def pair_target(conflict, pair, option: str):
+    """The criterion that takes the picked result (the other one), and that result; None when the
+    option is not one of the two results."""
+    for chosen, other in (pair, pair[::-1]):
+        if option == use_output_label(chosen.then):
+            return other.id, chosen.then
+    return None
 
 
 def _gap_question(gap) -> Question:

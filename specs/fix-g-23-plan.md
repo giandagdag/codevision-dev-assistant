@@ -161,6 +161,12 @@ existing G13 L-tests (`tests/test_da_g13_*.py`); step 1 lists the exact names it
   Batch 5 was run as `tests/test_da_[r-z]*.py tests/test_d[!a]*.py`: the patterns `test_[!d]*.py`
   and `test_da[!_]*.py` match no file (pytest refuses an unmatched `[...]` path). Same files covered.
   `ruff check .` clean. Smoke check passed (42 lines).
+- Steps 2 and 3 (U1, U3, U2, U4), after step 3: `tests/ops` 691 pass; `test_da_a*` 925 pass, 1 skip;
+  `test_da_[b-f]*` 1036 pass, 2 xpass; `test_da_[g-q]*` 1053 pass (the +25 are the new G23 tests:
+  baseline 5, outputs 9, logic/limits 11); batch 5 1823 pass. `ruff check .` clean. Smoke check
+  passed. New files: `tests/test_da_g23_outputs.py`, `tests/test_da_g23_logic_limits.py`. Step 3
+  also touched `da_rule_check_agent.py` (plain limit gap merged first) and `da_understand_answers.py`
+  (limit answer; `_resolve_plain_gaps` skips the limit case so his numbers are not sent to the AI).
 - Step 1, Z2: `tests/test_da_g23_baseline.py` 5 pass on untouched code: U3 cause (different When is
   skipped; same Given and When still conflicts), the two banners, the LOGIC line of the rule check
   prompt, the revise failure line. The `cap_hit_twice` count of a plain failed build is pinned by

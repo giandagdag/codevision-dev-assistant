@@ -5,6 +5,7 @@ only on the last Finish does the program apply everything and run its check, onc
 that one answer on the session; the AI is not asked until the end.
 """
 
+import re
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -35,11 +36,12 @@ from agents.da_question_popup import (
     find_question,
     install_label,
     is_install_conflict,
+    pair_target,
     popup_questions,
     recommended_label,
     save_answer,
 )
-from agents.da_rule_conflicts import unlisted_value
+from agents.da_rule_conflicts import LIMIT_CASE, logic_pair, unlisted_value
 from agents.da_understand_checks import refresh_scope_conflicts
 from agents.da_understand_flow import (
     CUSTOM_ANSWER_LIMIT,
@@ -274,6 +276,8 @@ def _resolve_plain_gaps(settings, session, questions: list[Question], client):
         given = answers.get(question.key)
         if given is None or given.option != OWN_ANSWER or rules.is_given_when_then(given.text):
             continue
+        if question.case == LIMIT_CASE:  # G23 U4: numbers, not a criterion; _apply_gap writes them
+            continue
         kind, criterion = plain_gap_answer(
             settings, question.case, question.text, given.text, client
         )  # fmt: skip
@@ -399,7 +403,11 @@ def _apply_conflict(session, record, question: Question, option: str, text: str)
         listed = f"{record.outputs}, '{value}'" if record.outputs.strip() else f"'{value}'"
         record = record.model_copy(update={"outputs": listed})
         return record, f"{conflict.criterion} → {option}: '{value}'", None
-    use = option == USE_WORDING or option.startswith(USE_OUTPUT_PREFIX)
+    pair = logic_pair(record, conflict)
+    target = pair_target(conflict, pair, option) if pair else None
+    if target:  # G23 U2: the picked result goes into the other criterion
+        conflict = replace(conflict, criterion=target[0], fix=target[1])
+    use = bool(target) or option == USE_WORDING or option.startswith(USE_OUTPUT_PREFIX)
     chosen = conflict if use else replace(conflict, fix=text)
     try:
         record, _ = rules.with_wording(record, chosen)
@@ -412,6 +420,11 @@ def _apply_gap(session, record, question: Question, option: str, text: str):
     gap = next((g for g in rules.open_gaps(session) if f"{GAP}:{g.case}" == question.key), None)
     if gap is None:
         raise UnderstandError(NOT_FOUND)
+    if gap.case == LIMIT_CASE and option == OWN_ANSWER:  # G23 U4: his numbers go into the inputs
+        if not re.search(r"\d", text):
+            raise UnderstandError("Please give the number or numbers for the limit.")
+        inputs = f"{record.inputs}\nLimit: {text.strip()}".strip()
+        return record.model_copy(update={"inputs": inputs}), f"{gap.case} → Limit: {text}", None
     if option == OWN_ANSWER and not rules.is_given_when_then(text):
         option = NOT_NEEDED  # P7-1 fallback: plain words nobody could turn into a criterion
     if option == NOT_NEEDED:

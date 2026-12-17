@@ -150,6 +150,54 @@ def best_output_value(record: RequestRecord, criterion_id: str) -> str:
     return hits[0] if len(hits) == 1 else ""
 
 
+def logic_pair(record: RequestRecord, conflict: RuleConflict):
+    """G23 U2: the two criteria a LOGIC conflict is about, in ID order, or None. The other ID is
+    read from the AC-n in the AI's `why`; both must exist, else the card keeps its old words."""
+    by_id = {c.id: c for c in record.acceptance_criteria}
+    others = [i for i in re.findall(r"AC-\d+", conflict.why) if i != conflict.criterion]
+    if conflict.rule != LOGIC or conflict.criterion not in by_id or not (
+        others and others[0] in by_id
+    ):
+        return None
+    pair = [by_id[conflict.criterion], by_id[others[0]]]
+    return tuple(sorted(pair, key=lambda c: int(c.id[3:])))
+
+
+LIMIT_CASE = "limit without a number"  # G23 U4
+_LIMIT_QUESTIONS = (  # the first word found picks the question; most specific first
+    ("too short", "What are the minimum and maximum lengths?"),
+    ("too long", "What are the minimum and maximum lengths?"),
+    ("minimum", "What is the minimum?"),
+    ("at least", "What is the minimum?"),
+    ("maximum", "What is the maximum?"),
+    ("at most", "What is the maximum?"),
+    ("limit", "What are the limits?"),
+    ("range", "What is the range?"),
+)
+_LIMIT_WORD = re.compile(
+    r"\b(" + "|".join(word for word, _ in _LIMIT_QUESTIONS) + r")\b", re.I
+)
+_SENTENCE = re.compile(r"[.!?;\n]+")
+
+
+def limit_gap(record: RequestRecord) -> Gap | None:
+    """G23 U4: a sentence that names a limit without a number is one gap question (one per
+    record). A number in the same sentence, or in a `Limit: ...` line of the inputs (what his
+    answer writes), satisfies it. Plain code, no AI."""
+    if any(
+        line.lower().startswith("limit:") and re.search(r"\d", line)
+        for line in record.inputs.splitlines()
+    ):
+        return None
+    texts = [*texts_of(record).values(), record.inputs, record.outputs]
+    for sentence in (s for text in texts for s in _SENTENCE.split(text)):
+        found = _LIMIT_WORD.search(sentence)
+        if found and not re.search(r"\d", sentence):
+            question = dict(_LIMIT_QUESTIONS)[found.group(1).lower()]
+            return Gap(LIMIT_CASE, question, "")
+    return None
+
+
 def _output_conflicts(record: RequestRecord) -> list[RuleConflict]:
     """G23 U1: when the Outputs field lists exact quoted results, a criterion that returns another
     quoted result contradicts it. The fix keeps the criterion's own Then and swaps only the quoted
