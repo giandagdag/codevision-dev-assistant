@@ -1,5 +1,7 @@
 """Fix G23 Part 2 (G23-7, G23-8, G23-9): one revision per edit, typed corrections, no dead end."""
 
+import re
+
 import pytest
 
 from agents import da_refine_actions as actions
@@ -162,3 +164,24 @@ def test_no_chat_message_holds_an_internal_field_name(settings, request_id):
 
     assert internal and not [name for name in internal if name in everything]
     assert records_of(settings, request_id)  # the request is untouched until Confirm v2
+
+
+def test_g23_7_my_edit_is_right_end_to_end_gives_one_v2_with_every_broken_criterion(settings):
+    from agents import da_refine_edit as edit
+    from tests.test_da_refine_edit import not_passing
+
+    request_id = not_passing(settings)
+    state = edit.edit_right(
+        settings, request_id, rev(settings, request_id), StubClient(lane_reply("requirement"))
+    )
+    broken = list(dict.fromkeys(re.findall(r"\((AC-[1-9]\d*)\)", state.pending_feedback)))
+    reply = {"criteria_ops": [{"op": "change", "id": i, "then": f"new result {i} shows"}
+                              for i in broken]}
+
+    state = lanes.revise(settings, request_id, rev(settings, request_id), client=StubClient(reply))
+
+    assert len(broken) >= 2  # the fake edit breaks several tests
+    assert state.step == "req_checkpoint" and state.pending_record.version == 2
+    changed = {c.id: c.then for c in state.pending_record.acceptance_criteria}
+    assert all(changed[i] == f"new result {i} shows" for i in broken)
+    assert "its test failed" not in chat(settings, request_id, "assistant")[-1]

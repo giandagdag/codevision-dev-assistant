@@ -6,6 +6,7 @@ import pytest
 
 from agents import da_refine_lanes as lanes
 from agents import da_understand_flow as flow
+from agents.da_rule_conflicts import unlisted_value
 from pydantic_classes.da_request_record_models import RequestRecord
 from tests.da_discover_play import confirmed_id
 from tests.da_refine_play import lane_reply, rev, written_request
@@ -14,12 +15,26 @@ from tests.da_stub_client import StubClient
 pytestmark = pytest.mark.usefixtures("published_rulebook")
 
 
-def test_a_confirmed_request_is_not_re_checked_and_still_opens(make_settings):
+def test_a_confirmed_request_is_not_re_checked_and_still_opens(make_settings, monkeypatch):
     settings = make_settings()
     request_id = confirmed_id(settings)
+    real = flow.read_confirmed_record
+
+    def old_record(*args):  # an old record that U1 would stop today: its result is not listed
+        record = real(*args)
+        first = record.acceptance_criteria[0].model_copy(
+            update={"kind": "failure", "then": "It prints 'Not in the outputs list.'"}
+        )
+        return record.model_copy(update={
+            "outputs": "'ELIGIBLE', 'NOT ELIGIBLE'",
+            "acceptance_criteria": [first, *record.acceptance_criteria[1:]],
+        })  # fmt: skip
+
+    monkeypatch.setattr(flow, "read_confirmed_record", old_record)
 
     view = flow.get_understand_view(settings, request_id)
 
+    assert unlisted_value(view.record, "AC-1")  # U1 would flag this record if it were new
     assert view is not None and view.open_questions == 0
 
 

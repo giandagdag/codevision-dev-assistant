@@ -239,6 +239,18 @@ existing G13 L-tests (`tests/test_da_g13_*.py`); step 1 lists the exact names it
   is pressed; no end-to-end test for "My edit is right" (G23-7) or the exit, fail, fail sequence
   (G23-11); old-data row 1 uses a record that raises no U1 conflict; U5 also blocks requests
   already waiting at Approach. Round 2 not started (cap is 3).
+- Round 2 gap work (18 Dec, SO-4): (1) the pair-card now offers "Use the suggested wording" when
+  the AI gave one (`_pair_question`). (2) A then-only "Change AC-n to: <result>" is read by plain
+  code (`typed_criterion_ops`), the AI is skipped. (3) U5: `_proposal_text(version, record)` adds the
+  clash sentence when the approach is proposed, settled or changed, before Accept. (4) End-to-end
+  "My edit is right": `test_g23_7_my_edit_is_right_end_to_end...` (3 broken criteria, one v2).
+  (5) Old-data row 1 now uses a record U1 would flag (`unlisted_value`) and it still opens with 0
+  questions. (6) U5 also blocking requests already waiting at Approach: needs Gian, issue #175
+  (code stays as Option A, blocking, until answered).
+  NOT done: the end-to-end exit, fail, fail sequence (G23-11). A first build that stops at load
+  time is never written to his folder, and Refine (the only way to a second build) needs written
+  code, so a multi-build test cannot be driven without a new test harness. The first build (count
+  stays 0) and the real-failure count (E2) are each tested end to end.
 
 ## Plan review
 - Round 1: 6 Must fix, answered above. Round 2: 1 Must fix left (M4): `BuildState.write_state`
