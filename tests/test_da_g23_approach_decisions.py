@@ -35,12 +35,12 @@ def test_decision_for_all_failures_clashes_with_a_criterion_result():
     record = _record(decisions=[_decision("Print INVALID USERNAME for all failures")])
 
     assert decision_conflicts(record, None) == [
-        "Decision DD-1 says every failure prints INVALID USERNAME, but AC-2 expects "
+        "Understand decision 1 says every failure prints INVALID USERNAME, but AC-2 expects "
         "'Username is too short.'."
     ]
 
 
-def test_approach_decisions_are_read_too_and_numbered_after_the_understand_ones():
+def test_approach_decisions_are_read_too_and_numbered_from_dd_1_like_every_other_screen():
     chosen = _decision("Always print 'BAD NAME'", ApproachDecision)
     approach = type("A", (), {"decisions": [chosen]})
     record = _record(decisions=[_decision("Use a regex")])
@@ -48,7 +48,7 @@ def test_approach_decisions_are_read_too_and_numbered_after_the_understand_ones(
     found = decision_conflicts(record, approach)
 
     assert len(found) == 1
-    assert found[0].startswith("Decision DD-2 says every failure prints BAD NAME")
+    assert found[0].startswith("DD-1 says every failure prints BAD NAME")
 
 
 @pytest.mark.parametrize(

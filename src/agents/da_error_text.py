@@ -35,7 +35,9 @@ def all_could_not_test(layer_b) -> bool:
     the test file failed to load at all (any type; Gian, #165 Option A). The one place to decide."""
     if layer_b is None:
         return False
-    return _all_ended_in_an_exit(layer_b) or layer_b.load_error is not None
+    # a set-up or tear-down stand-in can show up after tests that really ran: those still count (E2)
+    ran = any(t.result in ("pass", "fail", "error") for t in layer_b.tests)
+    return _all_ended_in_an_exit(layer_b) or (layer_b.load_error is not None and not ran)
 
 
 def failed_counts(layer_b, cases: int) -> str:

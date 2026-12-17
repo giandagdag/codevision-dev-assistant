@@ -225,6 +225,21 @@ existing G13 L-tests (`tests/test_da_g13_*.py`); step 1 lists the exact names it
   on spec R3: it is dropped and logged, now 1 problem, re-run 13 pass), `test_da_[t-z]*` +
   `test_d[!a]*` 741 pass. `ruff check .` clean. Smoke check passed.
 
+## Code review
+- Round 1: 2 Must fix, both fixed. (1) The senior inbox page (`da_inbox_page_callbacks._draw`) now
+  passes `code_written` to all three render calls; test added in `test_da_g23_badge.py`.
+  (2) `all_could_not_test` counts a load error as "could not test" only when no test has a real
+  pass/fail/error result, so a tear-down stand-in after tests that ran still counts (E2); test added.
+  Should fix taken: Approach decisions numbered DD-1.. on their own (Understand ones read
+  "Understand decision n"), result read from the choice only; apostrophe inside a word no longer
+  opens an output quote (new `_RESULT_QUOTE`). Re-ran: G23 files, approach, rule conflicts, senior,
+  inbox browser, understand, build screen: all pass; ruff clean.
+  Not done (known gaps for the PR body): the pair-card for an AI LOGIC conflict has no "Use the
+  suggested wording"; a then-only "Change AC-n to:" still goes to the AI; U5 shows only after Accept
+  is pressed; no end-to-end test for "My edit is right" (G23-7) or the exit, fail, fail sequence
+  (G23-11); old-data row 1 uses a record that raises no U1 conflict; U5 also blocks requests
+  already waiting at Approach. Round 2 not started (cap is 3).
+
 ## Plan review
 - Round 1: 6 Must fix, answered above. Round 2: 1 Must fix left (M4): `BuildState.write_state`
   goes back to `not_written` on a new refine, check run and rebuild close, so it cannot tell

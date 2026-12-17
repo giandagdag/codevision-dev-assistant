@@ -421,11 +421,14 @@ def decision_conflicts(record: RequestRecord, approach: ApproachVersion | None) 
     """One plain sentence per accepted failure criterion whose quoted result differs from the
     result a "for all failures" style decision names. Plain code, no AI. Decisions are numbered
     DD-1.. over the Understand decisions first, then the Approach ones."""
-    texts = [f"{d.question} {d.choice}" for d in record.decisions]
-    texts += [f"{d.question} {d.choice}" for d in (approach.decisions if approach else [])]
+    # Approach decisions are DD-1.. on every other screen; the Understand ones get their own label
+    labelled = [(f"Understand decision {n}", d) for n, d in enumerate(record.decisions, 1)]
+    labelled += [(f"DD-{n}", d) for n, d in enumerate(approach.decisions if approach else [], 1)]
     found = []
-    for number, text in enumerate(texts, 1):
-        result = _decision_result(text) if _ALL_RESULTS.search(text) else ""
+    for label, d in labelled:
+        # the trigger words may sit in the question; the result is read from the choice only
+        covers_all = _ALL_RESULTS.search(f"{d.question} {d.choice}")
+        result = _decision_result(d.choice) if covers_all else ""
         if not result:
             continue
         for criterion in record.acceptance_criteria:
@@ -435,7 +438,7 @@ def decision_conflicts(record: RequestRecord, approach: ApproachVersion | None) 
             expected = (quoted.group(1) or quoted.group(2)).strip()
             if expected.lower().rstrip(".") != result.lower().rstrip("."):
                 found.append(
-                    f"Decision DD-{number} says every failure prints {result}, but "
+                    f"{label} says every failure prints {result}, but "
                     f"{criterion.id} expects '{expected}'."
                 )
     return found

@@ -119,9 +119,13 @@ OUTPUT_RULE = "CONSISTENCY:output"  # G23 U1; the ":" keeps apply_rewords from p
 _NEGATIVE_WORDS = ("invalid", "error")  # not "not"/"no": 'NOT ELIGIBLE' is a normal result
 
 
+# an apostrophe inside a word ("applicant's") does not open a quote
+_RESULT_QUOTE = re.compile(r"(?<!\w)'[^']*'(?!\w)|\"[^\"]*\"")
+
+
 def output_values(record: RequestRecord) -> list[str]:
     """G23 U1: the exact results the Outputs field lists in quotes (none = U1 does nothing)."""
-    values = (match.group()[1:-1].strip() for match in _QUOTED.finditer(record.outputs))
+    values = (match.group()[1:-1].strip() for match in _RESULT_QUOTE.finditer(record.outputs))
     return [value for value in values if value]
 
 
@@ -129,7 +133,8 @@ def _unlisted_quote(then: str, values: list[str]):
     """The first quoted result in a Then that is not one of the listed outputs, or None."""
     known = {value.lower() for value in values}
     return next(
-        (m for m in _QUOTED.finditer(then) if m.group()[1:-1].strip().lower() not in known), None
+        (m for m in _RESULT_QUOTE.finditer(then) if m.group()[1:-1].strip().lower() not in known),
+        None,
     )
 
 

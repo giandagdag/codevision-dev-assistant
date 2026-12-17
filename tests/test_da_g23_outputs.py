@@ -81,6 +81,12 @@ def test_g23_2_outputs_without_quotes_give_no_conflict():
     assert _output(_record(outputs="ELIGIBLE, NOT ELIGIBLE, INVALID INPUT")) == []
 
 
+def test_an_apostrophe_inside_a_word_does_not_open_a_quote():
+    outputs = "The applicant's result is 'ELIGIBLE', 'NOT ELIGIBLE' or 'INVALID INPUT'"
+
+    assert _output(_record(outputs=outputs, then="It prints 'INVALID INPUT'")) == []
+
+
 def test_a_listed_result_is_fine_whatever_its_case():
     assert _output(_record(then="It prints 'invalid input'")) == []
 

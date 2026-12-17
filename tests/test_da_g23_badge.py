@@ -58,6 +58,21 @@ def test_g23_10_a_later_reset_of_the_write_state_does_not_bring_the_badge_back(s
     assert badge(request_id) is None
 
 
+def test_the_senior_inbox_page_hides_the_badge_after_a_write_too(settings):
+    from callbacks.screen_callbacks import da_inbox_page_callbacks as inbox
+
+    request_id, folder = ready_with_workspace(settings)
+    flow.start_build(settings, request_id, flow.get_revision(settings, request_id))
+    loop.run_build(settings, request_id)
+    assert by_id(inbox._draw(settings, request_id), "da-code-badge") is not None
+    job = flow.prepare_write(settings, request_id, flow.get_revision(settings, request_id))
+    flow.save_write(
+        settings, request_id, folder.run_job(job), flow.get_revision(settings, request_id)
+    )
+
+    assert by_id(inbox._draw(settings, request_id), "da-code-badge") is None
+
+
 def test_a_workspace_with_no_build_yet_shows_the_badge(settings):
     request_id, _ = ready_with_workspace(settings)
 

@@ -44,6 +44,12 @@ def test_a_real_failure_a_mixed_run_or_no_result_is_not_could_not_test():
     assert not all_could_not_test(None)
 
 
+def test_a_tear_down_stand_in_after_tests_that_really_ran_still_counts():
+    after_tests = _layer([_test("fail", "AssertionError")], LoadError(kind="set_up"))
+
+    assert not all_could_not_test(after_tests)
+
+
 def test_g23_11_a_build_that_stopped_at_load_time_is_not_counted(make_settings, monkeypatch):
     settings = make_settings()
     request_id = ready_with_workspace(settings)[0]
