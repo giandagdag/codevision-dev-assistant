@@ -218,6 +218,13 @@ existing G13 L-tests (`tests/test_da_g13_*.py`); step 1 lists the exact names it
   `code_tests` is None. "Against the code 0/0/0" and an empty Tester's checks table are therefore
   EXPECTED for that request, not a second bug. Not run against the real saved request (not here).
 
+- Step 7 batches (final, before code review): `tests/ops` 691 pass; `test_da_a*` 925 pass, 1 skip;
+  `test_da_[b-f]*` 1036 pass, 2 xpass; `test_da_[g-q]*` 1075 pass; batch 5 split in two for time
+  (the first full run timed out when run beside the others): `test_da_[r-s]*` 1081 pass, 1 fail
+  fixed (`test_da_refine_checks.py` old test expected an unknown field name to be reported; changed
+  on spec R3: it is dropped and logged, now 1 problem, re-run 13 pass), `test_da_[t-z]*` +
+  `test_d[!a]*` 741 pass. `ruff check .` clean. Smoke check passed.
+
 ## Plan review
 - Round 1: 6 Must fix, answered above. Round 2: 1 Must fix left (M4): `BuildState.write_state`
   goes back to `not_written` on a new refine, check run and rebuild close, so it cannot tell
