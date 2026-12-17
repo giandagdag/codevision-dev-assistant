@@ -101,6 +101,23 @@ def test_g23_8_a_typed_edit_beats_the_ai_edit_and_the_ai_may_add_more(settings, 
     assert by_id["AC-2"].then == "another AI result shows"
 
 
+def test_g23_8_a_then_only_typed_edit_changes_just_the_result_and_skips_the_ai(
+    settings, request_id
+):
+    client = StubClient(NOTHING)
+    before = {c.id: c for c in records_of(settings, request_id)[-1].acceptance_criteria}
+
+    state = lanes.revise(
+        settings, request_id, rev(settings, request_id),
+        "Change AC-1 to: print 'INVALID INPUT'.", client,
+    )  # fmt: skip
+
+    assert client.prompts == []
+    after = {c.id: c for c in state.pending_record.acceptance_criteria}
+    assert after["AC-1"].then == "print 'INVALID INPUT'"
+    assert after["AC-1"].given == before["AC-1"].given
+
+
 def test_typed_edits_still_apply_when_the_ai_fails(settings, request_id):
     state = lanes.revise(
         settings, request_id, rev(settings, request_id), "Please. " + TYPED, FailingClient()

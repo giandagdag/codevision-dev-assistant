@@ -123,11 +123,15 @@ def typed_criterion_ops(text: str) -> tuple[list[CriterionOp], bool]:
     ops: dict[str, CriterionOp] = {}
     only_edits = bool(_TYPED_EDIT.search(text)) and text.strip().lower().startswith("change ac-")
     for match in _TYPED_EDIT.finditer(text):
-        parts = _GIVEN_WHEN_THEN.fullmatch(match.group(2).strip().rstrip("."))
-        if parts is None:
+        body = match.group(2).strip().rstrip(".")
+        parts = _GIVEN_WHEN_THEN.fullmatch(body)
+        if parts is not None:
+            given, when, then = (part.strip() for part in parts.groups())
+        elif body and not re.match(r"given\b|when\b", body, re.I):  # then-only: just the result
+            given, when, then = None, None, re.sub(r"^then\s+", "", body, flags=re.I)
+        else:
             only_edits = False
             continue
-        given, when, then = (part.strip() for part in parts.groups())
         ops[match.group(1).upper()] = CriterionOp(
             op="change", id=match.group(1).upper(), given=given, when=when, then=then
         )
