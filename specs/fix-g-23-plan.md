@@ -210,6 +210,14 @@ existing G13 L-tests (`tests/test_da_g13_*.py`); step 1 lists the exact names it
   Related old tests (build screen, load errors, g21 exit loop, escalation flow, baseline) 68 pass.
   Not built: a layer A failure with no layer B (layer_b None) is still counted, as today.
 
+- Step 7, 18 Dec: old-data tests `tests/test_da_g23_old_data.py` 2 pass (a confirmed request is not
+  re-checked and opens; a one-criterion proposal opens and confirms). W15-9 (read from
+  `da_test_report.py`): `count_results` leaves out tests that did not run (`not_run`), and
+  `report_summary_line` / the report table are built from `layer_b.tests` and `code_tests`. For
+  CVDA-2026-0024 the test file stopped at load (SystemExit, `load_error`), so no test ran and
+  `code_tests` is None. "Against the code 0/0/0" and an empty Tester's checks table are therefore
+  EXPECTED for that request, not a second bug. Not run against the real saved request (not here).
+
 ## Plan review
 - Round 1: 6 Must fix, answered above. Round 2: 1 Must fix left (M4): `BuildState.write_state`
   goes back to `not_written` on a new refine, check run and rebuild close, so it cannot tell
