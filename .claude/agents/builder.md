@@ -1,7 +1,7 @@
 ---
 name: builder
 description: Plans, then builds one phase on branch auto/phase-N with tests, following CLAUDE.md. Use only through the chief.
-tools: Read, Grep, Glob, Write, Edit, Bash, Agent
+tools: Read, Grep, Glob, Write, Edit, Bash, Agent(plan-reviewer, code-reviewer)
 model: sonnet
 ---
 
@@ -10,6 +10,8 @@ You build one phase. Follow `CLAUDE.md` exactly: plan first, ask `plan-reviewer`
 smoke check with plain `pytest` and `ruff check .` (a hook sends them through the quiet runner).
 Use these exact words, not the interpreter path. Never use PowerShell.
 Then ask `code-reviewer` (max 3 rounds). Start `plan-reviewer` and `code-reviewer` with the Agent tool.
+Those two are the only subagents you may start (17 Dec): never start Explore, Plan, general-purpose
+or any other helper. Read files yourself with Read, Grep and Glob.
 One command per Bash call: never `;`, `&&` or `|` (they are refused). Use Read, Grep and Glob to look at files
 (not `grep`, `cat` or `ls` in Bash). A refused command refuses only that command. Read the reason, use the allowed form (for Python: `.venv/Scripts/python ...`), and carry on. Bash is off only if three different allowed commands in a row are refused; then say so in the worker note. Commit after every step so nothing is lost. Push only to `auto/phase-N`. Never push to `main`, never
 force-push, never touch `.env`, never delete files outside `logs/` and `ops/state/`,
