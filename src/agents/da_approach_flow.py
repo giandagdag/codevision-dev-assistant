@@ -285,7 +285,7 @@ def start_approach(
         turn.move_to(STATUS_APPROACH_PROPOSED)
         turn.audit("llm", "approach_proposed", _version_details(version))
         turn.say("system", APPROACH_DIVIDER)
-        turn.say("assistant", _proposal_text(version))
+        turn.say("assistant", _proposal_text(version, snap.record))
         if state.pending_choices:
             turn.say("assistant", _ask_text(state.pending_choices[0]))
     logger.info("Approach proposed for %s", request_id)
@@ -878,7 +878,7 @@ def _answer_choice(
         state.step = "review"
         turn.audit("llm", "approach_settled", _version_details(version))
         turn.say("assistant", "Noted. I settled the plan from your choices:")
-        turn.say("assistant", _proposal_text(version))
+        turn.say("assistant", _proposal_text(version, snap.record))
 
 
 def _ask_for_help(
@@ -980,7 +980,7 @@ def _change(
         state.open_item = ""
         turn.audit("llm", "approach_changed", _version_details(version))
         turn.say("assistant", "Changed. Here is the new version:")
-        turn.say("assistant", _proposal_text(version))
+        turn.say("assistant", _proposal_text(version, snap.record))
         if state.pending_choices:
             turn.say("assistant", _ask_text(state.pending_choices[0]))
         elif state.change_count >= MAX_CHANGES and not from_tests:
@@ -1407,7 +1407,15 @@ def _failure_text_plain(message: str, what: str) -> str:
     return f"I couldn't {what}. {message or NOT_REACHABLE}"
 
 
-def _proposal_text(version: ApproachVersion) -> str:
+def _proposal_text(version: ApproachVersion, record: RequestRecord | None = None) -> str:
+    text = _proposal_core(version)
+    clashes = decision_conflicts(record, version) if record else []
+    if clashes:  # G23 U5: said now, so he is not surprised when Accept approach refuses
+        text += f"\n{clashes[0]} Accept approach stays blocked until they match."
+    return text
+
+
+def _proposal_core(version: ApproachVersion) -> str:
     files = len(version.plan.files)
     noun = "code file" if files == 1 else "code files"
     text = (

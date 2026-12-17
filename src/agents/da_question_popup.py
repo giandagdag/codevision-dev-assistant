@@ -220,7 +220,7 @@ def _pair_question(conflict, pair) -> Question:
         "of bad input but expect different results. Which is right?"
     )
     options = [Option(use_output_label(c.then)) for c in pair]
-    if conflict.fix.strip() and not is_either_or(conflict.fix):  # the AI's own wording is offered too
+    if conflict.fix.strip() and not is_either_or(conflict.fix):  # the AI's wording is offered too
         options.append(Option(USE_WORDING))
     options.append(Option(OWN_ANSWER, own=True))
     key = f"{CONFLICT}:{conflict.criterion}:{conflict.rule}"

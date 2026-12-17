@@ -69,3 +69,12 @@ def test_accept_approach_is_blocked_by_a_clash(make_settings, published_rulebook
 
     with pytest.raises(ApproachError, match="Accept approach stays blocked"):
         flow.accept_approach(settings, request_id, view.revision)
+
+
+def test_the_proposal_text_names_the_clash_before_accept_is_pressed():
+    plan = type("P", (), {"files": [], "summary": "S.", "design_choices": []})
+    version = type("V", (), {"decisions": [], "approach_version": 1, "plan": plan})
+    record = _record(decisions=[_decision("Print XYZ for all failures")])
+
+    assert "Accept approach stays blocked until they match." in flow._proposal_text(version, record)
+    assert "blocked" not in flow._proposal_text(version, _record())
