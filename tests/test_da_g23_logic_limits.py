@@ -62,6 +62,18 @@ def test_g23_3_picking_a_result_writes_it_into_the_other_criterion():
     assert [c.then for c in new.acceptance_criteria] == ["It prints 'INVALID INPUT'"] * 2
 
 
+def test_g23_3_the_pair_card_offers_the_suggested_wording_when_the_ai_gave_one():
+    record, session = _logic_session()
+    fix = "It prints 'INVALID INPUT' for a missing age."
+    session.rule_conflicts = [RuleConflict("AC-11", "LOGIC", "AC-10 is the same.", fix)]
+    (question,) = qp.open_questions(session)
+
+    assert qp.USE_WORDING in [o.label for o in question.options]
+    new, _, _ = _apply_conflict(session, record, question, qp.USE_WORDING, "")
+
+    assert new.acceptance_criteria[1].then == fix
+
+
 def test_g23_3_a_missing_second_criterion_falls_back_to_one_criterion_words():
     record, session = _logic_session()
     session.rule_conflicts = [RuleConflict("AC-11", "LOGIC", "AC-99 is the same.", "")]

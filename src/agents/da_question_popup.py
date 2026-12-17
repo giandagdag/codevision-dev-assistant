@@ -219,9 +219,12 @@ def _pair_question(conflict, pair) -> Question:
         f"{first.id} ({first.given[:50]}) and {second.id} ({second.given[:50]}) are the same kind "
         "of bad input but expect different results. Which is right?"
     )
-    options = [Option(use_output_label(c.then)) for c in pair] + [Option(OWN_ANSWER, own=True)]
+    options = [Option(use_output_label(c.then)) for c in pair]
+    if conflict.fix.strip() and not is_either_or(conflict.fix):  # the AI's own wording is offered too
+        options.append(Option(USE_WORDING))
+    options.append(Option(OWN_ANSWER, own=True))
     key = f"{CONFLICT}:{conflict.criterion}:{conflict.rule}"
-    return Question(key, CONFLICT, text, tuple(options))
+    return Question(key, CONFLICT, text, tuple(options), conflict.fix)
 
 
 def pair_target(conflict, pair, option: str):
