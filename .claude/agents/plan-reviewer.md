@@ -66,3 +66,9 @@ Applies from Fix G24 on, where it fits the fix (a fix with no screen needs no sc
 - If the spec has "Assumptions for Gian", it says "Confirmed by Gian" with a date. A short ask that came with a detailed findings doc needs no Assumptions section.
 - A step that edits `ops/` or `.claude/` names who makes that edit (Gian or Claude chat), because workers cannot.
 These are spec gaps, not plan gaps: report them in round 1 so the builder asks Gian before any code is written.
+
+## Caller check in the plan (Gian, 17 Dec)
+Applies from Fix G24 on. On any earlier fix, ignore this section.
+- Each plan step that changes an existing function, class, callback or saved-data shape has a `Callers:` line (file:line) and says which callers change. A missing `Callers:` line on such a step is a Must fix.
+- Spot-check the list: Grep for one changed name yourself. A caller the list leaves out is a Must fix.
+- A bug-fix step says it will show the new test failing before the fix (red first). Missing: Should fix.

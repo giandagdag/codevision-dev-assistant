@@ -58,19 +58,7 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
 - Fix G21: merged (PR #162).
 - Fix G20: merged.
 "Review my code" (10b in the spec) comes later.
-(Phases 0 to 6 and Phase A are merged into `main`; Phases 7 to 9 and Phase A fixes 1 to 4 are in `auto/phases-7-10`; their specs stay in `specs/`.)
-
-Phases 4 onwards were redesigned on 31 Oct 2026 (LLM writes 100% of the code, built-in testing,
-laptop workspace). Source of truth: `specs/redesign-2026-10-31.md`.
-
-| # | Phase | # | Phase |
-|---|---|---|---|
-| 0 | Foundations | 6 | Build + test loop |
-| 1 | Rulebook core | 7 | Independent Tester |
-| 2 | Understand | 8 | Refine (3 lanes, edit protection) |
-| 3 | Discover | 9 | Enhance existing program |
-| 4 | Approach | 10 | Review my code, Handoff, Escalations inbox |
-| 5 | Workspace | 11 | Admin console and health metrics |
+Phases 10 (Handoff, Escalations inbox) and 11 (Admin console) are in `specs/redesign-2026-10-31.md`.
 
 ## Technical rules
 - Python 3.14 only, inside `.venv`. Never use Python 3.15 features.
