@@ -22,6 +22,7 @@ from agents.da_build_flow import _require_open_request as _require_request  # lo
 from agents.da_enhance_refine import carry_net_forward
 from agents.da_guidance import USED_REFINE_LANE, take_guidance
 from agents.da_llm_client import LLMClient, LLMClientError
+from agents.da_refine_actual import plain_after_ops
 from agents.da_refine_agent import (
     LANE_ROLE,
     REVISION_ROLE,
@@ -225,14 +226,21 @@ def suggest(
             why = error or (result.message if result else "")
             attempts = result.attempts if result is not None else 0
             tx.audit("system", "lane_unusable", {"attempt": attempts, "why": why})
-            tx.say("assistant", NO_SUGGESTION_LINE)
+            if source != "failed_check":
+                tx.say("assistant", NO_SUGGESTION_LINE)
         else:
             tx.audit(
                 "system",
                 "lane_suggested",
-                {"lane": suggestion.lane, "criterion": suggestion.criterion_id or ""},
+                {
+                    "lane": suggestion.lane,
+                    "criterion": suggestion.criterion_id or "",
+                    "reason": suggestion.reason,
+                },
             )
-            tx.say("assistant", f"{suggestion.reason} {PICK_LINE}")
+            # G24 V1: his click already chose the lane, so the lane AI's reason stays in the audit.
+            if source != "failed_check":
+                tx.say("assistant", f"{suggestion.reason} {PICK_LINE}")
         tx.set(
             step=STEP_LANE_CHOICE,
             pending_feedback=feedback,
@@ -340,11 +348,23 @@ def revise(
         rulebook = get_rulebook_for_request(settings.db_path, request_id).rulebook
         context = _context(conn, request, rulebook)
         versions = read_all_records(conn, request_id)
+        # G24 V1: after a failed check the After comes from the recorded Actual, never from the AI.
+        plain, unread = (
+            plain_after_ops(conn, request_id, context.record)
+            if state.pending_source == "failed_check"
+            else ([], [])
+        )
     feedback = f"{state.pending_feedback}\n{correction}" if correction else state.pending_feedback
     # G23 R3: typed "Change AC-n to: ..." is read by plain code first; the AI is skipped when that
     # is all he wrote, and a typed edit beats an AI edit of the same criterion.
     typed, _ = typed_criterion_ops(feedback)
-    only_typed = typed_criterion_ops(correction)[1]
+    typed_ids = {op.id for op in typed}
+    plain = [op for op in plain if op.id not in typed_ids]
+    unread = [i for i in unread if i not in typed_ids]
+    typed = plain + typed
+    only_typed = typed_criterion_ops(correction)[1] or (
+        state.pending_source == "failed_check" and not correction and (plain or unread)
+    )
     reply, error = RevisionReply() if only_typed else None, ""
     if not only_typed:
         result, error = _call(
@@ -357,8 +377,9 @@ def revise(
             reply = RevisionReply() if typed else None  # AI failed: his typed edits still apply
     technical = reply is None
     proposed, problems = None, []
-    if reply is not None:
-        typed_ids = {op.id for op in typed}
+    if unread:  # V1 option A (Gian, issue 177): he types the result; no AI writes it
+        pass
+    elif reply is not None:
         ops = [op for op in reply.criteria_ops if op.id not in typed_ids] + typed
         reply = reply.model_copy(update={"criteria_ops": ops})
         proposed, problems = apply_revision(context.record, reply, versions)
@@ -375,7 +396,14 @@ def revise(
             tx.say("developer", correction)
             # Keep it, so a second correction still carries the first one.
             tx.set(pending_feedback=feedback)
-        if proposed is None and technical:  # AI error or timeout: Try again stays
+        if unread:
+            for criterion_id in unread:
+                tx.say(
+                    "assistant",
+                    f"I could not read the actual result for {criterion_id}. Type the new result.",
+                )
+            tx.set(step=STEP_REQ_REVISE, pending_record=None, revise_unclear=True)
+        elif proposed is None and technical:  # AI error or timeout: Try again stays
             detail = " ".join(p for p in problems if p) or "The answer was not usable."
             tx.say(
                 "assistant", f"I could not work out the change. {detail} Say it again, or cancel."
@@ -389,6 +417,14 @@ def revise(
             tx.set(step=STEP_REQ_REVISE, pending_record=None, revise_unclear=True)
         else:
             diff = diff_records(context.record, proposed)
+            plain_ids = {op.id for op in plain}
+            for item in diff.criteria:
+                if item.id in plain_ids and item.old and item.new:
+                    tx.say(
+                        "assistant",
+                        f"Your edit changes what {item.id} expects: "
+                        f"before '{item.old['then']}', after '{item.new['then']}'.",
+                    )
             tx.say("assistant", checkpoint_text(diff) + _missed_line(state, diff))
             tx.set(
                 step=STEP_REQ_CHECKPOINT, pending_record=proposed, revise_unclear=False,

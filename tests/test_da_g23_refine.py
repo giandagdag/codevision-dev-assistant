@@ -183,10 +183,14 @@ def test_g23_7_my_edit_is_right_end_to_end_gives_one_v2_with_every_broken_criter
         settings, request_id, rev(settings, request_id), StubClient(lane_reply("requirement"))
     )
     broken = list(dict.fromkeys(re.findall(r"\((AC-[1-9]\d*)\)", state.pending_feedback)))
-    reply = {"criteria_ops": [{"op": "change", "id": i, "then": f"new result {i} shows"}
-                              for i in broken]}
-
-    state = lanes.revise(settings, request_id, rev(settings, request_id), client=StubClient(reply))
+    # G24 V1 (issue 177, option A): no readable Actual, so no AI writes the After; he types it.
+    state = lanes.revise(settings, request_id, rev(settings, request_id), client=StubClient({}))
+    assert state.step == "req_revise"
+    for i in broken:
+        state = lanes.revise(
+            settings, request_id, rev(settings, request_id),
+            correction=f"Change {i} to: new result {i} shows", client=StubClient({}),
+        )  # fmt: skip
 
     assert len(broken) >= 2  # the fake edit breaks several tests
     assert state.step == "req_checkpoint" and state.pending_record.version == 2

@@ -88,7 +88,14 @@ about widening this is opened for Gian as a `needs-gian` issue; the plan does no
 - Z5: the code review is asked "does this change anything the spec does not name?".
 
 ### Z1 counts (before any G24 code)
-(to fill in step 1)
+All green on the branch before any G24 code (18 Dec):
+1. `tests/ops`: 710 pass.
+2. `test_da_a*`: 925 pass, 1 skip.
+3. `test_da_[b-f]*`: 1036 pass, 1 xfail, 1 xpass.
+4. `test_da_[g-q]*`: 1086 pass.
+5. `test_da_[r-z]*` + `test_d[!a]*`: 1823 pass. The patterns `test_[!d]*` and `test_da[!_]*` match no
+   file, and bash then passes them on literally, which makes pytest stop with an error, so they were left out.
+Total 5580 pass. The G12 R2/R3 regression tests are inside batch 4 (`test_da_g12_*`, `test_da_g23_refine.py`).
 
 ## Steps (at most 3 per run; the run stops after step 3 and continues from step 4)
 
