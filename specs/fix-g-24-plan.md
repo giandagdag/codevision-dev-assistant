@@ -146,6 +146,24 @@ about widening this is opened for Gian as a `needs-gian` issue; the plan does no
 6. **Final.** Smoke check, ruff, 5 batches, code review (max 3 rounds), PR into
    `auto/phases-7-10`.
 
+## Plan review round 2: 2 Must fix, proposed answers (WAITING #177, nothing built)
+The plan review cap (1 fix round) is used, so the plan is not approved yet. Proposed answers:
+- M1 (step 3): `_confirm_v2` goes on to `run_discover` only when the Refine step really moved to
+  `STEP_REQ_DISCOVER`; a blocked or repeated confirm returns an empty `Outcome` (no message).
+  Test: a blocked confirm and a second confirm show no message.
+- M2 (step 4): the card replaces only the conflict and gap rows. The "could not run" line, its
+  Try again button (`rc:again`) and the G10 A9 advice lines stay drawn; one test for each.
+- S1: if `running=` with the pattern id `{"type": REFINE_TYPE, "index": ALL}` is not accepted by
+  Dash 3.4.0, an `AiBusyError` on a Confirm v2 click is a quiet no-op, tested at
+  `handle_refine_button` level.
+- S2: the V3 filter lives inside `check_record` (so every re-check after an answer keeps it);
+  rule notes on unchanged criteria are kept, only the notes of changed criteria are replaced.
+- S3: the V1 fallback (no usable Actual) is put to Gian in #177. Recommended: say in the chat
+  "I could not read the actual result for AC-n. Type the new result." and let him type it (no AI
+  writes the After). Option B: the AI path.
+- FYI: the batches rule is in `.claude/agents/builder.md`, not CLAUDE.md. The card's own-answer
+  box feeds `text` for Not needed and Ask for an exception.
+
 ## Known risks
 - V6 is the largest piece (a third source for the card). Kept small by reusing
   `perform_rule_button` for every answer.
