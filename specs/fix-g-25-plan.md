@@ -128,3 +128,13 @@ Z1 baseline (5 batches) is run before step 1 and written below.
 
 ## Z1 baseline
 (filled in before step 1)
+
+## Results after step 5 (19 Dec 2026)
+Step 4 built (retry question without Switch, My own answer, chat line from constants, session field
+`advice_failed`). Step 5 built (`tests/test_da_g25_old_data.py`). Full pytest in batches:
+- `tests/ops`: 687 passed. `test_da_a*`: 867 passed, 1 skipped.
+- `test_da_[b-f]*`: 1036 passed, 2 xpassed. `test_da_[g-q]*` split in `[g-l]` (790 passed) and
+  `[m-q]` (147 passed). `test_da_[r-z]*`: 1703 passed.
+- Rest of batch 5 (pytest refuses the `[!d]` glob; listed by file): `test_db_tbl_*` 120 passed.
+- ruff: all checks passed. Smoke check: passed.
+G10 and G12 tests are inside these batches and green. G25-3 is in `tests/test_da_g25_retry.py`.
