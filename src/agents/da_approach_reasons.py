@@ -29,12 +29,21 @@ _PARTS = {
     "libraries": "library",
 }
 _FIELDS = {
-    "design_choices": "the list of design questions",
-    "options": "the list of options",
-    "files": "the list of files",
-    "libraries": "the list of libraries",
-    "needs_people": "the list of person-needed items",
-    "reuse_decisions": "the list of reuse decisions",
+    # G19 L5: every list and field of the reply has words, so no message says "a field".
+    "design_choices": "the design questions",
+    "options": "the options",
+    "files": "the file list",
+    "libraries": "the library list",
+    "needs_people": "the list of changes for a person",
+    "reuse_decisions": "the reuse decisions",
+    "reuses": "the reused findings",
+    "hit_id": "the hit number",
+    "component": "the component",
+    "component_reason": "the component reason",
+    "labels": "the button labels",
+    "changes_criteria": "the criteria flag",
+    "full_text": "the uncut text",
+    "reuses_trimmed": "the trimmed findings",
     "summary": "the summary",
     "purpose": "the purpose",
     "reason": "the reason",
@@ -57,7 +66,7 @@ def _plain_where(loc: Sequence) -> str:
         if part in _PARTS and parts and isinstance(parts[0], int):
             words.append(f"{_PARTS[part]} {parts.pop(0) + 1}")
         elif isinstance(part, str):
-            words.append(_FIELDS.get(part, "a field"))
+            words.append(_FIELDS.get(part, "an unknown entry"))
     # The innermost part reads first: "option 2 of design question 1".
     return " of ".join(reversed(words)) or "the reply"
 
@@ -78,9 +87,12 @@ def plain_shape_problems(error: ValidationError) -> list[str]:
     sentences = []
     for problem in error.errors():
         where = _plain_where(problem["loc"])
+        if problem["type"] == "too_long":  # a list; a too-long text is "string_too_long"
+            what = f"has more than {problem['ctx']['max_length']} entries"  # G19 L5: say the limit
+        else:
+            what = _plain_message(problem["msg"])
         sentences.append(
-            f"The reply has the wrong shape: {where[0].upper() + where[1:]} "
-            f"{_plain_message(problem['msg'])}."
+            f"The reply has the wrong shape: {where[0].upper() + where[1:]} {what}."
         )
     return sentences
 

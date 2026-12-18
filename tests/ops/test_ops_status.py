@@ -66,6 +66,27 @@ def test_claude_md_is_under_the_size_budget_and_has_the_auto_branch_rule():
     assert "ops/quiet.py" in text
 
 
+def check_fix_lines(text):
+    """The Current phase section keeps 1 to 3 `- Fix ` bullets (G20: the file stays small)."""
+    section = text.split("## Current phase", 1)[1].split("\n## ", 1)[0]
+    count = sum(1 for line in section.splitlines() if line.startswith("- Fix "))
+    assert 1 <= count <= 3, f"Current phase has {count} fix lines, allowed 1 to 3"
+
+
+def test_claude_md_current_phase_names_at_most_three_fixes():
+    check_fix_lines((ROOT / "CLAUDE.md").read_text(encoding="utf-8"))
+
+
+def test_check_fix_lines_fails_on_four_fixes_and_on_none():
+    text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    four = text.replace('"Review my code"', '- Fix G17: merged.\n"Review my code"', 1)
+    assert four.count("- Fix ") == 4
+    with pytest.raises(AssertionError):
+        check_fix_lines(four)
+    with pytest.raises(AssertionError):
+        check_fix_lines(text.replace("- Fix ", "Fix "))
+
+
 def test_workers_get_an_empty_mcp_file():
     import json
 

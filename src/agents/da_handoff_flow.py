@@ -14,10 +14,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
+from agents.da_build_flow import BuildTx, _save, _save_prescan
 from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_flow import request_triggers
 from agents.da_escalation_triggers import get_help
-from agents.da_handoff_checks import compare_fingerprints, findings_check, folder_blockers
+from agents.da_handoff_checks import compare_fingerprints, findings_check, fingerprints_from_facts
 from agents.da_handoff_facts import gather_summary_facts
 from agents.da_handoff_summary import build_summary
 from agents.da_tester_flow import DONE_STEPS, get_tester_view
@@ -25,7 +26,11 @@ from agents.da_understand_flow import open_new_request
 from db_table_functions.da_db import begin_write, open_db
 from db_table_functions.db_tbl_da_approach import read_approach_state, save_approach_state
 from db_table_functions.db_tbl_da_audit import ensure_audit_table, insert_audit_event
-from db_table_functions.db_tbl_da_build import ensure_build_tables, read_build_state
+from db_table_functions.db_tbl_da_build import (
+    ensure_build_tables,
+    read_build_revision,
+    read_build_state,
+)
 from db_table_functions.db_tbl_da_enhance import ensure_enhance_tables
 from db_table_functions.db_tbl_da_handoff import (
     HandoffLockedError,
@@ -64,11 +69,24 @@ from pydantic_classes.da_models import (
     STATUS_READY_FOR_REVIEW,
     Request,
 )
+from pydantic_classes.da_workspace_models import FolderFacts
 
 READY_LABEL = "Ready for handoff"
 HELP_LABEL = "Get help"
 ESCALATED_PREFIX = "Escalated in Handoff: "
 NOT_PASSING_LINE = "Handoff needs a passing build. Refine, or Get help."
+HANDOFF_LOCKED_LINE = "Handoff unlocks when {items} {verb} {action}."  # G17 C-S1
+HANDOFF_HINT = "Last step: checks your folder still matches the tested version, then hands off."
+UPLOAD_HANDOFF_HINT = "Asks you to upload your folder."  # download mode (C8)
+FOLDER_DIFFERS_LINE = (
+    "Your folder differs from the last test: {files}. Run tests on your changes or discard them."
+)
+FOLDER_UNREAD_LINE = (
+    "Your folder differs from the last test: {files} is missing or too big to read. "
+    "Put the file back (or make it smaller), then press Ready for handoff again."
+)
+# Older rows may still sit at h_checking or h_blocked_folder; they open like h_start (G17).
+HANDOFF_OPEN_STEPS = ("h_start", "h_blocked_findings", "h_checking", "h_blocked_folder")
 NOT_READY_MESSAGE = "Handoff is only possible when the request is READY FOR REVIEW."
 WRONG_STEP_MESSAGE = "That is not possible at this step of the Handoff."
 DONE_LINE = (
@@ -111,24 +129,63 @@ def get_handoff_view(settings, request_id: str) -> HandoffView:
     )
 
 
+def get_open_fixes(settings, request_id: str) -> list:
+    """G17: the same guard `ready_for_handoff` runs, read with no lock so the screen can decide
+    which buttons to draw (C-S1 when anything is open)."""
+    report = get_tester_view(settings, request_id)
+    with open_db(settings.db_path) as conn:
+        ensure_build_tables(conn)
+        conn.execute("BEGIN")
+        build = read_build_state(conn, request_id)
+    finished = build is not None and build.step in DONE_STEPS
+    return findings_check(report.label, report.rows, finished)
+
+
+def unlock_line(blockers: list) -> str:
+    """The line under the buttons in C-S1: the open items by id, or a label blocker's own text."""
+    ids = [item.finding_id for item in blockers if item.finding_id]
+    if not ids:
+        return blockers[0].text if blockers else NOT_PASSING_LINE
+    names = ids[0] if len(ids) == 1 else ", ".join(ids[:-1]) + " and " + ids[-1]
+    only_should = all(item.kind == "should_fix" for item in blockers if item.finding_id)
+    return HANDOFF_LOCKED_LINE.format(
+        items=names,
+        verb="is" if len(ids) == 1 else "are",
+        action="fixed or accepted" if only_should else "fixed",
+    )
+
+
 # --- actions ---
 
 
 def ready_for_handoff(
-    settings, request_id: str, base_revision: int, now: datetime | None = None
+    settings,
+    request_id: str,
+    base_revision: int,
+    facts: FolderFacts,
+    build_revision: int,
+    now: datetime | None = None,
 ) -> HandoffState:
-    """H1 to H3: the plain checks. A blocked answer writes the state, one audit event and the chat
-    line, and nothing else. A clean answer moves to h_checking (the browser reads the folder)."""
+    """G17 C6: Ready for handoff in one step (it was Ready, then Check my folder).
+
+    `facts` is what the browser read from the planned files. ONE transaction runs (1) the findings
+    guard: open fixes are refused with the old chat line and audit event, then (2) the compare with
+    the last tested text. Equal: hand off (PR summary, status, audit, chat). Different: the
+    differing text is saved as scanned edits, exactly as a Re-scan does, and the screen shows
+    "Your edits found". `base_revision` is the Handoff state's, `build_revision` the Build's."""
     now = now or datetime.now(UTC)
     report = get_tester_view(settings, request_id)  # read before the write lock opens
+    policy = get_rulebook_for_request(settings.db_path, request_id).rulebook.policy
     with _write(settings.db_path) as conn:
         request = _require_open(conn, request_id)
         state = _load_state(conn, request_id, base_revision)
         _require_ready(request)
-        if state.step not in ("h_start", "h_blocked_findings", "h_blocked_folder"):
+        if state.step not in HANDOFF_OPEN_STEPS:
             raise HandoffError(WRONG_STEP_MESSAGE)
         _refuse_if_escalated(conn, request_id)
         build = read_build_state(conn, request_id)
+        if read_build_revision(conn, request_id) != build_revision:
+            raise StaleRevisionError(STALE_MESSAGE)
         finished = build is not None and build.step in DONE_STEPS
         blockers = findings_check(report.label, report.rows, finished)
         _say(conn, request_id, "developer", READY_LABEL, now)
@@ -139,47 +196,49 @@ def ready_for_handoff(
             )  # fmt: skip
             _say(conn, request_id, "assistant", "\n".join(item.text for item in blockers), now)
             changes = {"step": "h_blocked_findings", "blockers": blockers, "checks": []}
-        else:
-            _say(conn, request_id, "assistant", "Checking your folder against the last test.", now)
-            changes = {"step": "h_checking", "blockers": [], "checks": []}
-        return save_handoff_state(conn, state.model_copy(update=changes), base_revision, now)
-
-
-def final_check(
-    settings,
-    request_id: str,
-    base_revision: int,
-    fingerprints: dict[str, str],
-    now: datetime | None = None,
-) -> HandoffState:
-    """H4/H5. `fingerprints` is what the browser read: path -> fingerprint of each planned file
-    it found. If every planned file equals the last tested one, ONE transaction writes the
-    handoff row (with the PR summary), the status move, the audit events and the chat lines."""
-    now = now or datetime.now(UTC)
-    # Read before the write lock opens: the summary length limit of the pinned rulebook.
-    policy = get_rulebook_for_request(settings.db_path, request_id).rulebook.policy
-    with _write(settings.db_path) as conn:
-        request = _require_open(conn, request_id)
-        state = _load_state(conn, request_id, base_revision)
-        _require_ready(request)
-        if state.step not in ("h_checking", "h_blocked_folder"):
-            raise HandoffError(WRONG_STEP_MESSAGE)
-        _refuse_if_escalated(conn, request_id)
+            return save_handoff_state(conn, state.model_copy(update=changes), base_revision, now)
         expected = get_last_tested_fingerprints(conn, request_id)
         approach = read_approach_state(conn, request_id)
         planned = _planned_paths(conn, request_id, expected)
-        checks = compare_fingerprints(planned, fingerprints, expected)
-        blocked = folder_blockers(checks)
+        checks = compare_fingerprints(planned, fingerprints_from_facts(facts), expected)
+        differing = [item.path for item in checks if item.result != "equal"]
         insert_audit_event(
             conn, request_id, "system", "handoff_checked",
-            {"result": "blocked" if blocked else "equal", "paths": len(checks)}, now,
+            {"result": "blocked" if differing else "equal", "paths": len(checks)}, now,
         )  # fmt: skip
-        if blocked:
-            _say(conn, request_id, "assistant", "\n".join(blocked), now)
-            changes = {"step": "h_blocked_folder", "checks": checks}
+        if differing:
+            _save_his_edits(conn, request, build, build_revision, facts, now)
+            line = _differs_line(differing, facts)
+            _say(conn, request_id, "assistant", line, now)
+            changes = {"step": "h_start", "blockers": [], "checks": []}
             return save_handoff_state(conn, state.model_copy(update=changes), base_revision, now)
-        max_chars = policy.handoff_summary_max_chars
-        return _hand_off(conn, request, state, base_revision, checks, approach, max_chars, now)
+        return _hand_off(
+            conn, request, state, base_revision, checks, approach,
+            policy.handoff_summary_max_chars, now,
+        )  # fmt: skip
+
+
+def _differs_line(differing: list[str], facts: FolderFacts) -> str:
+    """The advice names buttons only when an edit was really saved (they show only then). A file
+    that is missing or too big to read is never saved, so it gets its own words."""
+    readable = {item.path for item in facts.files if item.exists and item.text is not None}
+    saved = [path for path in differing if path in readable]
+    unread = [path for path in differing if path not in readable]
+    parts = []
+    if saved:
+        parts.append(FOLDER_DIFFERS_LINE.format(files=", ".join(saved)))
+    if unread:
+        parts.append(FOLDER_UNREAD_LINE.format(files=", ".join(unread)))
+    return " ".join(parts)
+
+
+def _save_his_edits(conn, request, build, build_revision, facts, now) -> None:
+    """The differing text becomes `scanned` rows in the same transaction, as a Re-scan would."""
+    tx = BuildTx(conn, request, build, now)
+    changed = _save_prescan(tx, build.approach_version, facts)
+    tx.audit("developer", "rescan", {"changed": changed, "from": "ready_for_handoff"})
+    tx.set()  # the Build revision goes up, so an old window is refused
+    _save(tx, build_revision)
 
 
 def start_follow_up(

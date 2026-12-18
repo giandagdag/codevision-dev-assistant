@@ -187,7 +187,8 @@ def test_6_32_p26_the_different_folder_line_names_the_linked_folder_and_changes_
     after = flow.different_folder(settings, request_id, view.revision)
 
     assert texts(after, "assistant")[-1] == (
-        "This is a different folder that is also called codevision. Use Change to link it."
+        "This is a different folder that is also called codevision. "
+        "Press Pick a different folder to link it."
     )
     assert after.revision == view.revision and after.step == "ws_ready"
     assert "Re-scan first" not in " ".join(texts(after, "assistant"))
@@ -200,14 +201,14 @@ def test_p26_with_no_linked_folder_there_is_nothing_to_compare(settings, request
         flow.different_folder(settings, request_id, 0)
 
 
-def test_p26_change_is_offered_at_start_once_a_folder_was_linked(settings, request_id):
+def test_p26_pick_a_different_folder_replaces_choose_at_start_when_linked(settings, request_id):
     # Reopening the approach resets the check but keeps the linked folder's name (Phase 5), so
     # start can have a linked folder. The view passes that fact in; here it is passed directly.
     unlinked_start = [label for _, label in flow._buttons_for("start", "picker", False, False)[1]]
     linked_start = [label for _, label in flow._buttons_for("start", "picker", False, True)[1]]
 
     assert unlinked_start == ["Choose workspace folder"]
-    assert linked_start == ["Choose workspace folder", "Change folder"]
+    assert linked_start == ["Pick a different folder"]  # G22: never three folder buttons
 
 
 # --- Phase 6 fixes, F6: which buttons a blocked folder offers ---
@@ -284,11 +285,11 @@ def test_f6_a_blocker_about_a_planned_file_also_offers_change_the_approach(
     assert "This folder doesn't match the plan yet:" in texts(view, "assistant")
 
 
-def test_f8_the_folder_button_is_called_change_folder(settings, request_id):
-    assert flow.CHANGE_FOLDER_LABEL == "Change folder"
+def test_f8_the_folder_button_is_called_pick_a_different_folder(settings, request_id):
+    assert flow.CHANGE_FOLDER_LABEL == "Pick a different folder"
     view, _ = pick(settings, request_id, good_folder())
 
-    assert [label for _, label in view.browser_buttons] == ["Change folder"]
+    assert [label for _, label in view.browser_buttons] == ["Pick a different folder"]
 
 
 def test_f7_there_is_no_manual_rescan_button_at_ready_to_build(settings, request_id):

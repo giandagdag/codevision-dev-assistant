@@ -214,6 +214,12 @@ to opus). Only the spec writer keeps Fable, inside the window and bar limits abo
 or later; check with `claude --version`; an older one ignores FORCE and the reviews stay on
 sonnet). FORCE puts every subagent of the builder on Fable, not only the two reviewers. The
 ledger's `model` column shows the worker's own model (a builder row says sonnet).
+Gian, 17 Dec: when the builder's ask carries Gian's words "quick fix" (`is_quick_fix()`), its
+subagents run on `sonnet` (`QUICK_FIX_REVIEW_MODEL`): a quick fix has only one code review and no
+plan review. Full fixes keep `opus`. The builder may start only `plan-reviewer` and `code-reviewer`
+(its `tools` line, plus `Agent(...)` rules in the deny list of `ops/worker_settings.json`). From
+Fix G24 on, the code reviewer runs only the tests touched by the change and checks the builder's
+full-batch counts in the plan; CI still runs the whole suite on the PR.
 
 ## STATUS.md lives on the laptop only (Phase A fix 6, 11 Nov)
 AS400 comparison: the chief's data area used to sit inside the source file, so every change of

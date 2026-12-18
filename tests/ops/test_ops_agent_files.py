@@ -85,6 +85,28 @@ def test_builder_can_start_its_reviewers():
     assert "One command per Bash call" in text
 
 
+def test_builder_may_start_only_its_two_reviewers():
+    # Gian, 17 Dec: no Explore, Plan, general-purpose or other extra helpers inside a builder run.
+    meta, text = front("builder")
+    assert "Agent(plan-reviewer, code-reviewer)" in meta["tools"]
+    assert "the only subagents you may start" in text
+    settings_file = AGENTS.parents[1] / "ops" / "worker_settings.json"
+    deny = json.loads(settings_file.read_text(encoding="utf-8"))["permissions"]["deny"]
+    for helper in ("Explore", "Plan", "general-purpose", "chief", "builder", "spec-writer"):
+        assert f"Agent({helper})" in deny
+    for reviewer in ("plan-reviewer", "code-reviewer"):
+        assert f"Agent({reviewer})" not in deny
+
+
+def test_code_reviewer_runs_only_the_tests_for_the_change():
+    # Gian, 17 Dec: the builder already ran the 5 full batches; the reviewer checks their counts.
+    _, text = front("code-reviewer")
+    for need in ("## Test runs", "from Fix G24 on", "Do not run the full suite",
+                 "git diff --name-only auto/phases-7-10...HEAD", "Counts missing",
+                 "ruff check ."):
+        assert need in text
+
+
 # ---- Phase A fix 3: small builder runs, the Next helper, one command per Bash call ----
 
 def test_builder_builds_at_most_three_steps_pushes_each_and_sets_next_with_the_command():

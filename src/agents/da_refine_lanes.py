@@ -10,6 +10,7 @@ AS400 picture: a change request amendment. The lane click opens the amendment
 Cancel withdraws it.
 """
 
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -33,12 +34,14 @@ from agents.da_refine_checks import (
     cap_message,
     diff_records,
     refine_cap_reached,
+    typed_criterion_ops,
 )
 from agents.da_rule_check_agent import COULD_NOT_RUN, run_rule_check
 from agents.da_understand_advice import advise, changed_matches
 from agents.da_understand_checks import developer_message_problem
 from agents.da_understand_rules import conflict_lines, gap_lines, without_excepted
 from configs.da_config import ConfigError
+from da_logging import get_logger
 from db_table_functions.da_db import begin_write, open_db
 from db_table_functions.db_tbl_da_approach import (
     read_approach_state,
@@ -84,8 +87,11 @@ from pydantic_classes.da_refine_models import (
     RefineRow,
     RefineSource,
     RefineState,
+    RevisionReply,
 )
 from pydantic_classes.da_request_record_models import Speaker
+
+logger = get_logger(__name__)
 
 LANE_LABELS = {
     "requirement": "Change what it does",
@@ -98,6 +104,12 @@ CANCEL_REVISION_LABEL = "Cancel revision"
 CORRECT_LABEL = "Correct something"
 NO_SUGGESTION_LINE = "I could not suggest a lane. Pick one."
 PICK_LINE = "Pick the lane that fits. You decide."
+# G23 R4: said when a correction cannot be read; the text box stays open, no Try again.
+REVISE_UNCLEAR_LINE = (
+    "I could not tell what to change. You can change criteria, the summary, or inputs and "
+    "outputs here. Example: Change AC-12 to: Given input is 18.0, when it is checked, "
+    "then print 'INVALID INPUT'."
+)
 SOURCES: tuple[str, ...] = ("feedback", "finding", "failed_check", "added_test")
 
 # Steps (RefineState.step) in the order a lane goes through them.
@@ -329,16 +341,31 @@ def revise(
         context = _context(conn, request, rulebook)
         versions = read_all_records(conn, request_id)
     feedback = f"{state.pending_feedback}\n{correction}" if correction else state.pending_feedback
-    result, error = _call(
-        settings, REVISION_ROLE, client, lambda c: revise_record(c, context, feedback)
-    )
+    # G23 R3: typed "Change AC-n to: ..." is read by plain code first; the AI is skipped when that
+    # is all he wrote, and a typed edit beats an AI edit of the same criterion.
+    typed, _ = typed_criterion_ops(feedback)
+    only_typed = typed_criterion_ops(correction)[1]
+    reply, error = RevisionReply() if only_typed else None, ""
+    if not only_typed:
+        result, error = _call(
+            settings, REVISION_ROLE, client, lambda c: revise_record(c, context, feedback)
+        )
+        if result is not None and result.ok:
+            reply = result.value
+        else:
+            error = error or (result.message if result else "")
+            reply = RevisionReply() if typed else None  # AI failed: his typed edits still apply
+    technical = reply is None
     proposed, problems = None, []
-    if result is not None and result.ok:
-        proposed, problems = apply_revision(context.record, result.value, versions)
+    if reply is not None:
+        typed_ids = {op.id for op in typed}
+        ops = [op for op in reply.criteria_ops if op.id not in typed_ids] + typed
+        reply = reply.model_copy(update={"criteria_ops": ops})
+        proposed, problems = apply_revision(context.record, reply, versions)
         if proposed is not None and diff_records(context.record, proposed).empty:
             proposed, problems = None, ["That does not change the request."]
     else:
-        problems = [error or (result.message if result else "")]
+        problems = [error]
     with _write(settings.db_path) as conn:
         request = _require_request(conn, request_id)
         state = _load_state(conn, request_id, base_revision)
@@ -348,20 +375,38 @@ def revise(
             tx.say("developer", correction)
             # Keep it, so a second correction still carries the first one.
             tx.set(pending_feedback=feedback)
-        if proposed is None:
+        if proposed is None and technical:  # AI error or timeout: Try again stays
             detail = " ".join(p for p in problems if p) or "The answer was not usable."
             tx.say(
                 "assistant", f"I could not work out the change. {detail} Say it again, or cancel."
             )
-            tx.set(step=STEP_REQ_REVISE, pending_record=None)
+            tx.set(step=STEP_REQ_REVISE, pending_record=None, revise_unclear=False)
+        elif proposed is None:  # G23 R4: not understood; no field name, no Try again
+            logger.info("Correction not understood: %s", problems)
+            # Only the problems about a criterion are repeated; others may name internal fields.
+            about = " ".join(p for p in problems if p.startswith("AC-"))
+            tx.say("assistant", f"{about} {REVISE_UNCLEAR_LINE}".strip())
+            tx.set(step=STEP_REQ_REVISE, pending_record=None, revise_unclear=True)
         else:
             diff = diff_records(context.record, proposed)
-            tx.say("assistant", checkpoint_text(diff))
+            tx.say("assistant", checkpoint_text(diff) + _missed_line(state, diff))
             tx.set(
-                step=STEP_REQ_CHECKPOINT, pending_record=proposed,
+                step=STEP_REQ_CHECKPOINT, pending_record=proposed, revise_unclear=False,
                 check_conflicts=[], check_gaps=[], check_failed=False, check_advice=[],
             )  # fmt: skip
         return _save(tx, base_revision)
+
+
+def _missed_line(state: RefineState, diff: RecordDiff) -> str:
+    """G23 R1: a failed check names every criterion its tests broke (the pre-filled text holds
+    them as "(AC-n)"). Plain code names any the proposal leaves out, before he confirms."""
+    if state.pending_source != "failed_check":
+        return ""
+    broken = dict.fromkeys(re.findall(r"\((AC-[1-9]\d*)\)", state.pending_feedback))
+    missed = [item for item in broken if item not in {c.id for c in diff.criteria}]
+    if not missed:
+        return ""
+    return f"\nNot changed yet, but its test failed: {', '.join(missed)}. Type a correction for it."
 
 
 def criterion_words(item: dict[str, str] | None) -> str:

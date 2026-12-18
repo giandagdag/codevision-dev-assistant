@@ -12,6 +12,7 @@ run, so NO round is used, decision D-H) and `_Cancelled` (the developer pressed 
 """
 
 import ast
+import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -61,7 +62,14 @@ from agents.da_enhance_build_checks import (
     signature_problems,
 )
 from agents.da_error_contract_checks import find_error_contract_problems
-from agents.da_error_text import contract_note, same_place, stalled_text
+from agents.da_error_text import (
+    NOT_COUNTED_LINE,
+    all_could_not_test,
+    contract_note,
+    failed_counts,
+    same_place,
+    stalled_text,
+)
 from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_triggers import (
     CAP_HIT_TWICE,
@@ -71,9 +79,12 @@ from agents.da_escalation_triggers import (
 )
 from agents.da_guidance import USED_FIX_ROUND, USED_TESTER_REVIEW, take_guidance
 from agents.da_load_errors import (
+    EXITS,
     classify_load_error,
     clean_result,
+    exit_sentence,
     is_system_pause,
+    load_exit_frames,
     load_failed_text,
     missing_module,
     pause_text,
@@ -647,8 +658,9 @@ class _Run:
                 )
                 continue
             used = _rounds_used(done)
-            stalled = self._stalled()
-            if stalled:  # G15 F2: three identical rounds, so a fourth would only repeat them
+            stalled = self._exit_stalled() or self._stalled()
+            # G21 A3 (2 rounds, exits) or G15 F2 (3 identical rounds): no point in another
+            if stalled:
                 return self._finish_failed(used, stalled)
             if used >= limit:
                 return self._finish_failed(used)
@@ -671,6 +683,21 @@ class _Run:
         )
         bad = expectations.invented_by_method(tests, wanted)
         return stuck, {name: texts for name, texts in bad.items() if name in stuck}
+
+    def _exit_stalled(self) -> str:
+        """G21 A3: the stop text when the last two counted rounds ended with the code stopping
+        Python at the same file and line ('' if not). A third round would repeat the second."""
+        counted = [r for r in self.inp.rounds if not _is_free_row(r)]
+        if len(counted) < 2 or counted[-1] is not self.inp.rounds[-1]:
+            return ""
+        older, newer = _exit_key(counted[-2]), _exit_key(counted[-1])
+        if not newer or older != newer:
+            return ""
+        place = sorted(newer)[0]
+        return (
+            "Not passing: the code stopped the program the same way in 2 rounds. "
+            + exit_sentence(f"{place[0]} line {place[1]}")
+        )
 
     def _stalled(self) -> str:
         """G15 F2: the stop text when the last three counted rounds ended with every failing test
@@ -1109,9 +1136,15 @@ class _Run:
         return saved
 
     def _layer_a(
-        self, generated: dict[str, str], contract: Contract, problems: list[LayerAProblem]
+        self,
+        generated: dict[str, str],
+        contract: Contract,
+        problems: list[LayerAProblem],
+        scan_exits: bool = True,  # G21 A5 is for generated files, not the developer's own
     ) -> LayerAResult:
         context = LayerAContext(
+            scan_exits=scan_exits,
+            start_texts=dict(self.inp.start_texts),
             planned_paths=[_clean(i.path) for i in self.inp.planned],
             policy=self.inp.policy,
             contract=contract,
@@ -1319,7 +1352,7 @@ class _Run:
         if self.merge:  # saved already by Apply my choices
             texts = {path: self.inp.code[path].text for path in planned if path in self.inp.code}
             self._alive()
-            layer_a = self._layer_a(texts, contract, [])
+            layer_a = self._layer_a(texts, contract, [], scan_exits=False)
             layer_b = self._layer_b(tests) if layer_a.ok else None
             self._record_round(1, layer_a, layer_b, contract, tests)
             return
@@ -1346,7 +1379,7 @@ class _Run:
                     tx.now,
                 )
                 self.inp.code[path] = saved
-        layer_a = self._layer_a(texts, contract, [])
+        layer_a = self._layer_a(texts, contract, [], scan_exits=False)
         layer_b = self._layer_b(tests) if layer_a.ok else None
         self._record_round(1, layer_a, layer_b, contract, tests)
 
@@ -1428,8 +1461,12 @@ class _Run:
         # "Last tested" for Phase 10, and the NOT_PASSING-in-a-row count of rebuilds (F4).
         set_last_tested(tx.conn, self.request_id, tx.state.build_number, self.kind, tx.now)
         if self.kind in ("build", "rebuild"):
-            count = add_build_result(tx.conn, self.request_id, not passed, tx.now)
-            self._cap_hit_twice(tx, count)
+            rounds = read_rounds(tx.conn, self.request_id, tx.state.build_number)
+            if not passed and all_could_not_test(rounds[-1].layer_b if rounds else None):
+                tx.say("assistant", NOT_COUNTED_LINE)  # G23 E1: the count stays as it was
+            else:
+                count = add_build_result(tx.conn, self.request_id, not passed, tx.now)
+                self._cap_hit_twice(tx, count)
         if self.bug_fix or self.finding_fix is not None:
             self._close_bug_refine(tx, passed)
 
@@ -1974,6 +2011,36 @@ def _budget_round(rounds: list[RoundRecord], number: int) -> int:
     return _rounds_used([item for item in rounds if item.round <= number])
 
 
+def _name_line(file: str, line: int) -> tuple[str, int]:
+    return file.replace("\\", "/").rsplit("/", 1)[-1], line
+
+
+def _exit_key(record: RoundRecord) -> frozenset[tuple[str, int]]:
+    """G21 A3: where a round's code stopped Python, as (file name, line) pairs; empty when the
+    round failed for any other reason. Covers an A10 scan problem, a load error of type SystemExit
+    and failing tests that all ended in SystemExit."""
+    a10 = [p for p in record.layer_a.problems if p.code == "A10"]
+    if a10:
+        found = [(p.path.rsplit("/", 1)[-1], re.match(r"Line (\d+)", p.text)) for p in a10]
+        return frozenset((name, int(m.group(1))) for name, m in found if m)
+    run = record.layer_b
+    if run is None:
+        return frozenset()
+    if run.load_error is not None:
+        frames = [_name_line(f.file, f.line) for f in load_exit_frames(run.load_error)]
+        code = [f for f in frames if not f[0].startswith("test_")] or frames
+        return frozenset(code[-1:]) if run.load_error.error_type == "SystemExit" else frozenset()
+    failing = [t for t in run.tests if t.result in ("fail", "error")]
+    if not failing or any(t.exception_type not in EXITS for t in failing):
+        return frozenset()
+    places = set()
+    for test in failing:
+        frames = [_name_line(f.file, f.line) for f in test.frames]
+        code = [f for f in frames if not f[0].startswith("test_")] or frames
+        places.update(code[-1:])
+    return frozenset(places)
+
+
 def _is_free_row(item: RoundRecord) -> bool:
     """Not proven rows and referee re-runs use no round of the budget."""
     return item.referee_only or is_system_pause(item.layer_b)
@@ -1994,8 +2061,7 @@ def _round_failed_text(
         return f"Round {number}: the tests ran out of time. {only}"
     if layer_b is not None and layer_b.load_error is not None:
         return f"Round {number}: {load_failed_text(layer_b)}. {only}"
-    failed = layer_b.failed if layer_b else 0
-    return f"Round {number}: {failed} of {cases} tests failed. {only}"
+    return f"Round {number}: {failed_counts(layer_b, cases)}. {only}"
 
 
 def _counts(review: ReviewRecord) -> dict[str, int]:
@@ -2043,9 +2109,10 @@ def _finish_text(
             else "The code checks failed in every round, so the tests never ran."
         )
         return f"{what} Result: {label}. {still_writing}"
-    still = (
-        f"the test file still could not load ({last.load_error.error_type})"
-        if last.load_error is not None
-        else f"{last.failed} test(s) still fail"
-    )
+    if last.load_error is not None and last.load_error.error_type in EXITS:
+        still = "the code still stopped the program (sys.exit or command-line parsing)"
+    elif last.load_error is not None:
+        still = f"the test file still could not load ({last.load_error.error_type})"
+    else:
+        still = f"{last.failed} test(s) still fail"
     return f"I used all {rounds} rounds and {still}. Result: {label}. {still_writing}"

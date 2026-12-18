@@ -9,11 +9,13 @@ AS400 picture: amending a signed change request. The form gets revision 2, same 
 lines nobody touched are copied as they were, and the margin shows what changed.
 """
 
+import re
 from collections.abc import Iterable
 
 from pydantic import ValidationError
 
 from agents.da_understand_checks import describe_validation_error, is_vague_then
+from da_logging import get_logger
 from pydantic_classes.da_refine_models import (
     REASON_LIMIT,
     CriterionChange,
@@ -32,6 +34,8 @@ from pydantic_classes.da_request_record_models import (
     AcceptanceCriterion,
     RequestRecord,
 )
+
+logger = get_logger(__name__)
 
 NO_CRITERION_REASON = "No criterion covers this, so it is a missing requirement."
 CAP_TEXT = "This request has been refined {count} times. Get help, or hand off what you have."
@@ -82,6 +86,10 @@ def apply_revision(
     (None, plain problems). Criteria the reply does not name are copied untouched; the version
     number goes up by one. `all_versions` holds every saved version, for the numbering."""
     problems = _field_update_problems(reply.field_updates)
+    dropped = [name for name in reply.field_updates if name not in INTERPRETER_FIELDS]
+    if dropped:
+        logger.info("Revision reply named fields that may not change; dropped: %s", dropped)
+    updates = {k: v for k, v in reply.field_updates.items() if k in INTERPRETER_FIELDS}
     criteria = list(record.acceptance_criteria)
     number = next_criterion_number([*all_versions, record])
     for op in reply.criteria_ops:
@@ -94,7 +102,7 @@ def apply_revision(
     if problems:
         return None, problems
     data = record.model_dump()
-    data.update(reply.field_updates)
+    data.update(updates)
     data["acceptance_criteria"] = [item.model_dump() for item in criteria]
     data["version"] = record.version + 1
     try:
@@ -103,12 +111,41 @@ def apply_revision(
         return None, describe_validation_error(error)
 
 
+_TYPED_EDIT = re.compile(
+    r"change\s+(AC-[1-9]\d*)\s+to\s*:\s*(.*?)(?=\bchange\s+AC-[1-9]\d*\s+to\s*:|\Z)", re.I | re.S
+)
+_GIVEN_WHEN_THEN = re.compile(r"given\s+(.+?),\s*when\s+(.+?),\s*then\s+(.+)", re.I | re.S)
+
+
+def typed_criterion_ops(text: str) -> tuple[list[CriterionOp], bool]:
+    """G23 R3: "Change AC-n to: Given ..., when ..., then ..." read by plain code, no AI.
+    Returns the edits (a later one for the same id wins) and whether the text holds nothing else."""
+    ops: dict[str, CriterionOp] = {}
+    only_edits = bool(_TYPED_EDIT.search(text)) and text.strip().lower().startswith("change ac-")
+    for match in _TYPED_EDIT.finditer(text):
+        body = match.group(2).strip().rstrip(".")
+        parts = _GIVEN_WHEN_THEN.fullmatch(body)
+        if parts is not None:
+            given, when, then = (part.strip() for part in parts.groups())
+        elif body and not re.match(r"given\b|when\b", body, re.I) and not re.search(
+            r"[.!?]\s+\S", body
+        ):  # then-only: one sentence, the result; more text goes to the AI
+            given, when, then = None, None, re.sub(r"^then\s+", "", body, flags=re.I)
+        else:
+            only_edits = False
+            continue
+        ops[match.group(1).upper()] = CriterionOp(
+            op="change", id=match.group(1).upper(), given=given, when=when, then=then
+        )
+    return list(ops.values()), only_edits
+
+
 def _field_update_problems(updates: dict) -> list[str]:
     problems = []
     for name, value in updates.items():
         if name not in INTERPRETER_FIELDS:
-            problems.append(f"'{name}' is not a field that can change here.")
-        elif name in TEXT_FIELDS and not isinstance(value, str):
+            continue  # dropped in apply_revision; the name is never shown (G23 R4)
+        if name in TEXT_FIELDS and not isinstance(value, str):
             problems.append(f"'{name}' must be text, not a list.")
         elif name in LIST_FIELDS and not isinstance(value, list):
             problems.append(f"'{name}' must be a list of short items, not text.")

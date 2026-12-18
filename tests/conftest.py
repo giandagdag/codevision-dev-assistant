@@ -13,6 +13,10 @@ from db_table_functions.db_tbl_da_rulebook import (
     publish_first_version,
 )
 from tests.da_browser import _chromium, make_live_page, make_page  # noqa: F401  (browser fixtures, skip when missing)
+from tests.da_browser_retry import (  # noqa: F401  (G21 B2: one retry for browser tests only)
+    pytest_runtest_protocol,
+    pytest_terminal_summary,
+)
 
 SEED_PUBLISHED_AT = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
 

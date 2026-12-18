@@ -159,6 +159,8 @@ class RefineState(_Shape):
     from_status: str = ""
     # Requirement lane: the proposed next record version, shown with its diff until he decides.
     pending_record: RequestRecord | None = None
+    # G23 R4: the last correction could not be understood (not a technical failure): no Try again.
+    revise_unclear: bool = False
     lane_unusable: bool = False
     # Bug lane: the repro test waiting for his click, and the tries used so far (not rounds).
     repro: PendingRepro | None = None

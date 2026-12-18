@@ -107,6 +107,6 @@ def test_fx_1_check_my_edits_ends_on_screen_without_a_reload(
     button(page, "Re-scan").click()
     wait_for_text(page, "Your edits are not tested yet")
     slow_runner["seconds"] = 4.0
-    button(page, "Check my edits").click()
+    button(page, "Run tests on my changes").click()
     # No page.reload() anywhere: the poll alone must bring the finished run to the screen.
     wait_for_text(page, "Ready for your review", RUN_WAIT_MS)
