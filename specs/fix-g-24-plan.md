@@ -171,6 +171,20 @@ The plan review cap (1 fix round) is used, so the plan is not approved yet. Prop
 - FYI: the batches rule is in `.claude/agents/builder.md`, not CLAUDE.md. The card's own-answer
   box feeds `text` for Not needed and Ask for an exception.
 
+## Build log
+- Step 1 done (commit 2d3a457): `da_refine_actual.py`, `lanes.revise` and `lanes.suggest` changed. Fallback
+  is Option A (issue 177). Old test `test_g23_7_my_edit_is_right_end_to_end...` changed on purpose
+  (V1: no readable Actual, so he types each After). When a failed check has no failure items at all,
+  the old AI path stays.
+- Step 2 done: new file `src/agents/da_refine_scope.py` (Z3 reason: the V3 filter and note merge are
+  plain functions kept out of the 700-line `da_refine_lanes.py`). `check_record` now returns
+  `pending_record` (the record with the merged notes); `da_refine_rules.perform_rule_button` and
+  `confirm_revision` use it. `test_da_rule_check_versions.py` moved its must-fix conflict from AC-1
+  (untouched by the edit, now not asked: V3) to AC-2 and CV-PY-003 (CV-PY-001 is should_fix, now a
+  note: V2); its gap case became "empty file uploaded" so it shares words with the changed AC-3.
+  The Understand gap check `gap_answered_by_criterion` uses the gap's case words only (the question
+  is generic), a change from the wording above.
+
 ## Known risks
 - V6 is the largest piece (a third source for the card). Kept small by reusing
   `perform_rule_button` for every answer.

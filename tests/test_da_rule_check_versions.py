@@ -33,7 +33,8 @@ class RuleClient:
     def complete(self, prompt, system=None):
         if self.fail:
             raise LLMClientError("down")
-        found = [{"criterion": "AC-1", "rule": "CV-PY-001", "why": "Not plain", "fix": "x"}]
+        # G24 V2/V3: a must-fix rule on a criterion this edit changed (AC-2); CV-PY-001 is a note
+        found = [{"criterion": "AC-2", "rule": "CV-PY-003", "why": "Not plain", "fix": "x"}]
         text = json.dumps({"conflicts": found if self.conflict else []})
         return LLMReply(text=text, provider="fake", model="fake")
 
@@ -62,7 +63,7 @@ def test_g9_6_a_conflict_stops_the_new_version_and_nothing_is_saved(settings):
             settings, request_id, rev(settings, request_id), client=RuleClient()
         )
 
-    assert "CV-PY-001" in str(error.value)
+    assert "CV-PY-003" in str(error.value)
     state = lanes.confirm_revision(
         settings, request_id, rev(settings, request_id), client=RuleClient(conflict=False)
     )
@@ -74,7 +75,8 @@ def test_f1d_a_gap_stops_the_new_version_too(settings):
 
     class GapClient(RuleClient):
         def complete(self, prompt, system=None):
-            gap = {"case": "no arguments", "question": "What then?", "suggested_criterion": "g"}
+            gap = {"case": "empty file uploaded", "question": "What then?",
+                   "suggested_criterion": "g"}  # fmt: skip
             return LLMReply(text=json.dumps({"conflicts": [], "uncovered": [gap]}),
                             provider="fake", model="fake")  # fmt: skip
 
@@ -83,7 +85,7 @@ def test_f1d_a_gap_stops_the_new_version_too(settings):
             settings, request_id, rev(settings, request_id), client=GapClient()
         )
 
-    assert "Gap: no arguments. What then?" in str(error.value)
+    assert "Gap: empty file uploaded. What then?" in str(error.value)
 
 
 def test_a_failed_check_blocks_the_new_version(settings):
@@ -117,7 +119,7 @@ def test_an_older_request_shows_that_the_check_did_not_run(settings):
 
 class GapClient(RuleClient):
     gap = {
-        "case": "empty file", "question": "What then?",
+        "case": "empty file uploaded", "question": "What then?",
         "suggested_criterion": "Given an empty file, when it is read, then it is refused",
     }  # fmt: skip
 
@@ -153,13 +155,13 @@ def test_f5_g9_6_a_conflict_shows_its_buttons_and_wording_clears_it(settings):
     _blocked(settings, request_id, RuleClient())
 
     assert _keys(settings, request_id)[:3] == ["rc:use:1", "rc:change:1", "rc:ask:1"]
-    assert "CV-PY-001" in _bar(settings, request_id).note
+    assert "CV-PY-003" in _bar(settings, request_id).note
 
     _press(settings, request_id, "rc:use:1", client=RuleClient(conflict=False))
 
     state = lanes.get_refine_state(settings, request_id)
     assert state.check_conflicts == []
-    assert state.pending_record.acceptance_criteria[0].then == "x"
+    assert state.pending_record.acceptance_criteria[1].then == "x"  # AC-2 (G24: the changed one)
     assert not [k for k in _keys(settings, request_id) if k.startswith("rc:")]
 
 
@@ -209,13 +211,13 @@ def test_f5_ask_for_an_exception_then_approve_writes_rx_into_the_new_version(set
 
     with open_db(settings.db_path) as conn:
         row = read_open_escalation(conn, request_id)
-    assert [(a.criterion, a.rule) for a in row.exception_asks] == [("AC-1", "CV-PY-001")]
+    assert [(a.criterion, a.rule) for a in row.exception_asks] == [("AC-2", "CV-PY-003")]
     approve_exception(settings, row.escalation_id, row.revision, "senior1", "ok")
 
     state = lanes.get_refine_state(settings, request_id)
     assert state.step == "req_checkpoint"
-    assert state.pending_record.exceptions[0].startswith("RX-1: CV-PY-001 allowed for AC-1")
-    assert "CV-PY-001" not in _bar(settings, request_id).note  # the conflict is allowed now
+    assert state.pending_record.exceptions[0].startswith("RX-1: CV-PY-003 allowed for AC-2")
+    assert "CV-PY-003" not in _bar(settings, request_id).note  # the conflict is allowed now
 
 
 def test_f5_a_failed_check_offers_try_again(settings):

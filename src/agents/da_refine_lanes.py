@@ -37,6 +37,12 @@ from agents.da_refine_checks import (
     refine_cap_reached,
     typed_criterion_ops,
 )
+from agents.da_refine_scope import (
+    changed_places,
+    keep_changed_conflicts,
+    keep_changed_gaps,
+    merged_notes,
+)
 from agents.da_rule_check_agent import COULD_NOT_RUN, run_rule_check
 from agents.da_understand_advice import advise, changed_matches
 from agents.da_understand_checks import developer_message_problem
@@ -483,8 +489,22 @@ def check_record(settings, request_id: str, record, client: LLMClient | None) ->
     result = run_rule_check(settings, record, rulebook, client)
     if not result.ran:
         return {"check_conflicts": [], "check_gaps": [], "check_failed": True}
-    kept = without_excepted(record, result.conflicts)
-    found = {"check_conflicts": kept, "check_gaps": result.gaps, "check_failed": False}
+    kept, gaps = without_excepted(record, result.conflicts), result.gaps
+    with open_db(settings.db_path) as conn:
+        old = read_confirmed_record(conn, request_id, _require_request(conn, request_id).version)
+    if old is not None:  # G24 V3: only what this edit touches is asked about
+        places = changed_places(diff_records(old, record))
+        kept = keep_changed_conflicts(kept, places)
+        gaps = keep_changed_gaps(gaps, record, places)
+        # G24 V2: Should fix and FYI conflicts are notes saved with v2, not questions.
+        notes = merged_notes(record, places, kept)
+        record = record.model_copy(update={"rule_notes": notes})
+    found = {
+        "check_conflicts": [c for c in kept if c.blocks],
+        "check_gaps": gaps,
+        "check_failed": False,
+        "pending_record": record,
+    }
     return {**found, "check_advice": _changed_advice(settings, request_id, record, client)}
 
 
@@ -542,7 +562,7 @@ def confirm_revision(
         request = _require_request(conn, request_id)
         state = _load_state(conn, request_id, base_revision)
         _require_step(state, STEP_REQ_CHECKPOINT)
-        record = state.pending_record
+        record = found.get("pending_record") or state.pending_record  # G24: with the new notes
         old = read_confirmed_record(conn, request_id, request.version)
         if record is None or old is None:
             raise RefineError("There is no proposed change to confirm.")

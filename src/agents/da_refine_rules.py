@@ -135,7 +135,7 @@ def perform_rule_button(
         tx.say("developer", label)
         if audit:
             tx.audit("developer", *audit)
-        tx.set(pending_record=record, **found)
+        tx.set(**{"pending_record": record, **found})  # found holds the record with its new notes
         _save(tx, base_revision)
 
 
