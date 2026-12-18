@@ -568,6 +568,7 @@ def _ask(
     check: Callable[[str], tuple[Any, list[str]]],
     context: BuildContext,
     step: str,
+    retry_example: str = "",
 ) -> AIResult:
     """Ask, check the reply, retry once with a note. Never raises for a bad reply or an AI that
     does not answer: the result says why and whether it was the code's fault."""
@@ -593,13 +594,14 @@ def _ask(
         write_rejected_reply(
             context.record.request_id, attempt, provider, model, problems, reply.text, step=step
         )
-        sent = prompt + _retry_note(problems)
+        sent = prompt + _retry_note(problems, retry_example)
     return AIResult(None, provider, model, MAX_ATTEMPTS, "bad_reply", problems=problems)
 
 
-def _retry_note(problems: list[str]) -> str:
+def _retry_note(problems: list[str], example: str = "") -> str:
     listed = "\n".join(f"- {problem}" for problem in problems)
     return (
         f"\n\nYour previous reply was not accepted, for these reasons:\n{listed}\n"
         "Reply again in the same format as before, fixing these problems."
+        + (f"\n\n{example}" if example else "")
     )

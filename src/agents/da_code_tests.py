@@ -7,7 +7,9 @@ code test file; the call itself is `write_code_tests`.
 """
 
 import ast
+import io
 import re
+import tokenize
 
 from agents.da_approach_agent import fill_template
 from agents.da_build_agent import (
@@ -28,10 +30,19 @@ from agents.da_build_checks import (
     module_of_path,
 )
 from agents.da_llm_client import LLMClient
+from da_logging import get_logger
 from pydantic_classes.da_build_models import Contract
 from pydantic_classes.da_rulebook_models import Policy
 
+logger = get_logger(__name__)
+
 CODE_TEST_LIMIT = 15
+RETRY_EXAMPLE = '''One method written the accepted way (Targets is the last line of the docstring):
+    def test_c1_empty_name_is_refused(self):
+        """Checks the empty name.
+        Targets: src/agents/x.py:validate empty name is refused"""
+        evidence(self, "empty name", "", "ValueError", "ValueError")
+        self.assertTrue(True)'''
 CODE_TESTS_PROMPT = DATA_FOLDER / "da_build_code_tests_prompt.md"
 CODE_TESTS_MARKER = "Task: write the code tests"
 NO_CODE_NOTE = "The reply held no code. Reply with the complete test file as Python code."
@@ -138,6 +149,54 @@ def keep_code_tests(new_text: str, old_source: str, keep_ids: set[str]) -> str:
     return head + new_text + "\n".join(lines) + "\n"
 
 
+def move_targets_comments(code: str) -> str:
+    """Fix G26 B2: some models write `# Targets: <file>:<name> <words>` as a comment inside the
+    method. Move it to the docstring's last line (made if there is none); the same checks then run.
+    Text that does not parse is returned as it is (the checks report the syntax error)."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return code
+    comments = {
+        token.start[0]: match.group(1)
+        for token in tokenize.generate_tokens(io.StringIO(code).readline)
+        if token.type == tokenize.COMMENT
+        and (match := re.match(r"#\s*Targets: (\S+:\w+ \S.*)$", token.string))
+    }
+    lines = code.split("\n")
+    moved = 0
+    # last method first, so the line numbers of the earlier ones stay true
+    for method in reversed(list(find_test_methods(tree).values())):
+        # a comment after the last statement is outside the method's own line range
+        last = method.end_lineno
+        body_indent = " " * method.body[0].col_offset
+        while last < len(lines) and re.match(rf"({body_indent}#.*)?$", lines[last]):
+            last += 1
+        found = [n for n in range(method.lineno, last + 1) if n in comments]
+        if not found or not code_test_id(method.name) or '"""' in comments[found[0]]:
+            continue
+        if _TARGETS.search(ast.get_docstring(method) or ""):
+            continue  # the docstring already names a target
+        first, line = method.body[0], found[0]
+        text = ast.get_docstring(method)
+        indent = " " * first.col_offset
+        if lines[line - 1].lstrip().startswith("#"):
+            del lines[line - 1]
+        else:  # a comment after code on the same line: cut only the comment
+            lines[line - 1] = lines[line - 1][: lines[line - 1].index("#")].rstrip()
+        has_doc = text is not None and isinstance(first, ast.Expr)
+        body = (text + "\n" if has_doc else "") + f"Targets: {comments[line]}"
+        new = [f'{indent}"""{body.splitlines()[0]}'] + [
+            f"{indent}{extra}" for extra in body.splitlines()[1:]
+        ]
+        new[-1] += '"""'
+        lines[first.lineno - 1 : first.end_lineno if has_doc else first.lineno - 1] = new
+        moved += 1
+    if moved:
+        logger.info("Build cleanup: %d `# Targets:` comment(s) moved into docstrings", moved)
+    return "\n".join(lines)
+
+
 def write_code_tests(
     client: LLMClient, context: BuildContext, contract: Contract, code_files: dict[str, str]
 ) -> AIResult:
@@ -145,12 +204,12 @@ def write_code_tests(
     prompt = build_code_tests_prompt(context, contract, code_files)
 
     def check(text: str):
-        code = clean_code_reply(text)
+        code = move_targets_comments(clean_code_reply(text))  # the moved text is what is saved
         if not code.strip():
             return None, [NO_CODE_NOTE]
         return code, find_code_test_problems(code, contract, context.policy)
 
-    return _ask(client, prompt, check, context, "build_code_tests")
+    return _ask(client, prompt, check, context, "build_code_tests", RETRY_EXAMPLE)
 
 
 # --- the fake provider (E13) ---

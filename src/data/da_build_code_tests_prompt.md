@@ -26,6 +26,7 @@ Rules:
   words>`, `test_c2_<short words>`, and so on in order, lower case, no gaps.
 - Each method has a docstring whose last line is `Targets: <file>:<function> <the branch or edge
   case in plain words>`, for example `Targets: src/agents/x.py:validate empty name is refused`.
+  Put Targets inside the docstring, not as a comment.
 - Use only `unittest`, `unittest.mock`, the Python standard library, and the names in the contract.
   Import the code under test the way the contract paths show: `src/agents/x.py` is imported as
   `from agents.x import name`.
