@@ -22,6 +22,8 @@ from callbacks.screen_callbacks.da_developer_assistant_page_callbacks import _wi
 from callbacks.screen_callbacks.da_question_popup_callbacks import perform_popup
 from db_table_functions.db_tbl_da_refine import RefineError
 from layouts.da_question_popup_layout import QUESTION_NEXT_ID
+from pydantic_classes.da_models import STATUS_ESCALATION, STATUS_REVISION
+from tests.da_build_play import chat
 from tests.da_refine_play import rev
 from tests.test_da_rule_check_versions import RuleClient, _at_v2_checkpoint
 
@@ -101,7 +103,7 @@ def test_g24_4_confirm_is_on_when_nothing_is_open(settings):
 def test_g24_9_the_card_is_drawn_from_the_saved_state_so_it_survives_a_reload(settings):
     request_id = _blocked(settings, BothClient())
 
-    page = _with_revision_card([], settings, request_id)  # a fresh draw, as after F5
+    page = _with_revision_card([], settings, request_id, STATUS_REVISION)  # a fresh draw, as F5
 
     text = json.dumps(page[-1].to_plotly_json(), default=str)
     assert "Question 1 of 2" in text
@@ -187,6 +189,36 @@ def test_g24_10_an_old_saved_checkpoint_is_read_into_the_card():
 
     assert [q.kind for q in questions] == ["conflict", "gap"]
     assert questions[0].key == "revision:conflict:AC-2:CV-PY-003"
+
+
+def test_no_card_is_drawn_while_the_request_waits_for_a_senior(settings):
+    request_id = _blocked(settings, BothClient())
+
+    assert _with_revision_card([], settings, request_id, STATUS_ESCALATION) == []
+
+
+def test_an_answer_from_an_old_screen_redraws_with_the_one_line_and_no_reload_text(settings):
+    request_id = _blocked(settings, BothClient())
+    key = revision_questions(lanes.get_refine_state(settings, request_id))[0].key
+    old = rev(settings, request_id) - 1
+    state = {"request_id": request_id, "refine_revision": old}
+
+    done = perform_popup(
+        settings, QUESTION_NEXT_ID, ASK_SENIOR, "Our team agreed this", state, 4, key
+    )
+
+    assert done == (5, "", "")
+    said = " ".join(chat(settings, request_id, "assistant"))
+    assert "out of date" in said.lower() and "reload" not in said.lower()
+
+
+def test_i_need_help_says_there_is_none_and_leaves_the_question_open(settings):
+    request_id = _blocked(settings, GapOnly())
+    key = revision_questions(lanes.get_refine_state(settings, request_id))[0].key
+
+    answer_revision_question(settings, request_id, rev(settings, request_id), key, NEED_HELP, "")
+
+    assert "no extra help" in chat(settings, request_id, "assistant")[-1]
 
 
 def test_the_card_next_button_routes_a_revision_key(settings):

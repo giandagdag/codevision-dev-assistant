@@ -6,6 +6,7 @@ same code the old numbered buttons used (`perform_rule_button`), so nothing new 
 """
 
 from dataclasses import replace
+from datetime import UTC, datetime
 
 from agents import da_refine_rules as rules
 from agents.da_question_popup import (
@@ -29,7 +30,8 @@ from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_refine import RefineError
 from pydantic_classes.da_refine_models import RefineState
 
-NOT_FOUND = "That question is not open any more. The latest questions are shown."
+NOT_FOUND = "That question is not open any more."
+HELP_LINE = "There is no extra help for this question here. Pick an answer, or type your own."
 # The action each answer stands for (the keys of `da_refine_rules.ACTIONS`).
 ACTION_OF = {
     USE_WORDING: "use",
@@ -76,8 +78,10 @@ def answer_revision_question(
     problem = answer_problem(questions[index], option, text)
     if problem:
         raise RefineError(problem)
-    if option == NEED_HELP:
-        return  # not an answer: the question stays open
+    if option == NEED_HELP:  # not an answer: the question stays open, and he is told so
+        now = datetime.now(UTC)
+        rules._say_only(settings, request_id, base_revision, NEED_HELP, HELP_LINE, now)
+        return
     rules.perform_rule_button(
         settings, request_id, base_revision, f"{rules.KEY_PREFIX}{ACTION_OF[option]}:{index + 1}",
         text, client,

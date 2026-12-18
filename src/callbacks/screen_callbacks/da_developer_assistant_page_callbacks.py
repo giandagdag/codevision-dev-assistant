@@ -566,11 +566,13 @@ def _with_approach_card(page: list, settings: Settings, request_id: str, approac
     return place_question_card(page, card, len(questions))
 
 
-def _with_revision_card(page: list, settings: Settings, request_id: str) -> list:
+def _with_revision_card(page: list, settings: Settings, request_id: str, status: str) -> list:
     """G24 V6: at the v2 checkpoint the conflicts and gaps of the revision use the same card, in
-    the same place, also after F5. It is stateless: always the first open question."""
+    the same place, also after F5. It is stateless: always the first open question. Only while the
+    request is in REVISION (the same test `get_refine_bar` makes): after Ask for an exception it
+    waits for a senior and nothing may change."""
     state = lanes.get_refine_state(settings, request_id)
-    if state is None or state.step != lanes.STEP_REQ_CHECKPOINT:
+    if state is None or state.step != lanes.STEP_REQ_CHECKPOINT or status != STATUS_REVISION:
         return page
     questions = revision_questions(state)
     if not questions:
@@ -659,7 +661,7 @@ def _draw_page(search: str | None, refresh: int | None):
                 page = [*(dmc.Text(text, c="red", mb="sm") for text in notices), *page]
                 if view.open_questions == 0:  # one card at a time: a package question comes first
                     page = _with_approach_card(page, settings, request_id, approach)
-                    page = _with_revision_card(page, settings, request_id)
+                    page = _with_revision_card(page, settings, request_id, status)
                 return _with_popup(page, settings, view)  # G13 K3: the package question
             # A requirement lane runs Discover again; the Refine bar replaces its buttons.
             lane_bar = get_refine_bar(settings, request_id)

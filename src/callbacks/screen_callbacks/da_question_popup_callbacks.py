@@ -24,7 +24,11 @@ from agents.da_question_popup import (
 from agents.da_refine_questions import answer_revision_question, revision_questions
 from agents.da_understand_answers import popup_back, popup_next
 from db_table_functions.da_db import DatabaseBusyError
-from db_table_functions.db_tbl_da_understand import UnderstandError, get_session
+from db_table_functions.db_tbl_da_understand import (
+    StaleRevisionError,
+    UnderstandError,
+    get_session,
+)
 from layouts.da_developer_assistant_page import BUSY_ID, MESSAGE_ID, REFRESH_ID, STATE_ID
 from layouts.da_question_popup_layout import (
     CARD_HIDDEN,
@@ -168,8 +172,11 @@ def _perform_popup(settings, trigger, option, text, state, refresh, key=""):
             return (refresh or 0) + 1, "", ""
         if (key or "").startswith(REVISION_PREFIX):  # G24 V6: a conflict or gap of a revision
             if trigger == QUESTION_NEXT_ID:  # Back is off: the card always shows the first one
-                rev = state.get("refine_revision", 0)
-                answer_revision_question(settings, request_id, rev, key, option or "", text or "")
+                rev, chosen, typed = state.get("refine_revision", 0), option or "", text or ""
+                try:
+                    answer_revision_question(settings, request_id, rev, key, chosen, typed)
+                except StaleRevisionError:  # G24 V4: redraw with the one chat line, no red text
+                    lanes.say_out_of_date(settings, request_id)
             return (refresh or 0) + 1, "", ""
         session = get_session(settings.db_path, request_id) if request_id else None
         if session is not None and session.package_issues:

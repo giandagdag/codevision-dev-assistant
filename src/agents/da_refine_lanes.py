@@ -369,8 +369,10 @@ def revise(
     plain = [op for op in plain if op.id not in typed_ids]
     unread = [i for i in unread if i not in typed_ids]
     typed = plain + typed
-    only_typed = typed_criterion_ops(correction)[1] or (
-        state.pending_source == "failed_check" and not correction and (plain or unread)
+    # Unread criteria: no AI call at all (option A): the AI's answer would be thrown away, and
+    # asking again with free words would only repeat the same line.
+    only_typed = typed_criterion_ops(correction)[1] or bool(unread) or (
+        state.pending_source == "failed_check" and not correction and plain
     )
     reply, error = RevisionReply() if only_typed else None, ""
     if not only_typed:
@@ -407,7 +409,8 @@ def revise(
             for criterion_id in unread:
                 tx.say(
                     "assistant",
-                    f"I could not read the actual result for {criterion_id}. Type the new result.",
+                    f"I could not read the actual result for {criterion_id}. Type the new "
+                    f"result, for example: Change {criterion_id} to: <the new result>.",
                 )
             tx.set(step=STEP_REQ_REVISE, pending_record=None, revise_unclear=True)
         elif proposed is None and technical:  # AI error or timeout: Try again stays

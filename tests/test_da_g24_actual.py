@@ -1,7 +1,10 @@
 """Fix G24 V1 (G24-1, G24-2): the After of "My edit is right" comes from the recorded Actual."""
 
+from types import SimpleNamespace
+
 import pytest
 
+from agents import da_refine_actual as actual
 from agents import da_refine_lanes as lanes
 from agents.da_refine_actual import after_from_actual
 from db_table_functions.da_db import open_db
@@ -81,8 +84,60 @@ def test_g24_1_no_readable_actual_asks_him_to_type_it_and_no_ai_writes_it(
 
     assert client.prompts == [] and state.step == "req_revise" and state.pending_record is None
     assert chat(settings, request_id, "assistant")[-1] == (
-        "I could not read the actual result for AC-1. Type the new result."
+        "I could not read the actual result for AC-1. Type the new result, "
+        "for example: Change AC-1 to: <the new result>."
     )
+
+
+def test_g24_1_free_words_after_an_unread_actual_do_not_call_the_ai_or_loop_silently(
+    settings, request_id, monkeypatch
+):
+    monkeypatch.setattr(lanes, "plain_after_ops", lambda conn, rid, record: ([], ["AC-1"]))
+    client = StubClient()
+    lanes.revise(settings, request_id, rev(settings, request_id), client=client)
+
+    lanes.revise(
+        settings,
+        request_id,
+        rev(settings, request_id),
+        correction="It should print NO",
+        client=client,
+    )
+
+    assert client.prompts == []
+    assert "Change AC-1 to:" in chat(settings, request_id, "assistant")[-1]  # the format is named
+
+
+def _evidence(expected, actual, match=False, cut=False):
+    return SimpleNamespace(expected=expected, actual=actual, match=match, cut=cut)
+
+
+def _plain_ops(monkeypatch, evidence, then="print 'INVALID INPUT'", items=("AC-1",)):
+    """plain_after_ops itself, run on stored-shape data (the DB reads are replaced)."""
+    failures = [SimpleNamespace(test_id=f"T-{i}", criterion_id=c) for i, c in enumerate(items, 1)]
+    rounds = [SimpleNamespace(failure_report=SimpleNamespace(items=failures))]
+    monkeypatch.setattr(
+        actual, "read_build_state", lambda conn, rid: SimpleNamespace(build_number=1)
+    )
+    monkeypatch.setattr(actual, "read_rounds", lambda conn, rid, number: rounds)
+    monkeypatch.setattr(actual, "latest_evidence", lambda rounds: evidence)
+    record = SimpleNamespace(acceptance_criteria=[SimpleNamespace(id=c, then=then) for c in items])
+    return actual.plain_after_ops(None, "CVDA-2026-0001", record)
+
+
+def test_g24_1_the_real_actual_gives_the_after(monkeypatch):
+    ops, unread = _plain_ops(monkeypatch, {"T-1": [_evidence("'INVALID INPUT'", "'REJECTED'")]})
+
+    assert unread == [] and [(o.id, o.then) for o in ops] == [("AC-1", "print 'REJECTED'")]
+
+
+def test_g24_1_cut_several_or_missing_evidence_is_unread(monkeypatch):
+    cut = {"T-1": [_evidence("'INVALID INPUT'", "'REJ", cut=True)]}
+    several = {"T-1": [_evidence("'INVALID INPUT'", "'A'"), _evidence("'INVALID INPUT'", "'B'")]}
+
+    assert _plain_ops(monkeypatch, cut) == ([], ["AC-1"])
+    assert _plain_ops(monkeypatch, several) == ([], ["AC-1"])
+    assert _plain_ops(monkeypatch, {}) == ([], ["AC-1"])
 
 
 def test_g24_2_after_my_edit_is_right_the_lane_reason_is_not_in_the_chat(settings):

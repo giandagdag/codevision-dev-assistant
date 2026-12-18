@@ -43,6 +43,8 @@ def test_g24_9_the_card_after_a_reload_has_no_numbered_buttons(_chromium, settin
     count = len(lanes.get_refine_state(settings, request_id).check_conflicts) + len(
         lanes.get_refine_state(settings, request_id).check_gaps
     )
+    # 2 conflicts and 3 gaps come in; V3 keeps only those tied to a changed criterion (now 3)
+    assert count == 3
     context, page = _open(_chromium, f"{serve()}/?request={request_id}", "")
     try:
         page.get_by_text(f"Question 1 of {count}").wait_for(timeout=WAIT_MS)

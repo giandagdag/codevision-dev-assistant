@@ -213,6 +213,20 @@ The plan review cap (1 fix round) is used, so the plan is not approved yet. Prop
   uses 2 conflicts and 3 gaps. `tests/da_old_shapes.py` gains `old_checkpoint_refine_state` (the
   numbered-button era state), read by a test in `test_da_g24_card.py`.
 
+- Gian answered #177: V1 fallback Option A (type the result), as built; and #176: V3 option A and V4
+  option A. The plan review is closed (round 2 answers built).
+- Red first (reviewer round 1): the V1 to V5 tests were written together with each step's code and I did
+  not save a failing run for each of them, so there is no pasted red result. Reason: steps 1 to 3 were
+  built before this rule was checked against the plan. The V4 cause is shown by the old stale-window test
+  that was changed on purpose (`test_da_refine_callbacks.py`); the rest is covered by the new tests.
+- Code review round 1 (5 Must fix) answered: `plain_after_ops` now has tests on stored-shape data (the
+  real function, DB reads replaced; cut, several lines, no evidence); a stale answer on the revision card
+  redraws with the one chat line; the card is drawn only in REVISION (not while a senior decides);
+  with an unread Actual the AI is never called, and the line names the format "Change AC-n to: ...".
+  Also: "I need help" on a revision question says there is no extra help, `NOT_FOUND` no longer claims a
+  redraw, CLAUDE.md "Current phase" updated. Left as is: the chat line shows the whole old and new Then
+  (the spec's `'<old>'`); G24-9 builds 2 conflicts and 3 gaps but V3 keeps 3 of them, so the test pins 3.
+
 ## Known risks
 - V6 is the largest piece (a third source for the card). Kept small by reusing
   `perform_rule_button` for every answer.
