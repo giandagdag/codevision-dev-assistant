@@ -12,9 +12,16 @@ from dash import Input, Output, State, ctx, no_update
 from dash.exceptions import PreventUpdate
 
 from agents import da_approach_flow as approach_flow
+from agents import da_refine_lanes as lanes
 from agents.da_ai_lock import locked_call
 from agents.da_approach_questions import approach_questions
-from agents.da_question_popup import APPROACH_PREFIX, find_question, popup_questions
+from agents.da_question_popup import (
+    APPROACH_PREFIX,
+    REVISION_PREFIX,
+    find_question,
+    popup_questions,
+)
+from agents.da_refine_questions import answer_revision_question, revision_questions
 from agents.da_understand_answers import popup_back, popup_next
 from db_table_functions.da_db import DatabaseBusyError
 from db_table_functions.db_tbl_da_understand import UnderstandError, get_session
@@ -159,6 +166,11 @@ def _perform_popup(settings, trigger, option, text, state, refresh, key=""):
                     settings, request_id, key, option or "", text or "", revision
                 )
             return (refresh or 0) + 1, "", ""
+        if (key or "").startswith(REVISION_PREFIX):  # G24 V6: a conflict or gap of a revision
+            if trigger == QUESTION_NEXT_ID:  # Back is off: the card always shows the first one
+                rev = state.get("refine_revision", 0)
+                answer_revision_question(settings, request_id, rev, key, option or "", text or "")
+            return (refresh or 0) + 1, "", ""
         session = get_session(settings.db_path, request_id) if request_id else None
         if session is not None and session.package_issues:
             # G13 K3: on the build screen the page revision is the build's, not the conversation's
@@ -178,6 +190,9 @@ def box_for_option(settings, state, option, key=""):
     request_id = (state or {}).get("request_id")
     if (key or "").startswith(APPROACH_PREFIX):  # G17 A1: the questions come from Approach
         questions = approach_questions(approach_flow.get_card_state(settings, request_id))
+        index = find_question(questions, key, 0) if questions else -1
+    elif (key or "").startswith(REVISION_PREFIX):  # G24 V6
+        questions = revision_questions(lanes.get_refine_state(settings, request_id))
         index = find_question(questions, key, 0) if questions else -1
     else:
         session = get_session(settings.db_path, request_id)

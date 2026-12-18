@@ -21,6 +21,7 @@ from agents import da_build_flow as build_flow
 from agents import da_build_runner as build_runner
 from agents import da_enhance_flow as enhance_flow
 from agents import da_enhance_help as enhance_help
+from agents import da_refine_lanes as lanes
 from agents import da_safety_net_flow as net_flow
 from agents import da_safety_net_runner as net_runner
 from agents import da_tester_flow as tester_flow
@@ -43,6 +44,7 @@ from agents.da_inbox import pill_notes
 from agents.da_part_guard import guarded
 from agents.da_question_popup import popup_questions
 from agents.da_refine_actions import get_refine_bar
+from agents.da_refine_questions import revision_questions
 from agents.da_refine_screen import (
     get_history,
     get_refine_build_panel,
@@ -564,6 +566,22 @@ def _with_approach_card(page: list, settings: Settings, request_id: str, approac
     return place_question_card(page, card, len(questions))
 
 
+def _with_revision_card(page: list, settings: Settings, request_id: str) -> list:
+    """G24 V6: at the v2 checkpoint the conflicts and gaps of the revision use the same card, in
+    the same place, also after F5. It is stateless: always the first open question."""
+    state = lanes.get_refine_state(settings, request_id)
+    if state is None or state.step != lanes.STEP_REQ_CHECKPOINT:
+        return page
+    questions = revision_questions(state)
+    if not questions:
+        return page
+    card = question_modal(questions, 0, {})
+    chat = chat_box_of(page)
+    if chat is None:
+        return [*page, card]
+    return place_question_card(page, card, len(questions))
+
+
 def _draw_page(search: str | None, refresh: int | None):
     settings = get_settings()
     params = parse_qs((search or "").lstrip("?"))
@@ -641,6 +659,7 @@ def _draw_page(search: str | None, refresh: int | None):
                 page = [*(dmc.Text(text, c="red", mb="sm") for text in notices), *page]
                 if view.open_questions == 0:  # one card at a time: a package question comes first
                     page = _with_approach_card(page, settings, request_id, approach)
+                    page = _with_revision_card(page, settings, request_id)
                 return _with_popup(page, settings, view)  # G13 K3: the package question
             # A requirement lane runs Discover again; the Refine bar replaces its buttons.
             lane_bar = get_refine_bar(settings, request_id)

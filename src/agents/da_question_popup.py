@@ -47,6 +47,7 @@ CONFLICT, GAP, DECISION, ADVICE = "conflict", "gap", "decision", "advice"
 HELP_CHOICE = "I need help deciding"
 NEED_HELP = "I need help"  # G13 Q4: on every question
 APPROACH_PREFIX = "approach:"  # G17 A1: the key prefix of a design-choice question
+REVISION_PREFIX = "revision:"  # G24 V6: the key prefix of a conflict or gap of a revision
 
 
 @dataclass(frozen=True)

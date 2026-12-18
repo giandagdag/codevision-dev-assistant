@@ -27,6 +27,7 @@ from agents import da_refine_owntest as owntest
 from agents import da_refine_picks as picks
 from agents import da_refine_revision as revision
 from agents import da_refine_rules as rules
+from agents.da_disabled_reasons import REVISION_ANSWER_FIRST
 from agents.da_discover_flow import (
     CONFIRM_OPTION,
     ESCALATE_OPTION,
@@ -205,8 +206,14 @@ def get_refine_bar(settings, request_id: str) -> RefineBox:
     if step in LANE_STEPS:
         box = _lane_bar(step, request.status, rev, state)
         if step == lanes.STEP_REQ_CHECKPOINT and state and request.status == STATUS_REVISION:
-            box.buttons = [*rules.rule_buttons(state), *box.buttons]  # F5: conflicts and gaps
-            box.note = "\n".join(part for part in (box.note, rules.rule_note(state)) if part)
+            # G24 V6: conflicts and gaps are on the question card; only Try again, the could-not-run
+            # line and the advice lines stay here. V5: Confirm v2 is off while a question is open.
+            box.buttons = [*rules.checkpoint_buttons(state), *box.buttons]
+            lines = [box.note, rules.checkpoint_note(state)]
+            if any(rules.open_items(state)):
+                box.disabled_keys.append("confirm_v2")
+                lines.append(REVISION_ANSWER_FIRST)
+            box.note = "\n".join(part for part in lines if part)
         return box
     mode = workspace.mode if workspace else "picker"
     box = get_refine_box(settings, request_id, request.status, build.step, mode)

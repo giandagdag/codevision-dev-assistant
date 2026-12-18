@@ -9,6 +9,7 @@ from agents import da_refine_rules as rules
 from agents import da_understand_flow as flow
 from agents.da_llm_client import LLMClientError, LLMReply
 from agents.da_refine_actions import get_refine_bar
+from agents.da_refine_questions import revision_questions
 from agents.da_rule_check_agent import COULD_NOT_RUN
 from agents.da_rule_exception_actions import approve_exception
 from agents.da_understand_flow import OLDER_REQUEST_NOTE
@@ -157,8 +158,9 @@ def test_f5_g9_6_a_conflict_shows_its_buttons_and_wording_clears_it(settings):
     request_id = _at_v2_checkpoint(settings)
     _blocked(settings, request_id, RuleClient())
 
-    assert _keys(settings, request_id)[:3] == ["rc:use:1", "rc:change:1", "rc:ask:1"]
-    assert "CV-PY-003" in _bar(settings, request_id).note
+    # G24 V6: the conflict is a question on the card, not numbered buttons or a note
+    assert not [k for k in _keys(settings, request_id) if k.startswith("rc:")]
+    assert "CV-PY-003" in revision_questions(lanes.get_refine_state(settings, request_id))[0].text
 
     _press(settings, request_id, "rc:use:1", client=RuleClient(conflict=False))
 
@@ -171,7 +173,7 @@ def test_f5_g9_6_a_conflict_shows_its_buttons_and_wording_clears_it(settings):
 def test_f5_a_gap_gets_add_change_and_not_needed(settings):
     request_id = _at_v2_checkpoint(settings)
     _blocked(settings, request_id, GapClient())
-    assert _keys(settings, request_id)[:3] == ["rc:add:1", "rc:change:1", "rc:no:1"]
+    assert not [k for k in _keys(settings, request_id) if k.startswith("rc:")]  # G24 V6: card
 
     before = len(lanes.get_refine_state(settings, request_id).pending_record.acceptance_criteria)
     _press(settings, request_id, "rc:add:1", client=RuleClient(conflict=False))

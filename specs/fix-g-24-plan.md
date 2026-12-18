@@ -196,6 +196,16 @@ The plan review cap (1 fix round) is used, so the plan is not approved yet. Prop
   test in `test_da_refine_callbacks.py`, and the three "raises RefineError" tests plus `_blocked` in
   `test_da_rule_check_versions.py` (now they read the saved state).
 
+- Step 4 done (V6, G24-4, G24-9 logic): new `da_refine_questions.py` (keys `revision:`, one question per
+  conflict then gap, answers go through `perform_rule_button`, new action `own` for My own answer).
+  `get_refine_bar` no longer draws the numbered rows or the conflict paragraph; it keeps Try again, the
+  could-not-run line and the advice lines (M2), greys Confirm v2 via `disabled_keys` and adds
+  "Answer the questions above first.". The card is drawn by `_with_revision_card` (also after F5) and
+  routed in `da_question_popup_callbacks`. "I need help" is a quiet no-op here (no AI help text; named
+  in the PR). Batches: tests/ops 710; a* 925 pass 1 skip; b-f 1036 pass 2 xpass (one xfail now xpasses,
+  not touched by G24); g-q 1114 pass after rewording `NOT_FOUND` (it said "reload", V4 search test);
+  r-z 1821 pass after 2 old tests changed on purpose (V6: no numbered buttons).
+
 ## Known risks
 - V6 is the largest piece (a third source for the card). Kept small by reusing
   `perform_rule_button` for every answer.
