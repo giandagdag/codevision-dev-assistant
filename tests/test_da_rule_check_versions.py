@@ -58,12 +58,13 @@ def _at_v2_checkpoint(settings):
 def test_g9_6_a_conflict_stops_the_new_version_and_nothing_is_saved(settings):
     request_id = _at_v2_checkpoint(settings)
 
-    with pytest.raises(RefineError) as error:
-        lanes.confirm_revision(
-            settings, request_id, rev(settings, request_id), client=RuleClient()
-        )
+    # G24 V4: a blocked confirm saves the items and returns; nothing is raised or shown in red
+    blocked = lanes.confirm_revision(
+        settings, request_id, rev(settings, request_id), client=RuleClient()
+    )
 
-    assert "CV-PY-003" in str(error.value)
+    assert blocked.step == "req_checkpoint"
+    assert [c.rule for c in blocked.check_conflicts] == ["CV-PY-003"]
     state = lanes.confirm_revision(
         settings, request_id, rev(settings, request_id), client=RuleClient(conflict=False)
     )
@@ -80,23 +81,23 @@ def test_f1d_a_gap_stops_the_new_version_too(settings):
             return LLMReply(text=json.dumps({"conflicts": [], "uncovered": [gap]}),
                             provider="fake", model="fake")  # fmt: skip
 
-    with pytest.raises(RefineError) as error:
-        lanes.confirm_revision(
-            settings, request_id, rev(settings, request_id), client=GapClient()
-        )
+    state = lanes.confirm_revision(
+        settings, request_id, rev(settings, request_id), client=GapClient()
+    )
 
-    assert "Gap: empty file uploaded. What then?" in str(error.value)
+    assert state.step == "req_checkpoint"
+    assert [g.case for g in state.check_gaps] == ["empty file uploaded"]
 
 
 def test_a_failed_check_blocks_the_new_version(settings):
     request_id = _at_v2_checkpoint(settings)
 
-    with pytest.raises(RefineError) as error:
-        lanes.confirm_revision(
-            settings, request_id, rev(settings, request_id), client=RuleClient(fail=True)
-        )
+    state = lanes.confirm_revision(
+        settings, request_id, rev(settings, request_id), client=RuleClient(fail=True)
+    )
 
-    assert COULD_NOT_RUN in str(error.value)
+    assert state.step == "req_checkpoint" and state.check_failed
+    assert COULD_NOT_RUN in lanes.check_lines({**state.model_dump(), "check_failed": True})
 
 
 def test_an_older_request_shows_that_the_check_did_not_run(settings):
@@ -146,8 +147,10 @@ def _audited(settings, request_id, event_type):
 
 
 def _blocked(settings, request_id, client):
-    with pytest.raises(RefineError):
-        lanes.confirm_revision(settings, request_id, rev(settings, request_id), client=client)
+    state = lanes.confirm_revision(
+        settings, request_id, rev(settings, request_id), client=client
+    )
+    assert state.step == "req_checkpoint"  # G24 V4: blocked, nothing raised
 
 
 def test_f5_g9_6_a_conflict_shows_its_buttons_and_wording_clears_it(settings):

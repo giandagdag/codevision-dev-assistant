@@ -466,7 +466,9 @@ def _with_build_revision(function: Callable) -> Callable[[_Call], Outcome]:
 
 def _confirm_v2(call: _Call) -> Outcome:
     s, r = call.settings, call.request_id
-    lanes.confirm_revision(s, r, call.refine_revision)
+    state = lanes.confirm_revision(s, r, call.refine_revision)
+    if state.step != lanes.STEP_REQ_DISCOVER:  # G24 V4/V5: blocked or repeated, nothing to chain
+        return Outcome()
     return _chain(call, lambda: revision.run_discover(s, r, call.rr()))
 
 

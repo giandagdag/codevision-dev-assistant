@@ -185,6 +185,17 @@ The plan review cap (1 fix round) is used, so the plan is not approved yet. Prop
   The Understand gap check `gap_answered_by_criterion` uses the gap's case words only (the question
   is generic), a change from the wording above.
 
+- Step 3 done: `confirm_revision` saves the check result and returns (no raise); a repeat confirm
+  once the step is `req_discover` returns unchanged; `_confirm_v2` chains Discover only when the step
+  moved on (M1). `handle_refine_button` catches `StaleRevisionError`: redraw, plus the chat line
+  `OUT_OF_DATE_LINE` unless it was a Confirm v2 after the step moved on (V5). `AiBusyError` on
+  Confirm v2 is a quiet no-op (S1). The Refine buttons get `running=` with
+  `{"type": REFINE_TYPE, "index": ALL}` and `disabled` True/False. **Not proven in a browser** (step 5):
+  Dash may set `disabled` back to False on a button the server drew disabled; the engine still
+  refuses a blocked button, so this is cosmetic. Old tests changed on purpose (V4): the stale-window
+  test in `test_da_refine_callbacks.py`, and the three "raises RefineError" tests plus `_blocked` in
+  `test_da_rule_check_versions.py` (now they read the saved state).
+
 ## Known risks
 - V6 is the largest piece (a third source for the card). Kept small by reusing
   `perform_rule_button` for every answer.

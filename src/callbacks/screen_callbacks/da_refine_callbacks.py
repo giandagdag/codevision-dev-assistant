@@ -12,7 +12,8 @@ from dash import ALL, Input, Output, State, ctx, no_update
 from dash.exceptions import PreventUpdate
 
 from agents import da_build_runner as build_runner
-from agents.da_ai_lock import ai_turn
+from agents import da_refine_lanes as lanes
+from agents.da_ai_lock import AiBusyError, ai_turn
 from agents.da_refine_actions import (
     SHOWN_CHAIN_ERRORS,
     Outcome,
@@ -20,6 +21,7 @@ from agents.da_refine_actions import (
     perform_refine,
 )
 from agents.da_refine_describe import describe_for_box
+from db_table_functions.db_tbl_da_understand import StaleRevisionError
 from layouts.da_build_panel import ADD_CASE_FIELD_TYPE, ADD_CASE_TYPE
 from layouts.da_developer_assistant_page import (
     BUSY_ID,
@@ -34,6 +36,9 @@ from layouts.da_refine_panels import CONFLICT_PICK_TYPE
 
 SHOWN_ERRORS = SHOWN_CHAIN_ERRORS  # AiBusyError is an UnderstandError, so it is shown too
 BUSY = [(Output(BUSY_ID, "style"), {"display": "block"}, {"display": "none"})]
+CONFIRM_KEY = "confirm_v2"
+# G24 V5: the Refine buttons are greyed while a click runs, so a second click cannot start.
+GREYED = [*BUSY, (Output({"type": REFINE_TYPE, "index": ALL}, "disabled"), True, False)]
 
 
 def run_refine(settings, key: str, state: dict, text: str = "", arg: str = "") -> str:
@@ -61,9 +66,27 @@ def handle_refine_button(settings, trigger, clicks_value, state, refresh, text="
     try:
         with ai_turn(state.get("request_id")):
             message = run_refine(settings, trigger["index"], state, text or "")
+    except StaleRevisionError:
+        return _redraw_stale(settings, trigger["index"], state, refresh)
+    except AiBusyError as error:
+        if trigger["index"] == CONFIRM_KEY:  # G24 V5: a second Confirm v2 while one runs is ignored
+            return no_update, no_update
+        return no_update, str(error)
     except SHOWN_ERRORS as error:
         return no_update, str(error)
     return (refresh or 0) + 1, message
+
+
+def _redraw_stale(settings, key: str, state: dict, refresh):
+    """G24 V4 and V5: the screen was older than the server. Redraw the latest state. A Confirm v2
+    that arrives after the version was saved (the step moved on) is a double click: no line. Any
+    other old click gets one chat line, never the red stale-window text."""
+    request_id = state.get("request_id")
+    now = lanes.get_refine_state(settings, request_id)
+    moved_on = key == CONFIRM_KEY and now is not None and now.step != lanes.STEP_REQ_CHECKPOINT
+    if not moved_on:
+        lanes.say_out_of_date(settings, request_id)
+    return (refresh or 0) + 1, ""
 
 
 def handle_conflict_pick(settings, trigger, clicks_value, state, refresh):
@@ -160,7 +183,7 @@ def register_da_refine_callbacks(app, current_settings) -> None:
         State(STATE_ID, "data"),
         State(REFRESH_ID, "data"),
         State(TEXT_ID, "value"),
-        running=BUSY,
+        running=GREYED,
         prevent_initial_call=True,
     )(on_refine_button)
     app.callback(

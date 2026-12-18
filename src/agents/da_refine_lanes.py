@@ -106,6 +106,7 @@ LANE_LABELS = {
     "bug": "It's not working as agreed",
 }
 CANCEL_LABEL = "Cancel"
+OUT_OF_DATE_LINE = "The screen was out of date. Here is the latest."
 CONFIRM_V2_LABEL = "Confirm v2"
 CANCEL_REVISION_LABEL = "Cancel revision"
 CORRECT_LABEL = "Correct something"
@@ -549,15 +550,20 @@ def confirm_revision(
 ) -> RefineState:
     """Confirm v2: save the next record version (same CVDA number) and hand over to Discover."""
     now = now or datetime.now(UTC)
+    with open_db(settings.db_path) as conn:
+        ensure_build_tables(conn)
+        seen = _load_state(conn, request_id, base_revision)
+    if seen.step == STEP_REQ_DISCOVER:  # G24 V5: this version is already saved; a repeat is ignored
+        return seen
     problems, found = _rule_problems(settings, request_id, base_revision, client)
     if problems:
-        with _write(settings.db_path) as conn:  # keep the items: the screen draws their buttons
+        # G24 V4: save the items and return. Raising here left the screen on the old revision, so
+        # the next click was refused as out of date. The screen redraws and shows the items.
+        with _write(settings.db_path) as conn:
             request = _require_request(conn, request_id)
             tx = RefineTx(conn, request, _load_state(conn, request_id, base_revision), now)
             tx.set(**found)
-            _save(tx, base_revision)
-        listed = "\n".join(f"- {line}" for line in problems)
-        raise RefineError(f"Before you can confirm, these items need attention:\n{listed}")
+            return _save(tx, base_revision)
     with _write(settings.db_path) as conn:
         request = _require_request(conn, request_id)
         state = _load_state(conn, request_id, base_revision)
@@ -638,6 +644,18 @@ def cancel(
 
 
 # --- helpers ---
+
+
+def say_out_of_date(settings, request_id: str, now: datetime | None = None) -> None:
+    """G24 V4: a click came from a screen older than the server. The screen is redrawn by the
+    caller; this adds the one chat line that says so. It is saved on the server's own revision."""
+    with _write(settings.db_path) as conn:
+        request = _require_request(conn, request_id)
+        current = read_refine_revision(conn, request_id)
+        state = _load_state(conn, request_id, current)
+        tx = RefineTx(conn, request, state, now or datetime.now(UTC))
+        tx.say("assistant", OUT_OF_DATE_LINE)
+        _save(tx, current)
 
 
 @contextmanager
