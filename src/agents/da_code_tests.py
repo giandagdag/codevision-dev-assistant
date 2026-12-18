@@ -30,6 +30,10 @@ from agents.da_build_checks import (
     module_of_path,
 )
 from agents.da_llm_client import LLMClient
+from agents.da_test_report import (  # noqa: F401  (also used by the build loop)
+    BUILD_STANDS,
+    CODE_TESTS_AFTER_B,
+)
 from da_logging import get_logger
 from pydantic_classes.da_build_models import Contract
 from pydantic_classes.da_rulebook_models import Policy
@@ -49,9 +53,6 @@ NO_CODE_NOTE = "The reply held no code. Reply with the complete test file as Pyt
 _METHOD = re.compile(r"^test_c(\d+)_[a-z0-9]+(_[a-z0-9]+)*$")
 _TARGETS = re.compile(r"^Targets: (\S+):(\w+) \S", re.MULTILINE)
 _CONTRACT_LINE = re.compile(r"^- (src/\S+\.py): (?:function|class) (\w+)\(", re.MULTILINE)
-
-
-CODE_TESTS_AFTER_B = "Code tests run only after the requirement tests pass."
 
 
 def code_tests_reason(problems: list[str], message: str = "") -> str:

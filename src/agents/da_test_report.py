@@ -12,6 +12,8 @@ from agents.da_load_errors import hide_sandbox, load_failed_text
 from pydantic_classes.da_build_models import LoadError, TestOutcome
 
 NO_EVIDENCE = "Evidence not recorded"
+CODE_TESTS_AFTER_B = "Code tests run only after the requirement tests pass."
+BUILD_STANDS = "The build stands on the requirement tests."
 ASTERISK_LEGEND = "* a negative scenario: the test passes when the code refuses or fails safely."
 
 # (section key, title, test id letter). Section 3 is for Enhance only (D1-14).
@@ -58,7 +60,20 @@ def report_summary_line(rounds) -> str:
         dropped = len(last.dropped_code_tests)
         line += f" Against the code: {done} of {len(last.code_tests.tests)} passed"
         line += f", {dropped} dropped." if dropped else "."
+    else:  # Fix G26: never silent
+        line += f" Against the code: no tests. {code_tests_missing_text(last)}"
     return line
+
+
+def code_tests_missing_text(last) -> str:
+    """Why a round has no code tests, in plain words (Fix G26, B3). "" when it has them."""
+    if last.code_tests is not None:
+        return ""
+    if not last.layer_b.ok:
+        return CODE_TESTS_AFTER_B
+    if last.code_tests_note:
+        return f"{last.code_tests_note} {BUILD_STANDS}"
+    return "Reason not recorded: build before G26."
 
 
 def evidence_note(outcome: TestOutcome, test_text: str) -> str:

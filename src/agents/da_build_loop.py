@@ -49,6 +49,7 @@ from agents.da_build_flow import (
 from agents.da_check_words import MISSING_LIBRARY_TEXT, is_system_message, testing_files_line
 from agents.da_code_judge import WRONG_TEST, failing_code_tests, judge_code_tests
 from agents.da_code_tests import (
+    BUILD_STANDS,
     CODE_TESTS_AFTER_B,
     code_tests_reason,
     keep_code_tests,
@@ -942,7 +943,8 @@ class _Run:
             dropped = self._judge(code, text, ran)
         with self._turn() as tx:
             if ran is None:
-                text, state = "Code tests could not be written this round", "failed"
+                text = f"Code tests could not be written this round. {note} {BUILD_STANDS}"
+                state = "failed"
             else:
                 text = f"Code tests: {ran.passed} of {len(ran.tests)} passed"
                 state = "done"
