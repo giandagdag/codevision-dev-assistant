@@ -64,4 +64,9 @@ all its findings are FYI, while the table says "Passed, 4 FYI". Ask Gian in the 
 - Merge-check rounds (da_build_loop.py:1324, 1351) pass Layer B without code tests: added to issue #182 as a wording question; until answered they show the "reason not recorded" text only if Layer B passed and note is "".
 - PR body: "Passed, 4 FYI" keeps the state colour (red) as the spec says value only; reason_line mismatch.
 
+## Progress
+- Step 0 done. Step 1 done: red (5 of 7 new tests failed, `write_code_tests` refused the comment form twice), then 21 pass with `tests/test_da_code_tests.py`.
+- Step 5 (B4) built early because steps 2 to 4 wait on #182: red was ImportError on `check_result_text`; now `tests/test_da_g26_check_word.py` 4 pass, plus g5_b3_b4, tests_tab_report, test_report, d1_review_fixes, load_errors_report green. Helper `check_result_text` in `da_tester_review.py`; tab, report view ("text" key) and PDF use it.
+- Steps 2 to 4 remain, WAITING #182. Full pytest batches run before code review.
+
 ## Test results (to fill)

@@ -461,6 +461,22 @@ def check_results(findings: list[Finding], zones: list[str], ran_ai: bool) -> li
     return rows
 
 
+_STATE_WORD = {"passed": "Passed", "failed": "Failed", "warning": "Warning", "not_run": "Not run"}
+
+
+def check_result_text(check: CheckResult, findings: list[Finding]) -> str:
+    """The Result word of a check row (Tests tab and PDF). Fix G26 B4: a failed check whose kept
+    findings are all FYI reads "Passed, 4 FYI". Worked out when drawn; the saved state is not
+    changed (the label logic reads it)."""
+    mine = [item for item in findings if item.kept and item.check == check.number]
+    if check.state == "failed" and mine and all(item.severity == "fyi" for item in mine):
+        return f"Passed, {len(mine)} FYI"
+    text = _STATE_WORD[check.state]
+    if check.state in ("failed", "warning") and check.findings:
+        text += f" ({check.findings})"
+    return text
+
+
 # --- what the Generator gets for a Must fix round (spec section 7) ---
 
 

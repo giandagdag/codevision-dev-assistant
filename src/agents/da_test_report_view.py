@@ -9,7 +9,7 @@ import sys
 
 from agents.da_code_tests import targets_of
 from agents.da_test_report import build_report, case_id_of
-from agents.da_tester_review import reason_line
+from agents.da_tester_review import check_result_text, reason_line
 from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_approach import (
     ensure_approach_tables,
@@ -82,7 +82,11 @@ def get_report(settings, request_id: str, build_number: int) -> dict | None:
         "ran_where": f"CodeVision server sandbox, Python {sys.version.split()[0]}",
         "label": (review.label if review and review.label else run.label),
     }
-    checks = [c.model_dump() for c in review.checks] if review else []
+    checks = (
+        [{**c.model_dump(), "text": check_result_text(c, review.findings)} for c in review.checks]
+        if review
+        else []
+    )  # G26 B4: "text" is the Result word the PDF prints
     findings = [f.model_dump() for f in review.findings if f.kept] if review else []
     # B3 reason line; an approximation of the Tests tab (every kept Must fix counts as open).
     header["reason"] = reason_line(

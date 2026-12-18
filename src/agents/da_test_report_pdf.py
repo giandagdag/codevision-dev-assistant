@@ -79,7 +79,7 @@ def report_pdf(report: dict) -> bytes:
             pdf.paragraph(f"- {name}")
     pdf.heading("The Tester's checks")
     pdf.table([("#", 6), ("Check", 54), ("Result", 20), ("Findings", 20)],
-              [[str(c["number"]), c["name"], c["state"], str(c["findings"])]
+              [[str(c["number"]), c["name"], c.get("text", c["state"]), str(c["findings"])]
                for c in report["checks"]])  # fmt: skip
     if report["findings"]:
         pdf.heading("Findings")
