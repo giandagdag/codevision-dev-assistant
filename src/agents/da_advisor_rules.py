@@ -9,7 +9,13 @@ import re
 
 from agents.da_advisor_checks import FORMAT_WORDS, KIND_FORMAT, HowMatch
 from agents.da_approach_checks import library_name
-from agents.da_rule_conflicts import _library_refused, _named_libraries, texts_of
+from agents.da_rule_conflicts import (
+    _EVIDENCE_FILLER,
+    _bag,
+    _library_refused,
+    _named_libraries,
+    texts_of,
+)
 from da_logging import get_logger
 from pydantic_classes.da_advice_models import ADVICE_LIMIT, AdviceItem
 from pydantic_classes.da_request_record_models import RequestRecord
@@ -138,6 +144,19 @@ def _contradicts_a_rule(
     )
 
 
+def _stems(text: str) -> frozenset[str]:
+    """Content words cut to 6 letters, so "configurable" and "configuration" are one word."""
+    return frozenset(
+        w[:6] for w in _bag(text) if len(w) >= 3 and w not in _EVIDENCE_FILLER and not w.isdigit()
+    )
+
+
+def _out_of_scope(item: AdviceItem, record: RequestRecord) -> bool:
+    """G25 A1: every content word of the suggestion sits in one out-of-scope line."""
+    wanted = _stems(item.suggest)
+    return bool(wanted) and any(wanted <= _stems(line) for line in record.out_of_scope)
+
+
 def keep_real_advice(
     items: list[AdviceItem], record: RequestRecord, rulebook: Rulebook, matches: list[HowMatch]
 ) -> list[AdviceItem]:
@@ -177,4 +196,8 @@ def final_advice(
         for item in keep_real_advice(from_ai, record, rulebook, matches)
         if (item.about, _canon(item.asked)) not in seen
     ]
-    return [*backed, *extra][:ADVICE_LIMIT]  # A3/G10-10: two items at most, rule-backed first
+    both = [*backed, *extra]
+    kept = [item for item in both if not _out_of_scope(item, record)]
+    if len(kept) < len(both):  # count only, never the text
+        logger.warning("Advisor: dropped %s advice items (out of scope)", len(both) - len(kept))
+    return kept[:ADVICE_LIMIT]  # A3/G10-10: two items at most, rule-backed first

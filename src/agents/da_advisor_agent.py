@@ -4,6 +4,7 @@ The app decides: the reply is only a list of suggestions (step 6 keeps the real 
 fails or cannot be read is "could not run", never "no advice" (same shape as RuleCheckResult).
 """
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -46,13 +47,13 @@ def build_prompt(record: RequestRecord, rulebook: Rulebook, matches: list[HowMat
         "matches": "\n".join(f"- {m.word} ({m.kind}) in {m.place}" for m in matches) or "(none)",
         "advice_rules": "\n".join(rules) or "(none)",
         "libraries": "any installed package or the standard library",
+        "out_of_scope": "\n".join(f"- {line}" for line in record.out_of_scope) or "(none)",
     }
     request = "\n\n".join(f"[{place}]\n{text}" for place, text in texts_of(record).items())
+    values["request"] = request
     prompt = PROMPT_FILE.read_text(encoding="utf-8")
-    # Request text is filled last so a marker typed inside it stays text.
-    for name, value in values.items():
-        prompt = prompt.replace("{{" + name + "}}", value, 1)
-    return prompt.replace("{{request}}", request, 1)
+    # One pass over the template, so a marker typed inside any value stays text.
+    return re.sub(r"\{\{(\w+)\}\}", lambda found: values.get(found[1], found[0]), prompt)
 
 
 def run_advisor(
