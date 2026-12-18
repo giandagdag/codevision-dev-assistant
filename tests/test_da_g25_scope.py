@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from agents import da_advisor_agent as agent
 from agents import da_advisor_rules as rules
 from agents.da_advisor_checks import how_matches
+from agents.da_understand_advice import advice_line
 from pydantic_classes.da_advice_models import AdviceItem
 from pydantic_classes.da_request_record_models import Decision, RequestRecord
 
@@ -56,6 +57,21 @@ def test_the_prompt_holds_the_out_of_scope_line(seed_rulebook):
     assert f"- {OUT}" in prompt
     assert "Never suggest something the request puts out of scope." in prompt
     assert "{{" not in prompt
+
+
+def test_g25_4_a_hardcoded_limit_cites_adv_5(seed_rulebook):
+    kept = rules.final_advice([_item("configurable limit")], _record([]), seed_rulebook, [])
+
+    assert kept[0].rule == "ADV-5"
+    assert "(Rule ADV-5)" in advice_line(kept[0])
+
+
+def test_an_unrelated_item_stays_uncited(seed_rulebook):
+    item = AdviceItem(about="DD-1", asked="plain names", suggest="a database", rule="none")
+
+    kept = rules.final_advice([item], _record([]), seed_rulebook, [])
+
+    assert kept[0].rule == "none"
 
 
 def test_a_marker_typed_in_an_out_of_scope_line_stays_text(seed_rulebook):

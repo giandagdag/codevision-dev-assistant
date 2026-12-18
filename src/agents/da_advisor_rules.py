@@ -147,8 +147,25 @@ def _contradicts_a_rule(
 def _stems(text: str) -> frozenset[str]:
     """Content words cut to 6 letters, so "configurable" and "configuration" are one word."""
     return frozenset(
-        w[:6] for w in _bag(text) if len(w) >= 3 and w not in _EVIDENCE_FILLER and not w.isdigit()
+        w.rstrip("s")[:6]  # "limits" = "limit"
+        for w in _bag(text)
+        if len(w) >= 3 and w not in _EVIDENCE_FILLER and not w.isdigit()
     )
+
+
+def _cited_rule(item: AdviceItem, rulebook: Rulebook) -> str:
+    """G25 A4: the free-text rule ("values that change, such as paths, limits") an uncited item
+    fits: its asked word shares a stem with the rule's examples and its suggestion with the
+    rule's own suggestion ("configurable" counts as "settings"). Else the item stays uncited.
+    shortcut: examples after "such as" only; upgrade when a rule needs more."""
+    synonym = {"config": "settin"}
+    wanted = {synonym.get(s, s) for s in _stems(item.suggest)}
+    for rule in rulebook.design_advice:
+        _, _, examples = rule.when.partition("such as")
+        if parse_when(rule) is None and examples and _stems(item.asked) & _stems(examples):
+            if wanted & {synonym.get(s, s) for s in _stems(rule.suggest)}:
+                return rule.rule_id
+    return NO_RULE
 
 
 def _out_of_scope(item: AdviceItem, record: RequestRecord) -> bool:
@@ -179,7 +196,8 @@ def keep_real_advice(
         elif _contradicts_a_rule(item, record, rulebook, matches):
             dropped.append("contradicts a rule")
         else:
-            kept.append(item.model_copy(update={"rule": cited if cited in rules else NO_RULE}))
+            rule = cited if cited in rules else _cited_rule(item, rulebook)
+            kept.append(item.model_copy(update={"rule": rule}))
     if dropped:
         logger.warning("Advisor: dropped %s advice items (%s)", len(dropped), sorted(set(dropped)))
     return kept
