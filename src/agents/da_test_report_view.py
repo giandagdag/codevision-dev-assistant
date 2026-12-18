@@ -8,7 +8,7 @@ them out. Nothing runs again and no server path is read or returned.
 import sys
 
 from agents.da_code_tests import targets_of
-from agents.da_test_report import build_report, case_id_of
+from agents.da_test_report import build_report, case_id_of, code_tests_missing_text
 from agents.da_tester_review import check_result_text, reason_line
 from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_approach import (
@@ -104,4 +104,9 @@ def get_report(settings, request_id: str, build_number: int) -> dict | None:
         checks=checks, findings=findings,
         targets=targets_of(code_tests.source) if code_tests else {},
         load_error=layer_b.load_error if layer_b else None,
+        code_note=(
+            code_tests_missing_text(layer_b, code_tests, body.get("code_tests_note", ""))
+            if layer_b
+            else ""
+        ),
     )  # fmt: skip

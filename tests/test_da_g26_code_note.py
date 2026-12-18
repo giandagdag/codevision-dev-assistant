@@ -5,7 +5,8 @@ from datetime import UTC, datetime
 import pytest
 
 from agents.da_code_tests import CODE_TESTS_AFTER_B, code_tests_reason
-from agents.da_test_report import report_summary_line
+from agents.da_test_report import BUILD_STANDS, build_report, report_summary_line
+from agents.da_test_report_pdf import report_pdf
 from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_build import ensure_build_tables, insert_round, read_rounds
 from db_table_functions.db_tbl_da_requests import create_request
@@ -65,6 +66,19 @@ def test_g26_3_the_summary_line_says_why_there_are_no_code_tests(request_id):
     both = line(_passed_b(), "The Tester's reply held no usable code tests.")
     assert "no usable code tests. The build stands on the requirement tests." in both
     assert "Reason not recorded: build before G26." in line(_passed_b(), "")
+
+
+def test_g26_4_the_report_and_pdf_show_the_reason_not_an_empty_table():
+    header = {"request_id": "CVDA-2026-0001", "title": "t", "build_number": 1, "round": 1,
+              "time": "now", "models": {}, "requirement_version": 1, "approach_version": 1,
+              "test_set_version": 1, "ran_where": "x", "label": "Ready"}  # fmt: skip
+    note = "The Tester's reply held no usable code tests. " + BUILD_STANDS
+    report = build_report(header, [], [], [], {}, "", False, [], [], code_note=note)
+    code = next(s for s in report["sections"] if s["key"] == "code")
+    assert code["rows"] == [] and code["note"] == note
+    text = report_pdf(report)
+    assert text.startswith(b"%PDF")
+    assert next(s for s in report["sections"] if s["key"] == "requirement")["note"] == ""
 
 
 def test_g26_the_reason_is_plain_words_from_the_apps_own_problems():

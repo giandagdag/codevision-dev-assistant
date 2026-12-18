@@ -61,18 +61,19 @@ def report_summary_line(rounds) -> str:
         line += f" Against the code: {done} of {len(last.code_tests.tests)} passed"
         line += f", {dropped} dropped." if dropped else "."
     else:  # Fix G26: never silent
-        line += f" Against the code: no tests. {code_tests_missing_text(last)}"
+        why = code_tests_missing_text(last.layer_b, None, last.code_tests_note)
+        line += f" Against the code: no tests. {why}"
     return line
 
 
-def code_tests_missing_text(last) -> str:
+def code_tests_missing_text(layer_b, code_tests, note: str) -> str:
     """Why a round has no code tests, in plain words (Fix G26, B3). "" when it has them."""
-    if last.code_tests is not None:
+    if code_tests is not None:
         return ""
-    if not last.layer_b.ok:
+    if not layer_b.ok:
         return CODE_TESTS_AFTER_B
-    if last.code_tests_note:
-        return f"{last.code_tests_note} {BUILD_STANDS}"
+    if note:
+        return f"{note} {BUILD_STANDS}"
     return "Reason not recorded: build before G26."
 
 
@@ -118,6 +119,7 @@ def build_report(
     findings: list[dict[str, Any]],
     targets: dict[str, str] | None = None,
     load_error: LoadError | None = None,
+    code_note: str = "",
 ) -> dict[str, Any]:
     """The report as plain data. `layer_b` holds the T-n and (Enhance) S-n outcomes, `cases` maps
     'T-1' to its criterion_id, given, expect and negative flag. `header` passes through."""
@@ -134,7 +136,8 @@ def build_report(
         if key == "code":  # a code test has no criterion: its Targets line says what it checks
             for row in rows:
                 row["criterion"] = (targets or {}).get(row["id"], "")
-        sections.append({"key": key, "title": title, "rows": rows})
+        note = code_note if key == "code" and not rows else ""  # Fix G26: never a silent gap
+        sections.append({"key": key, "title": title, "rows": rows, "note": note})
     summary = {key: count_results(items) for key, items in groups.items()}
     summary["code"]["dropped"] = len(dropped_code_tests)
     shown = None
