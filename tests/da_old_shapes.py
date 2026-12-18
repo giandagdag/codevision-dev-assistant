@@ -451,6 +451,19 @@ def old_choices_approach_state(request_id: str) -> dict:
     return {"request_id": request_id, "step": "choices", "pending_choices": [first, second]}
 
 
+def old_checkpoint_refine_state(request_id: str) -> dict:
+    """G24 (G24-10): a Refine state saved at the v2 checkpoint in the numbered-button days (G9 F5):
+    one conflict and one gap, none of the later fields (check_failed, check_advice). By plain JSON.
+    G24 added no field, so the card must read it as it stands."""
+    conflict = {"criterion": "AC-2", "rule": "CV-PY-003", "why": "Not plain", "fix": "Given x"}
+    gap = {"case": "empty file uploaded", "question": "What then?", "suggested_criterion": ""}
+    record = {"request_id": request_id, "rulebook_version": 1}
+    return {
+        "request_id": request_id, "step": "req_checkpoint", "pending_record": record,
+        "check_conflicts": [conflict], "check_gaps": [gap],
+    }  # fmt: skip
+
+
 def build_old_data_pack(settings) -> dict[str, str]:
     """Label -> request ID for every request in the pack (rulebook versions are added last)."""
     pack = _requests_of_the_pack(settings)

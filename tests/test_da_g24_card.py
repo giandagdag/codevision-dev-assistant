@@ -177,6 +177,18 @@ def test_a_gone_question_says_so(settings):
         )
 
 
+def test_g24_10_an_old_saved_checkpoint_is_read_into_the_card():
+    from pydantic_classes.da_refine_models import RefineState
+    from tests.da_old_shapes import old_checkpoint_refine_state
+
+    state = RefineState.model_validate(old_checkpoint_refine_state("CVDA-2026-0001"))
+
+    questions = revision_questions(state)
+
+    assert [q.kind for q in questions] == ["conflict", "gap"]
+    assert questions[0].key == "revision:conflict:AC-2:CV-PY-003"
+
+
 def test_the_card_next_button_routes_a_revision_key(settings):
     request_id = _blocked(settings, BothClient())
     key = revision_questions(lanes.get_refine_state(settings, request_id))[0].key

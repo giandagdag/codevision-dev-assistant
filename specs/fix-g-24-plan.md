@@ -206,6 +206,13 @@ The plan review cap (1 fix round) is used, so the plan is not approved yet. Prop
   not touched by G24); g-q 1114 pass after rewording `NOT_FOUND` (it said "reload", V4 search test);
   r-z 1821 pass after 2 old tests changed on purpose (V6: no numbered buttons).
 
+- Step 5 done (G24-8, G24-9, G24-10): `tests/test_da_g24_browser.py` (2 Playwright tests, both pass
+  here). The browser showed the step 3 risk: Dash set `disabled` back to False when a callback run
+  ended, so Confirm v2 was on although the server drew it off. Fixed: the running part now sets
+  `loading` (Mantine greys it and takes no click) and leaves `disabled` to the server. The G24-9 test
+  uses 2 conflicts and 3 gaps. `tests/da_old_shapes.py` gains `old_checkpoint_refine_state` (the
+  numbered-button era state), read by a test in `test_da_g24_card.py`.
+
 ## Known risks
 - V6 is the largest piece (a third source for the card). Kept small by reusing
   `perform_rule_button` for every answer.

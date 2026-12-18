@@ -37,8 +37,10 @@ from layouts.da_refine_panels import CONFLICT_PICK_TYPE
 SHOWN_ERRORS = SHOWN_CHAIN_ERRORS  # AiBusyError is an UnderstandError, so it is shown too
 BUSY = [(Output(BUSY_ID, "style"), {"display": "block"}, {"display": "none"})]
 CONFIRM_KEY = "confirm_v2"
-# G24 V5: the Refine buttons are greyed while a click runs, so a second click cannot start.
-GREYED = [*BUSY, (Output({"type": REFINE_TYPE, "index": ALL}, "disabled"), True, False)]
+# G24 V5: the Refine buttons show "loading" (greyed, no click) while a click runs, so a second
+# click cannot start. Not `disabled`: Dash would set it back to False when the run ends, and undo
+# a button the server drew off (found in the browser test, G24-9).
+GREYED = [*BUSY, (Output({"type": REFINE_TYPE, "index": ALL}, "loading"), True, False)]
 
 
 def run_refine(settings, key: str, state: dict, text: str = "", arg: str = "") -> str:
