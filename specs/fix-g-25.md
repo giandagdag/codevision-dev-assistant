@@ -93,6 +93,15 @@ Builder, plan step 1: check this list against the code at the start of the branc
 | G25-5 | The plan states the cause of the Switch failure before the A2 code change |
 | G25-6 | Full pytest green; G10 tests green; G12 safety net green |
 
+## Answers from Gian (issue #180, 19 Dec 2026)
+
+- **Q1 (A1 match), option A:** drop an advice item when every content word of its suggestion, compared
+  by 6-letter stem, is found in one out-of-scope line. This replaces the exact G9 U3 subset match for A1.
+- **Q2 (A3 retry question), option A:** the retry question offers Keep, My own answer and I need help
+  only. Switch is not offered again after a failure (not even once, and never Recommended).
+- **My own answer, option A:** the typed text replaces the text of DD-n (or the named sentence), records
+  AV-n as switched with the typed text, and the rule check runs again as for Switch.
+
 ## Work-test line for Gian (after merge)
 
 New request with a hardcoded limit and "configuration of the limit" out of scope: no design advice

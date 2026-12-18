@@ -40,12 +40,12 @@ be changed" is said only when `new_wording` returns "" (or `with_wording` raises
   only the AI could cite it, and it answered "none". Hence "(AI suggestion, no rule)".
 Not provable against the real AI at home; the red test in step 3 shows the fake-AI form of the cause.
 
-## Open questions for Gian (issue #180, asked in round 1)
-- Q1 A1 match: the spec's G9 U3 subset match cannot pass G25-1. Built with the recommended option A
-  (stemmed: every content word of the suggestion is in one out-of-scope line). Step 1 is marked
-  WAITING #180 for the matcher only; changing it later is one function.
-- Q2 A3 retry question: the spec table says Switch comes back without Recommended, A3 says the options
-  are Keep, My own answer, I need help (no Switch). And what My own answer does. Step 4 is WAITING #180.
+## Answers from Gian (issue #180, 19 Dec 2026): all three option A, recorded in the spec
+- Q1 A1 match: stemmed (6 letters); every content word of the suggestion is in one out-of-scope line.
+- Q2 A3 retry question: options Keep, My own answer, I need help only. Switch is not offered again.
+- My own answer: typed text replaces DD-n (or the named sentence), AV-n recorded as switched with the
+  typed text, rule check runs again as for Switch.
+No step waits on #180 any more.
 - Real-AI cause: Gian can check the work log for "Advice reword: the AI call failed" or "could not be
   read" (also paths that make `new_wording` return ""); not needed to build.
 
@@ -54,7 +54,7 @@ Not provable against the real AI at home; the red test in step 3 shows the fake-
 0. **Current phase line** in `CLAUDE.md`: G25 in progress, G24 merged (PR number from the log), keep at
    most 2 merged lines. Proof: `pytest tests/test_da_claude_md*.py` (size budget test), if present.
 
-1. **A1: advice never goes against the request's scope.** (matcher WAITING #180)
+1. **A1: advice never goes against the request's scope.** (matcher answered, #180 Q1 A)
    Callers of `final_advice` (`da_advisor_rules.py:169`, where the scope drop now runs):
    `da_understand_advice.py:95` (no change) and `tests/test_da_advisor_rules.py:128` (test_g10_10: its
    record has no out-of-scope lines, so it stays green; the run proves it). Proof also runs
@@ -111,7 +111,7 @@ Not provable against the real AI at home; the red test in step 3 shows the fake-
    path: `_check_rules` after `_apply_advice`; chat path: already in `_switch_advice`).
    Tests: G25-2 on both paths. Existing Switch tests stay green.
 
-4. **A3: no loop** (next run; WAITING #180 Q2). Test G25-3 and its proof command live in this step.
+4. **A3: no loop** (next run; #180 Q2 answered: Keep, My own answer, I need help; no Switch on retry). Test G25-3 and its proof command live in this step.
    Callers: `UnderstandSession` `da_request_record_models.py:268`, `da_question_popup.py:122`,
    `da_understand_advice.py:66`, `da_understand_answers.py:208`, `da_understand_flow.py:1041/1072/1143`. On a failed Switch: chat line from constants "I could not apply
    '<suggestion>' to <place>: <reason>." replacing `SWITCH_FAILED`; the question comes back once with no
