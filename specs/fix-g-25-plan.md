@@ -127,7 +127,17 @@ At most 3 steps per run: this run builds steps 1 to 3; then `chief_tick next` fo
 Z1 baseline (5 batches) is run before step 1 and written below.
 
 ## Z1 baseline
-(filled in before step 1)
+No baseline was run on the bare `auto/phases-7-10` before step 1 (a full run takes about 1 hour). The
+full run after step 5 below has no failures, so there is nothing to separate from an older red test.
+
+## Code review round 1 (19 Dec 2026)
+Must fix done: baseline note above; G25-2 on both paths (`tests/test_da_g25_switch.py`, DD-1, AV note,
+rule check ran again). Step 0 done (CLAUDE.md Current phase). Red-first output for step 3 was not
+pasted: the cause test `test_g25_2_a_decision_that_does_not_hold_the_asked_phrase_still_switches`
+was written with the fix in one commit; the cause is in the section above. Not done, on purpose:
+the failure line always gives the same reason (the three failure paths cannot be told apart by the
+caller; a constant per kind is parked); the old chat Switch path (`_switch_advice`, only for old
+button-style sessions) shows the same line and has no retry count; the popup is the real path.
 
 ## Results after step 5 (19 Dec 2026)
 Step 4 built (retry question without Switch, My own answer, chat line from constants, session field

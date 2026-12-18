@@ -3,12 +3,16 @@
 import json
 from datetime import UTC, datetime
 
+import pytest
+
 from agents.da_advice_reword import new_wording
 from agents.da_llm_client import LLMReply
 from agents.da_understand_rules import with_wording
 from pydantic_classes.da_advice_models import AdviceItem
 from pydantic_classes.da_request_record_models import Decision, RequestRecord
 from pydantic_classes.da_rule_conflict_models import RuleConflict
+
+NOW = datetime(2026, 12, 19, 9, 0, tzinfo=UTC)
 
 
 class NoWordingClient:
@@ -41,3 +45,61 @@ def test_a_decision_that_holds_the_phrase_is_swapped_in_place(make_settings):
     wording = new_wording(make_settings(), _record("A hardcoded limit"), ITEM, NoWordingClient())
 
     assert wording == "A configurable limit"
+
+
+def _dd_advised(settings):
+    """A request whose open advice is about DD-1 (a decision), as the advisor would leave it."""
+    from agents.da_understand_advice import advice_fingerprint
+    from db_table_functions.da_db import open_db
+    from db_table_functions.db_tbl_da_understand import read_session, save_session
+    from tests.test_da_advice_buttons import _advised
+    from tests.test_da_understand_advice import rid
+
+    after = _advised(settings)
+    with open_db(settings.db_path) as conn:
+        session = read_session(conn, rid(after))
+        decision = Decision(question="Limit?", choice="Use a fixed 10 MB limit", decided_at=NOW)
+        session.record = session.record.model_copy(update={"decisions": [decision]})
+        session.advice_open = [ITEM]
+        session.advice_for = advice_fingerprint(session.record)
+        save_session(conn, session, session.revision, NOW)
+        return session.request_id, session.revision + 1
+
+
+def _check(done, client):
+    assert done.record.decisions[0].choice.startswith("configurable limit")
+    assert "10 MB" in done.record.decisions[0].choice
+    assert done.record.advice_notes[-1].startswith("AV-") and "switched hardcoded limit" in (
+        done.record.advice_notes[-1]
+    )
+    assert client.other_calls == 1  # the rule check ran again
+
+
+@pytest.mark.usefixtures("published_rulebook")
+def test_g25_2_popup_path_switches_dd_1_records_av_and_rechecks(make_settings):
+    from agents.da_understand_answers import popup_next
+    from tests.test_da_advice_buttons import RewordClient
+
+    settings = make_settings()
+    request_id, revision = _dd_advised(settings)
+    client = RewordClient(wording="")
+
+    done = popup_next(settings, request_id, "", "", revision, client=client)
+
+    _check(done, client)
+
+
+@pytest.mark.usefixtures("published_rulebook")
+def test_g25_2_chat_path_switches_dd_1_records_av_and_rechecks(make_settings):
+    from agents import da_understand_flow as flow
+    from tests.test_da_advice_buttons import RewordClient
+
+    settings = make_settings()
+    request_id, revision = _dd_advised(settings)
+    client = RewordClient(wording="")
+
+    done = flow.choose_option(
+        settings, request_id, "Switch to configurable limit", revision, client=client
+    )
+
+    _check(done, client)
