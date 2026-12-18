@@ -51,6 +51,20 @@ _TARGETS = re.compile(r"^Targets: (\S+):(\w+) \S", re.MULTILINE)
 _CONTRACT_LINE = re.compile(r"^- (src/\S+\.py): (?:function|class) (\w+)\(", re.MULTILINE)
 
 
+CODE_TESTS_AFTER_B = "Code tests run only after the requirement tests pass."
+
+
+def code_tests_reason(problems: list[str], message: str = "") -> str:
+    """Plain reason no code tests exist, kept with the round (Fix G26). Never the AI's own text."""
+    if message:  # the call itself failed (kind and message come from the app, not the AI)
+        return f"The Tester could not be reached for the code tests: {message}"
+    if not problems:
+        return "The Tester's reply held no usable code tests."
+    first = problems[0].rstrip(".")
+    more = f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""
+    return f"The Tester's code tests were refused twice. First problem: {first}{more}."
+
+
 def code_test_id(method_name: str) -> str:
     """test_c3_empty_name gives C-3; "" when the name is not a code test."""
     match = _METHOD.match(method_name)

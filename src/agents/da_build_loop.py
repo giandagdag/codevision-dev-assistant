@@ -48,7 +48,12 @@ from agents.da_build_flow import (
 )
 from agents.da_check_words import MISSING_LIBRARY_TEXT, is_system_message, testing_files_line
 from agents.da_code_judge import WRONG_TEST, failing_code_tests, judge_code_tests
-from agents.da_code_tests import keep_code_tests, write_code_tests
+from agents.da_code_tests import (
+    CODE_TESTS_AFTER_B,
+    code_tests_reason,
+    keep_code_tests,
+    write_code_tests,
+)
 from agents.da_enhance_build_checks import (
     STILL_OLD,
     ExpectedOutcome,
@@ -833,8 +838,12 @@ class _Run:
             return self._record_round(number, layer_a, None, contract, tests)
         layer_b = self._layer_b(tests)
         # Fix D1 (D1-4): code tests only once the requirement tests pass.
-        code_tests, dropped = self._code_tests(contract) if layer_b.ok else (None, [])
-        return self._record_round(number, layer_a, layer_b, contract, tests, code_tests, dropped)
+        code_tests, dropped, note = (
+            self._code_tests(contract) if layer_b.ok else (None, [], CODE_TESTS_AFTER_B)
+        )
+        return self._record_round(
+            number, layer_a, layer_b, contract, tests, code_tests, dropped, code_tests_note=note
+        )
 
     def _refused_twice(self, layer_a: LayerAResult) -> str:
         """The package Layer A refused now and in the round before ("" when there is none)."""
@@ -902,7 +911,7 @@ class _Run:
         failing = {cid for cid, _ in failing_code_tests(last.code_tests.tests)}
         return last.code_tests.source, failing - wrong
 
-    def _code_tests(self, contract: Contract) -> tuple[LayerBResult | None, list[str]]:
+    def _code_tests(self, contract: Contract) -> tuple[LayerBResult | None, list[str], str]:
         """The Tester reads the passing code and writes C-n tests; one more sandbox run, with its
         own time limit. A reply that cannot be used means no code tests this round (the build
         still stands on the requirement tests); an unreachable AI pauses like any other call."""
@@ -914,6 +923,7 @@ class _Run:
             raise _Paused("interrupted", result.message)
         ran: LayerBResult | None = None
         dropped: list[str] = []
+        note = "" if result.ok else code_tests_reason(result.problems, result.message)
         if result.ok:
             policy = self.inp.policy
             text = keep_code_tests(result.value, *self._kept_bugs())
@@ -941,7 +951,7 @@ class _Run:
                 {"tests": len(ran.tests) if ran else 0, "wrong_tests": len(dropped)},
             )  # fmt: skip
             self._note(tx, text, state, line)
-        return ran, dropped
+        return ran, dropped, note
 
     def _trace_bug(self, contract: Contract, tests: str) -> tuple[list[str], str]:
         """Round 1 of a bug fix (spec section 7): run the new test set on his files as they are,
@@ -1210,6 +1220,7 @@ class _Run:
         dropped_code_tests: list[str] | None = None,
         layer_a_line: int | None = None,
         referee_only: bool = False,
+        code_tests_note: str = "",
     ) -> bool:
         passed = layer_a.ok and layer_b is not None and layer_b.ok
         # F3: tests that never reported are the Developer Assistant's problem. Show the rows,
@@ -1233,6 +1244,7 @@ class _Run:
             code_tests=code_tests,
             dropped_code_tests=dropped_code_tests or [],
             referee_only=referee_only,
+            code_tests_note=code_tests_note,
         )
         limit = self.inp.policy.build_max_rounds
         with self._turn() as tx:
@@ -1249,7 +1261,9 @@ class _Run:
             if layer_b is not None:
                 body = record.model_dump(
                     mode="json",
-                    include={"layer_a", "layer_b", "code_tests", "dropped_code_tests"},
+                    include={
+                        "layer_a", "layer_b", "code_tests", "dropped_code_tests", "code_tests_note"
+                    },  # fmt: skip
                 )
                 insert_test_report(
                     tx.conn, self.request_id, record.build_number, number, body, tx.now
