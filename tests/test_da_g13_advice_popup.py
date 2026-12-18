@@ -64,5 +64,7 @@ def test_a_failed_switch_leaves_the_advice_open(settings):
         settings, rid(after), "", "", after.revision, client=RewordClient(reword_fails=True)
     )
 
-    assert advice.SWITCH_FAILED in [m.text for m in done.messages]
+    assert advice.SWITCH_FAILED.format(suggest="json", about="SUMMARY") in [
+        m.text for m in done.messages
+    ]
     assert done.record.advice_notes == [] and done.open_questions == 1
