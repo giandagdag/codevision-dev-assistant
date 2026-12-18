@@ -213,8 +213,17 @@ def _apply_answers(
         turn.session.advice_open = [i for i in turn.session.advice_open if i not in settled]
         for event, item in events:
             _advice_audit(turn, event, item)
-        if failed:
-            turn.say("assistant", advice.SWITCH_FAILED)
+        for item in failed:  # G25 A3: say why; the question returns once without Switch
+            again = advice.question_key(item) in session.advice_failed
+            line = advice.RETRY_FAILED if again else advice.SWITCH_FAILED
+            turn.say("assistant", line.format(suggest=item.suggest, about=item.about))
+            if again:  # a second failure: not offered again
+                turn.session.advice_open = [
+                    i for i in turn.session.advice_open
+                    if advice.question_key(i) != advice.question_key(item)
+                ]  # fmt: skip
+            elif advice.question_key(item) not in turn.session.advice_failed:
+                turn.session.advice_failed.append(advice.question_key(item))
         if unreadable:
             turn.say("assistant", UNREADABLE_LINE)
         answered = {a.key: a for a in session.question_answers}
@@ -357,21 +366,23 @@ def _apply_advice(settings, session, record, questions: list[Question], client):
     no lock held); a failed one leaves that advice open. Returns the new record, the advice that
     is settled, the audit events, and how many Switch calls failed."""
     answers = {a.key: a for a in session.question_answers}
-    settled, events, failed = [], [], 0
+    settled, events, failed = [], [], []
     for question in (q for q in questions if q.kind == ADVICE):
         answer = answers[question.key]
         for item in advice.group_by_key(session, question.key):  # A1: every place of the group
-            if answer.option.startswith(advice.SWITCH_PREFIX):
-                wording = new_wording(settings, record, item, client)
+            own = answer.option == OWN_ANSWER  # G25: his typed text replaces the sentence
+            if own or answer.option.startswith(advice.SWITCH_PREFIX):
+                used = item.model_copy(update={"suggest": answer.text.strip()}) if own else item
+                wording = used.suggest if own else new_wording(settings, record, item, client)
                 try:
                     record, _ = rules.with_wording(
                         record, RuleConflict(item.about, "", "", wording)
                     )
                 except ValueError:  # no wording came back, or the place is gone
-                    failed += 1
+                    failed.append(used)
                     continue
-                note = advice.note_line(record, item, "switched")
-                events.append(("advice_switched", item))
+                note = advice.note_line(record, used, "switched")
+                events.append(("advice_switched", used))
             else:
                 note = advice.note_line(record, item, "kept", answer.text)
                 events.append(("advice_kept", item))

@@ -36,7 +36,11 @@ KEEP_MIN_CHARS = 10
 KEEP_NEEDS_REASON = (
     f"Type the reason in the box first (at least {KEEP_MIN_CHARS} characters), then press Keep."
 )
-SWITCH_FAILED = "The wording could not be changed: Try Switch again, or keep your choice."
+SWITCH_FAILED = (
+    "I could not apply '{suggest}' to {about}: the new wording could not be made. "
+    "Keep your choice, type your own answer, or ask for help."
+)
+RETRY_FAILED = "I could not apply '{suggest}' to {about} again, so I will not ask about it again."
 _KEPT_LINE = re.compile(r"^(AV-\d+): kept (.+?) for (\S+), suggested (.+?) \((ADV-\d+|no rule)\)")
 
 def _has_word(text: str, word: str) -> bool:

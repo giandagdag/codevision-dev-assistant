@@ -78,7 +78,10 @@ class Question:
 def open_questions(session: UnderstandSession) -> list[Question]:
     """Design advice first (the rule check waits for it), then conflicts, gaps and open decisions
     (the purpose question is a decision)."""
-    questions = [_advice_question(g) for g in advice.groups(session)]
+    questions = [
+        _advice_question(g, advice.question_key(g[0]) in session.advice_failed)
+        for g in advice.groups(session)
+    ]
     questions += [_conflict_question(c, session) for c in open_conflicts(session)]
     questions += [_gap_question(g) for g in open_gaps(session)]
     questions += [_decision_question(session, d) for d in session.pending_decisions]
@@ -132,14 +135,18 @@ def popup_questions(session: UnderstandSession) -> list[Question]:
     return open_questions(session)
 
 
-def _advice_question(group) -> Question:
+def _advice_question(group, failed: bool = False) -> Question:
     """G13 Q3: design advice as a question: Switch (recommended) or Keep with a reason. A1: one
-    question for the items of a group; its key is the first item's, as before."""
+    question for the items of a group; its key is the first item's, as before. G25 A3: after a
+    failed Switch the question has no Switch: Keep or My own answer."""
     item = group[0]
     options = (
+        Option(f"{advice.KEEP_PREFIX}{item.asked}", needs_reason=True),
+        Option(OWN_ANSWER, own=True),
+    ) if failed else (
         Option(f"{advice.SWITCH_PREFIX}{item.suggest}", recommended=True),
         Option(f"{advice.KEEP_PREFIX}{item.asked}", needs_reason=True),
-    )
+    )  # fmt: skip
     return Question(advice.question_key(item), ADVICE, advice.advice_line(item, group), options)
 
 
