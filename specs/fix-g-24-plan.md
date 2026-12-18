@@ -227,6 +227,10 @@ The plan review cap (1 fix round) is used, so the plan is not approved yet. Prop
   redraw, CLAUDE.md "Current phase" updated. Left as is: the chat line shows the whole old and new Then
   (the spec's `'<old>'`); G24-9 builds 2 conflicts and 3 gaps but V3 keeps 3 of them, so the test pins 3.
 
+- Batches on HEAD 7e34dba (after review round 1 fixes), 18 Dec: tests/ops 710 pass; a* 925 pass 1 skip;
+  b-f 1036 pass 2 xpass (one old xfail now xpasses, same before and after G24 step 4); g-q 1124 pass;
+  r-z + d[!a] 1823 pass. Total 5618 pass, 0 fail. Smoke check passed; ruff clean.
+
 ## Known risks
 - V6 is the largest piece (a third source for the card). Kept small by reusing
   `perform_rule_button` for every answer.
