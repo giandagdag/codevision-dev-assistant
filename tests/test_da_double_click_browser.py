@@ -101,6 +101,7 @@ def test_the_page_takes_clicks_again_when_the_action_has_finished(
     )
     assert style == {"pe": "auto", "op": "1"}
     real_click(page, page.get_by_role("button").filter(has_text="Findings look right"))
-    # The approach starts by itself and first asks its design choice.
-    page.get_by_role("button", name="I need help deciding", exact=True).wait_for(timeout=30000)
+    # The approach starts by itself and first asks its design choice, in the question card (G17 A1:
+    # the old choice buttons sit under the card now).
+    page.get_by_role("radio", name="I need help deciding").wait_for(timeout=30000)
     assert message(page) == ""

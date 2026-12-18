@@ -57,3 +57,18 @@ Applies from Fix G11 on (branch `phase-g-fix-11` and every later fix). On any ea
 - At most 5 FYI rows; drop the rest.
 - Keep the verdict, every Must fix and Should fix, each exact location, and the "Done when" table complete.
 Never write briefly in what people or the next agent read cold: code, comments, the plan file, `ops/state/worker_note.md`, commit messages, the PR body, GitHub issues, docs, screen labels, and the 3-line summary for Gian. Those stay in full, plain sentences. Never drop a fact, a file:line, a number or a reason to save words.
+
+## Impact check on the spec (Gian, 16 Dec)
+Applies from Fix G24 on, where it fits the fix (a fix with no screen needs no screen list). On any earlier fix, ignore this section. Before reviewing the plan, check the spec:
+- "Screens and flows this touches" lists, for each tab or panel the fix changes, the buttons, fields and saved values already on it, and says for each one: stays, changes, changes (value only), goes, or new. The list covers the tab or panel that changes, not the whole screen. A tab or panel named without that list is a Must fix.
+- The plan's step 1 checks that list against the code. A listed item that does not exist in the code is a Must fix for the builder to raise with Gian.
+- "Saved data from older versions: what still reads it" is there.
+- If the spec has "Assumptions for Gian", it says "Confirmed by Gian" with a date. A short ask that came with a detailed findings doc needs no Assumptions section.
+- A step that edits `ops/` or `.claude/` names who makes that edit (Gian or Claude chat), because workers cannot.
+These are spec gaps, not plan gaps: report them in round 1 so the builder asks Gian before any code is written.
+
+## Caller check in the plan (Gian, 17 Dec)
+Applies from Fix G24 on. On any earlier fix, ignore this section.
+- Each plan step that changes an existing function, class, callback or saved-data shape has a `Callers:` line (file:line) and says which callers change. A missing `Callers:` line on such a step is a Must fix.
+- Spot-check the list: Grep for one changed name yourself. A caller the list leaves out is a Must fix.
+- A bug-fix step says it will show the new test failing before the fix (red first). Missing: Should fix.

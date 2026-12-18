@@ -18,6 +18,7 @@ business request alone. If the change touches the request itself, it goes back t
 from datetime import UTC, datetime
 
 from agents.da_approach_checks import CHANGE
+from agents.da_approach_cut import trimmed_audit
 from agents.da_approach_flow import (
     APPROACH_DIVIDER,
     _ask_text,
@@ -112,10 +113,11 @@ def start_approach_change(
         turn.audit(
             "llm", "approach_refined",
             {"approach_version": version.approach_version, "files": len(version.plan.files),
-             "model": version.model, "refine": state.refine_number},
+             "model": version.model, "refine": state.refine_number,
+             **trimmed_audit(version.plan)},
         )
         turn.say("system", APPROACH_DIVIDER)
-        turn.say("assistant", _proposal_text(version))
+        turn.say("assistant", _proposal_text(version, snap.record))
         if approach_state.pending_choices:
             turn.say("assistant", _ask_text(approach_state.pending_choices[0]))
         save_approach_state(conn, approach_state, approach_revision, now)

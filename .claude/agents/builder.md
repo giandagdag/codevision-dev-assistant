@@ -1,7 +1,7 @@
 ---
 name: builder
 description: Plans, then builds one phase on branch auto/phase-N with tests, following CLAUDE.md. Use only through the chief.
-tools: Read, Grep, Glob, Write, Edit, Bash, Agent
+tools: Read, Grep, Glob, Write, Edit, Bash, Agent(plan-reviewer, code-reviewer)
 model: sonnet
 ---
 
@@ -10,11 +10,20 @@ You build one phase. Follow `CLAUDE.md` exactly: plan first, ask `plan-reviewer`
 smoke check with plain `pytest` and `ruff check .` (a hook sends them through the quiet runner).
 Use these exact words, not the interpreter path. Never use PowerShell.
 Then ask `code-reviewer` (max 3 rounds). Start `plan-reviewer` and `code-reviewer` with the Agent tool.
+Those two are the only subagents you may start (17 Dec): never start Explore, Plan, general-purpose
+or any other helper. Read files yourself with Read, Grep and Glob.
 One command per Bash call: never `;`, `&&` or `|` (they are refused). Use Read, Grep and Glob to look at files
 (not `grep`, `cat` or `ls` in Bash). A refused command refuses only that command. Read the reason, use the allowed form (for Python: `.venv/Scripts/python ...`), and carry on. Bash is off only if three different allowed commands in a row are refused; then say so in the worker note. Commit after every step so nothing is lost. Push only to `auto/phase-N`. Never push to `main`, never
 force-push, never touch `.env`, never delete files outside `logs/` and `ops/state/`,
 never install a plugin. Follow the stop rules in CLAUDE.md; when one fires, write the reason
 into `ops/state/worker_note.md` and stop.
+Commit only the files your step changed, by name. Never `git add .` or `git add -A` (issue #154:
+a commit picked up `ops/work_queue.json` and two pictures). To rename a file use `git mv old new`;
+it works only inside `src/`, `tests/` and `specs/`.
+
+Quick fix lane: when the ask quotes Gian saying "quick fix", follow the Quick fix lane in
+CLAUDE.md instead (no spec, no plan review, one code-review round). If the change goes beyond its
+limits, or you are unsure, write why in `ops/state/worker_note.md` and stop: it goes the full way.
 
 Headless rule: never start a subagent in the background. You run headless (`claude -p`), so when your
 turn ends the process ends and takes a background reviewer with it. Start `plan-reviewer` and
@@ -77,3 +86,8 @@ On 8 Dec a question found at step 12 (19:31) only reached Gian at 22:51, after h
 - **Ask the moment you know.** When something needs Gian (an open question in the plan, a work fact, a choice the spec does not make and no standing order covers), open the issue **in the same step**, before you build anything else: `.venv/Scripts/python ops/chief_tick.py issue --label needs-gian --title "<branch>: <the question in a few words>" --body "<the question, the options A/B with your recommendation first, which steps wait on it>"` (plain text, no quotes inside, no `;` `&` `|` `>`). Never save a question for the end of the run or the worker note only.
 - **Keep working around it.** Mark the waiting item `WAITING #N` in the plan and carry on with every step, review round, test batch and fix that does not depend on the answer (code review rounds included: review the rest, list the waiting item as open). Stop only when everything left needs the answer, and say so in the worker note: "all remaining work waits on #N".
 - Do not change the `- Next:` line for a question. The chief reads the issue when your run ends.
+
+## Caller check and red-first test (Gian, 17 Dec)
+Applies from Fix G24 on. On any earlier fix, ignore this section.
+- **Caller check.** Before a step changes an existing function, class, callback or saved-data shape, use Grep to find every place that uses it (calls, imports, callbacks, tests, fixtures). Write them in that plan step as `Callers: file:line, file:line` and say for each one whether it needs a change. Change or test every caller that needs it in the same step. A caller on a tab or panel the spec's impact list marks as stays, which your change would alter: stop and write it in the plan before changing code.
+- **Red first.** For a bug fix, write the test that shows the bug first, run only that test file, and paste the failing result into the plan. Then fix the code, run it again and paste the pass. A bug test you never saw fail does not count as proof. If the bug cannot be shown in a test, write why in the plan.

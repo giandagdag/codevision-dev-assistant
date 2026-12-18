@@ -21,6 +21,7 @@ CHOOSE_FIRST = "until you choose one of the buttons"
 # G16 C9: while questions are open, the buttons that move the request on stay off and say why.
 # A test pins these words to the constants of the flows that draw the buttons.
 ANSWER_FIRST = "Answer the open questions first"
+REVISION_ANSWER_FIRST = "Answer the questions above first."  # G24 V5: Confirm v2 is off
 STEP_BUTTON_LABELS = (
     "Proceed with this understanding",  # Confirm
     "Build",

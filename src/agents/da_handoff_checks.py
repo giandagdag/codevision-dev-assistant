@@ -5,6 +5,7 @@ review clean?", H4 asks "is the member in the library the one we tested?". Both 
 in and give plain data out, so they are tested with made-up values.
 """
 
+from agents.da_workspace_checks import fingerprint
 from pydantic_classes.da_build_models import (
     LABEL_NOT_PASSING,
     LABEL_READY,
@@ -13,6 +14,7 @@ from pydantic_classes.da_build_models import (
 )
 from pydantic_classes.da_handoff_models import Blocker, PathCheck
 from pydantic_classes.da_tester_models import FindingRow
+from pydantic_classes.da_workspace_models import FolderFacts
 
 # A finding in one of these states no longer blocks Handoff (accepted by him or overruled).
 CLOSED_STATES = ("accepted", "overruled")
@@ -77,6 +79,20 @@ def compare_fingerprints(
             result = "changed"
         checks.append(PathCheck(path=path, seen=got, expected=want, result=result))
     return checks
+
+
+def fingerprints_from_facts(facts: FolderFacts) -> dict[str, str]:
+    """path -> fingerprint of each planned file the browser found. The server hashes the text
+    itself when it has it; a file too big to read keeps the browser's hash."""
+    seen: dict[str, str] = {}
+    for item in facts.files:
+        if not item.exists:
+            continue
+        if item.text is not None:
+            seen[item.path] = fingerprint(item.text)
+        elif item.fingerprint:
+            seen[item.path] = item.fingerprint
+    return seen
 
 
 def folder_blockers(checks: list[PathCheck]) -> list[str]:

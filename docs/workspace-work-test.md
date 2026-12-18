@@ -96,7 +96,7 @@ set to blocked. (Skip this if the page does not open.)
 
 ## Step 4: there is no Re-scan button before Build
 
-The buttons under the chat at **Ready to build** are **Change folder** and **Build** (and
+The buttons under the chat at **Ready to build** are **Pick a different folder** and **Build** (and
 **Reconnect** when the browser needs your OK). There is no separate **Re-scan** button: **Build**
 re-scans your planned files by itself first. A Re-scan button after a build comes back in Phase 8
 (Refine). Do not edit the practice file now, or you must put it back (see the warning in step 1).

@@ -551,6 +551,36 @@ def test_the_worker_path_starts_with_the_venv_folder_so_plain_pytest_resolves():
     assert first == os.path.dirname(sys.executable) and env["PATH"].endswith("old")
 
 
+def test_quick_fix_review_runs_on_sonnet_and_full_fixes_keep_opus():
+    # Gian, 17 Dec: only a quick fix (his words "quick fix") moves the one code review to sonnet.
+    assert c.is_quick_fix("builder: Gian says Quick fix, move the Save button")
+    assert not c.is_quick_fix("builder continue Phase G24 from step 2")
+    quick = c.worker_env("builder", {}, "linux", lambda p: False, quick=True)
+    assert quick["CLAUDE_CODE_SUBAGENT_MODEL"] == "sonnet"
+    assert quick["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"] == "1"
+    full = c.worker_env("builder", {}, "linux", lambda p: False)
+    assert full["CLAUDE_CODE_SUBAGENT_MODEL"] == "opus"
+    chief = c.worker_env("chief", {}, "linux", lambda p: False, quick=True)
+    assert "CLAUDE_CODE_SUBAGENT_MODEL" not in chief
+
+
+def test_real_launcher_picks_the_review_model_from_the_prompt(monkeypatch):
+    seen = []
+
+    def fake_run(cmd, **kwargs):
+        seen.append(kwargs["env"]["CLAUDE_CODE_SUBAGENT_MODEL"])
+
+        class Done:
+            returncode, stdout, stderr = 0, "{}", ""
+
+        return Done()
+
+    monkeypatch.setattr(c.subprocess, "run", fake_run)
+    c.real_launcher("Gian: quick fix, rename the Export label", "builder")
+    c.real_launcher("builder continue Phase G24 from step 1", "builder")
+    assert seen == ["sonnet", "opus"]
+
+
 def test_real_launcher_uses_the_worker_env(monkeypatch):
     seen = {}
 

@@ -524,7 +524,7 @@ Spec `specs/phase-6-fixes-2026-11-06.md`, plan `specs/phase-6-fixes-plan.md`.
   Approach after **Findings look right**. **Try again** shows only if the started step fails.
   **Build** is still pressed by the developer.
 - Design-choice buttons look equal; the Discovery tab says when the index is the made-up
-  practice index; the folder button is **Change folder**; there is no manual **Re-scan** before
+  practice index; the folder button is **Pick a different folder**; there is no manual **Re-scan** before
   Build; the final build line says when the tests never ran; the Tests tab says why no test has a
   result; the chat badge follows the real write state; **Resume build** and **Cancel build**.
 

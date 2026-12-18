@@ -10,6 +10,7 @@ the job itself, writing its log to the database as it goes.
 """
 
 import ast
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -30,11 +31,12 @@ from agents.da_check_words import (
     is_system_message,
 )
 from agents.da_code_tests import targets_of
+from agents.da_error_text import failed_counts
 from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_flow import request_triggers
 from agents.da_escalation_triggers import get_help
 from agents.da_evidence_helper import hide_secret
-from agents.da_load_errors import load_failed_text, reason_lines
+from agents.da_load_errors import exit_sentence, load_failed_text, reason_lines
 from agents.da_package_question import session_or_none
 from agents.da_sandbox_python import test_python
 from agents.da_test_report import case_id_of, newest_tested_round, report_summary_line
@@ -762,6 +764,7 @@ def _view(
         tests_not_run=bool(rounds)
         and not any(record.layer_b is not None for record in rounds)
         and any(row.result == "" for row in tests),
+        tests_not_run_note=_exit_scan_note(last),
         test_code=test_code,
         rows=rows,
         label=run.label if run else "",
@@ -808,7 +811,7 @@ def _latest_errors(rounds) -> dict[str, tuple[str, list]]:
     found: dict[str, tuple[str, list]] = {}
     for item in last.layer_b.tests if last else []:
         ids = case_ids_from_method(item.name)
-        if ids and item.result == "error":
+        if ids and (item.result == "error" or (item.result == "not_run" and item.exception_type)):
             found[ids[0]] = (item.exception_type, item.frames)
     return found
 
@@ -918,6 +921,15 @@ def _build_buttons(state: BuildState, capped: bool, check_run: bool = False):
     return [], []
 
 
+def _exit_scan_note(last) -> str:
+    """G21 A5: the Tests tab sentence when the last round stopped on an A10 problem ('' if not)."""
+    hit = next((p for p in last.layer_a.problems if p.code == "A10"), None) if last else None
+    line = re.match(r"Line (\d+)", hit.text) if hit else None
+    if not line:
+        return ""
+    return exit_sentence(f"{hit.path.rsplit('/', 1)[-1]} line {line.group(1)}")
+
+
 def _banner(state, status, run, last, cases: int, limit: int, stopped_path: str):
     step = state.step
     if step in RUNNING_STEPS and is_check_run(run):
@@ -961,9 +973,8 @@ def _banner(state, status, run, last, cases: int, limit: int, stopped_path: str)
 def _failed_banner(last, cases: int, limit: int) -> str:
     report = last.failure_report
     files = ", ".join(path.rsplit("/", 1)[-1] for path in (report.files_to_fix if report else []))
-    failed = last.layer_b.failed if last.layer_b else 0
-    counts = (load_failed_text(last.layer_b) if last.layer_b else None) or (
-        f"{failed} of {cases} tests failed"
+    counts = (load_failed_text(last.layer_b) if last.layer_b else None) or failed_counts(
+        last.layer_b, cases
     )
     head = (
         f"Round {last.round} of {limit}: {counts}."

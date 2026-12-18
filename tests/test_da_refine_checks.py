@@ -191,7 +191,8 @@ def test_a_field_update_may_only_name_a_record_field_with_the_right_type():
     v2, problems = apply_revision(v1, reply, [v1])
 
     assert v2 is None
-    assert len(problems) == 2
+    # G23 R3: a name that may not change is dropped (logged), not shown to him; the type error stays
+    assert len(problems) == 1 and "in_scope" in problems[0]
 
 
 def test_an_add_without_all_parts_is_refused():

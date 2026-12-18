@@ -20,6 +20,7 @@ import threading
 from pathlib import Path
 
 from agents.da_build_checks import find_test_methods
+from agents.da_load_errors import EXITS, exit_sentence, load_exit_frames, load_exit_place
 from agents.da_sandbox_python import test_python
 from agents.da_workspace_checks import path_problem
 from da_logging import get_logger
@@ -264,8 +265,16 @@ def _read_results(
     load_error = stand_ins[0] if stand_ins else None
     if load_error is not None:
         reported = {item.name for item in tests}
+        # G21 A1: code that exits Python at import: each row says so (type and frames), not just
+        # "could not load", so the Tests tab and the PDF can name the cause.
+        exits = load_error.error_type in EXITS
+        extra = (
+            {"exception_type": load_error.error_type, "frames": load_exit_frames(load_error)[-10:],
+             "message": exit_sentence(load_exit_place(load_error), many=True)}
+            if exits else {}
+        )  # fmt: skip
         tests += [
-            TestOutcome(result="not_run", name=name, message=NOT_RUN_MESSAGE)
+            TestOutcome(result="not_run", name=name, **({"message": NOT_RUN_MESSAGE} | extra))
             for name in expected
             if name not in reported
         ]

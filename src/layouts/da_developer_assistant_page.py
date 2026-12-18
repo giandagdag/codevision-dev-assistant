@@ -21,8 +21,6 @@ from agents.da_discover_flow import (
     outcome_status,
 )
 from agents.da_handoff_screen import (
-    CHECK_FOLDER_HINT,
-    CHECK_FOLDER_KEY,
     FOLLOW_UP_KEY,
     READY_KEY,
     HandoffBox,
@@ -133,7 +131,6 @@ ENHANCE_CARD_TEXT = (
     "Name the program. I'll protect what works today and change only what you agree."
 )
 CODE_BANNER = "No code is written yet"
-CODE_WRITTEN_BANNER = "Code is written to your folder"
 DEMO_BANNER = "Demo mode: replies are scripted"
 # B1 F7: on every page of the home shell while the AI is the fake one.
 DEMO_PAGE_BANNER = "Demo mode: made-up data, not CodeVision."
@@ -351,6 +348,7 @@ def render_workspace(
     view: UnderstandView,
     switch_offer: bool = False,
     enhance: dict | None = None,
+    code_written: bool = False,
 ) -> list:
     """`switch_offer`: the Enhance switch offer waits for an answer (Phase 9, D-N).
     `enhance` (Phase 9, step 18c): `pill` (header text), `scope` (tick list under the chat)."""
@@ -379,6 +377,7 @@ def render_workspace(
         panel=_summary_panel(view),
         state={"request_id": view.request.request_id, "revision": view.revision},
         busy_text=_understand_busy_text(view),
+        code_written=code_written,
     )
 
 
@@ -461,10 +460,12 @@ def _workspace(
     chat_head = dmc.Group(
         [
             dmc.Text("Developer Assistant chat", fw=600, c=da_styles.NAVY),
-            # Follows the real write state of the build (Phase 6 fixes, F9c).
-            dmc.Badge(
-                CODE_WRITTEN_BANNER if code_written else CODE_BANNER,
-                color="green" if code_written else "orange",
+            # G23 S1: shown only until the first build writes files; hidden for good after that.
+            None
+            if code_written
+            else dmc.Badge(
+                CODE_BANNER,
+                color="orange",
                 variant="light",
                 leftSection=_lock(),
                 id="da-code-badge",
@@ -687,6 +688,7 @@ def render_discover_workspace(
     approach: ApproachView | None = None,
     refine: RefineBox | None = None,
     enhance: dict | None = None,
+    code_written: bool = False,
 ) -> list:
     """The workspace once the request is confirmed: Discover is step 2, the chat carries on, and
     the Discovery tab opens as soon as there is a round to show. Once Discover is confirmed, the
@@ -726,6 +728,7 @@ def render_discover_workspace(
         composer=composer,
         panel=_summary_panel(understand),
         state=state,
+        code_written=code_written,
         step=DISCOVER_STEP,
         discovery=discovery_blocks,
         net=enhance.get("net"),
@@ -761,6 +764,7 @@ def render_approach_workspace(
     refine_panel: RefineBuildPanel | None = None,
     enhance: dict | None = None,
     handoff: HandoffBox | None = None,
+    code_written: bool = False,
 ) -> list:
     """The workspace from APPROACH_PROPOSED on: Approach is step 3 and its tab opens first.
 
@@ -842,7 +846,7 @@ def render_approach_workspace(
             open_tab=(handoff.open_tab if offered else None)
             or refine_step_tab(refine)
             or ("build" if building else None),
-            code_written=building and any(row.status == "Written" for row in build.rows),
+            code_written=code_written,
             audit=audit_blocks(handoff) if locked else None,
         )
     return _workspace(
@@ -859,6 +863,7 @@ def render_approach_workspace(
         busy_text=APPROACH_BUSY_TEXT,
         approach=[*approach_panel(view), *plan_extra],
         net=net_blocks,
+        code_written=code_written,
     )
 
 
@@ -1052,13 +1057,14 @@ def _build_bar(
     ]
     # F8: Get help comes last, after the Refine buttons (Check my edits, Restore or Undo).
     shown += [button for key, button in build_buttons if key != "help"]
-    shown += refine_buttons(refine) if offered else []
     if handoff is not None and handoff.offered and not lane:
+        # G17: Ready for handoff comes before Restore (C-S2: Ready, Restore, Get help).
         shown += [
             parts.choice_button(label, ws_button_id(key, "bar"), parts.PRIMARY)
             for key, label in handoff.browser_buttons
         ]
         shown += handoff_buttons(handoff)
+    shown += refine_buttons(refine) if offered else []
     shown += [button for key, button in build_buttons if key == "help"]
     reconnect = _hidden_reconnect(workspace)
     if reconnect is not None:
@@ -1092,13 +1098,12 @@ def _build_bar(
 
 
 def button_hints(refine_browser: list, handoff: HandoffBox | None) -> list:
-    """Fix G9 S1: one dimmed hint line for Re-scan and for Check my folder, when they are shown."""
+    """Fix G9 S1: a dimmed hint line for Re-scan and for Ready for handoff, when shown."""
     lines = []
     if any(key == RESCAN_KEY for key, _ in refine_browser):
         lines.append(RESCAN_HINT)
-    if handoff is not None and handoff.offered:
-        if any(key == CHECK_FOLDER_KEY for key, _ in handoff.browser_buttons):
-            lines.append(CHECK_FOLDER_HINT)
+    if handoff is not None and handoff.offered and handoff.hint:
+        lines.append(handoff.hint)
     return [dmc.Text(line, size="xs", c=da_styles.MUTED) for line in lines]
 
 
@@ -1129,7 +1134,7 @@ def refine_buttons(refine: RefineBox) -> list:
 def _workspace_buttons(workspace: WorkspaceView) -> dmc.Box:
     """The folder buttons of this workspace step. Browser-run buttons start JavaScript; the
     server-run ones (Change the approach, Get help) use the normal choice-button path."""
-    # G13 P7-6: Change folder is a light button; the folder-picking buttons stay filled.
+    # G13 P7-6: Pick a different folder is a light button; the folder-picking buttons stay filled.
     shown = [
         parts.choice_button(
             label, ws_button_id(key, "bar"),
@@ -1159,7 +1164,7 @@ def _workspace_buttons(workspace: WorkspaceView) -> dmc.Box:
         shown.append(reconnect)
     if workspace.step == "ws_ready":
         # Browser-run: the page re-scans your folder first (B1), then the server starts the build.
-        # P7-6: Build comes first, so it is the first button read; Change folder follows.
+        # P7-6: Build comes first, so it is the first button read; Pick a different folder follows.
         shown.insert(
             0, parts.choice_button(BUILD_LABEL, ws_button_id(BUILD_KEY, "bar"), parts.PRIMARY)
         )

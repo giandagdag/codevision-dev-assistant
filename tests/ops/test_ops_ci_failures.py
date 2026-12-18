@@ -77,3 +77,26 @@ def test_no_runs_and_no_network_never_crash():
 def test_main_needs_a_branch(capsys):
     assert ci_failures.main([]) == 2
     assert "usage" in capsys.readouterr().out
+
+
+def test_a_green_run_counts_flaky_tests():
+    green = {"workflow_runs": [dict(RUNS["workflow_runs"][1])]}
+    notes = [
+        {"annotation_level": "warning", "title": "FLAKY", "message": "FLAKY (passed on retry): t1"},
+        {"annotation_level": "warning", "title": "FLAKY", "message": "FLAKY (passed on retry): t2"},
+        {"annotation_level": "warning", "title": "", "message": "Node.js 20 is deprecated."},
+    ]
+    text = ci_failures.report("b", "o/r", fake({
+        "/actions/runs?": green, "/runs/2/jobs": {"jobs": [{"id": 88, "conclusion": "success"}]},
+        "/check-runs/88/annotations": notes}))
+    assert "  FLAKY: 2" in text
+    assert text.endswith(ci_failures.NO_LINES)
+
+
+def test_flaky_count_is_zero_on_any_error_and_without_flaky_notes():
+    run = RUNS["workflow_runs"][1]
+    assert ci_failures.flaky_count(run, "o/r", fake({})) == 0
+    clean = fake({"/runs/2/jobs": {"jobs": [{"id": 88}]}, "/check-runs/88/annotations": [NOTES[0]]})
+    assert ci_failures.flaky_count(run, "o/r", clean) == 0
+    text = ci_failures.report("b", "o/r", fake({"/actions/runs?": {"workflow_runs": [dict(run)]}}))
+    assert "FLAKY" not in text
