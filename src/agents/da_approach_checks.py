@@ -8,6 +8,7 @@ library, right object names, nothing on the protected list.
 """
 
 import re
+from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 
 from agents.da_destructive import DESTRUCTIVE_ZONE, zone_key
@@ -403,6 +404,8 @@ def _case_problems(
 
 # --- G23 U5: a design decision must agree with the accepted criteria ---
 
+# The marker for #175: approach versions saved before this moment are skipped by U5.
+G23_LIVE_FROM = datetime(2026, 12, 19, tzinfo=UTC)
 _ALL_RESULTS = re.compile(r"for all failures|every failure|always print|all errors", re.I)
 _CAPS_RESULT = re.compile(r"\b[A-Z]{2,}(?: [A-Z]{2,})*\b")
 _QUOTE = re.compile(r"'([^']+)'|\"([^\"]+)\"")
@@ -420,7 +423,12 @@ def _decision_result(text: str) -> str:
 def decision_conflicts(record: RequestRecord, approach: ApproachVersion | None) -> list[str]:
     """One plain sentence per accepted failure criterion whose quoted result differs from the
     result a "for all failures" style decision names. Plain code, no AI. Decisions are numbered
-    DD-1.. over the Understand decisions first, then the Approach ones."""
+    DD-1.. over the Understand decisions first, then the Approach ones.
+    Approved by Gian on #175 (Option B): a request whose approach version was saved before G23
+    went live (or has no saved date) is never checked, so an old request is not blocked."""
+    created = getattr(approach, "created_at", None)
+    if created is None or created < G23_LIVE_FROM:
+        return []
     # Approach decisions are DD-1.. on every other screen; the Understand ones get their own label
     labelled = [(f"Understand decision {n}", d) for n, d in enumerate(record.decisions, 1)]
     labelled += [(f"DD-{n}", d) for n, d in enumerate(approach.decisions if approach else [], 1)]

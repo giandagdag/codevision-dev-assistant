@@ -262,6 +262,13 @@ existing G13 L-tests (`tests/test_da_g13_*.py`); step 1 lists the exact names it
   `test_da_[b-f]*` 1036 pass, 2 xpass; `test_da_[g-q]*` 1083 pass; `test_da_[r-s]*` 1082 pass;
   `test_da_[t-z]*` + `test_d[!a]*` 741 pass. `ruff check .` clean. Smoke check passed.
 
+- #175 (Gian: Option B, 18 Dec): `decision_conflicts` returns nothing when the approach version has no
+  `created_at` or it is before `G23_LIVE_FROM` (19 Dec 2026, `da_approach_checks.py`). Covers Accept
+  approach and the proposal sentence. Tests in `test_da_g23_approach_decisions.py` (old, no date,
+  new). Risk: a request that reached Approach after the cutoff date but before the merge is checked.
+  Batches after: `tests/ops` 691; `test_da_a*` 925 pass, 1 skip; `[b-f]` 1036 pass, 2 xpass;
+  `[g-q]` 1086 pass; `[r-s]` 1082 pass; `[t-z]` + `test_d[!a]*` 741 pass. `ruff check .` clean.
+
 ## Plan review
 - Round 1: 6 Must fix, answered above. Round 2: 1 Must fix left (M4): `BuildState.write_state`
   goes back to `not_written` on a new refine, check run and rebuild close, so it cannot tell

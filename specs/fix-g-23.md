@@ -35,6 +35,7 @@ Build & Test (My edit is right, revision chat, status badge), escalation count.
 | U5 | **Approach decisions must agree with confirmed criteria.** When a design decision covers results ("for all failures", "always print") and an accepted criterion expects a different result, Approach shows a LOGIC conflict and **Accept approach is blocked**: "Decision DD-2 says every failure prints INVALID USERNAME, but AC-2 expects 'Username is too short.'" Options: **Change the criterion** (starts a revision, v2, with AC-2 pre-filled) or **Change the decision** |
 
 Decisions (Gian, 18 Dec):
+- **Approved by Gian on #175 (Option B), U5 and old data:** the U5 check (`decision_conflicts` at Accept approach, and the sentence in the proposal text) is skipped for requests that reached Approach before G23 merged. The marker is the saved date of the approach version (`created_at`); a version saved before 19 Dec 2026 (`G23_LIVE_FROM` in `da_approach_checks.py`) or with no date is not checked. New requests are checked as before.
 - **Chosen by Gian 18 Dec (#164, Option B), U5:** "Change the criterion" goes back to Understand with AC-2 shown for editing. Accept approach stays blocked until the decision and the criterion match. No v2 number is made (this replaces "starts a revision, v2" in U5 and G23-6).
 - **Chosen by Gian 18 Dec (#165, Option A), E1:** a build whose tests were all "Could not test" OR whose test file failed to load (any error type) does not count toward escalation. Sandbox errors stay counted (parked G23-a).
 
