@@ -192,7 +192,7 @@ def start_revision_approach(
              **trimmed_audit(version.plan)},
         )
         turn.say("system", APPROACH_DIVIDER)
-        turn.say("assistant", _proposal_text(version))
+        turn.say("assistant", _proposal_text(version, snap.record))
         if approach_state.pending_choices:
             turn.say("assistant", _ask_text(approach_state.pending_choices[0]))
         save_approach_state(conn, approach_state, approach_revision, now)

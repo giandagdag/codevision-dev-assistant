@@ -187,13 +187,14 @@ def request_page(settings: Settings, request_id: str) -> list:
 def _draw(settings: Settings, request_id: str) -> list:
     view = get_understand_view(settings, request_id)
     status = view.request.status
+    written = workspace_flow.code_ever_written(settings, request_id)  # G23 S1, same as the dev page
     try:
         discovery = get_discovery_view(settings, request_id)
     except DiscoveryError:
-        return render_workspace(view)  # escalated before Discover: the Understand screen
+        return render_workspace(view, code_written=written)  # escalated before Discover
     if not approach_flow.has_approach(settings, request_id):
         lane_bar = get_refine_bar(settings, request_id)
-        return render_discover_workspace(view, discovery, None, lane_bar)
+        return render_discover_workspace(view, discovery, None, lane_bar, code_written=written)
     approach = approach_flow.get_approach_view(settings, request_id)
     has_build = status in WORKSPACE_STATUSES or (
         status == STATUS_ESCALATION and build_flow.get_state(settings, request_id).build_number > 0
@@ -211,7 +212,8 @@ def _draw(settings: Settings, request_id: str) -> list:
         else None
     )
     return render_approach_workspace(
-        view, discovery, approach, workspace, build, refine, history, panel, handoff=handoff
+        view, discovery, approach, workspace, build, refine, history, panel, handoff=handoff,
+        code_written=written,
     )
 
 

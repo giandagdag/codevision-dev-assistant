@@ -10,7 +10,15 @@ from dataclasses import dataclass, replace
 
 from agents import da_understand_advice as advice
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION, consumer_from_text
-from agents.da_rule_conflicts import LOGIC, TWO_RESULTS_LINE, is_either_or, same_result
+from agents.da_rule_conflicts import (
+    LOGIC,
+    OUTPUT_RULE,
+    TWO_RESULTS_LINE,
+    best_output_value,
+    is_either_or,
+    logic_pair,
+    same_result,
+)
 from agents.da_understand_rules import (
     EXCEPTION_MIN_CHARS,
     open_conflicts,
@@ -25,6 +33,7 @@ RECOMMENDED_TAG = " (Recommended)"
 USE_WORDING = "Use the suggested wording"
 ASK_SENIOR = "Ask a senior for an exception"
 ADD_CRITERION = "Add the suggested criterion"
+ADD_TO_OUTPUTS = "Add it to the outputs"
 ASK_INSTALL_PREFIX = "Ask to install "
 USE_ALTERNATIVE_PREFIX = "Use an installed alternative: "
 PACKAGE = "package"
@@ -163,6 +172,11 @@ def _conflict_question(conflict, session: UnderstandSession) -> Question:
     text = f"{conflict.criterion} conflicts with rule {conflict.rule}: {conflict.why}"
     if conflict.rule == LOGIC:
         text = f"{conflict.criterion} may expect the wrong result: {conflict.why}"
+    if conflict.rule == OUTPUT_RULE:  # G23 U1: pick a listed output, add this one, or write it
+        return _output_question(conflict, session)
+    pair = logic_pair(session.record, conflict)
+    if pair:  # G23 U2: one question names both criteria; each result is an answer
+        return _pair_question(conflict, pair)
     current = next((c.then for c in session.record.acceptance_criteria
                     if c.id == conflict.criterion), "")  # fmt: skip
     back = any(same_result(conflict.fix, old)
@@ -181,6 +195,45 @@ def _conflict_question(conflict, session: UnderstandSession) -> Question:
         f"{CONFLICT}:{conflict.criterion}:{conflict.rule}", CONFLICT, text, tuple(options),
         conflict.fix,
     )  # fmt: skip
+
+
+USE_OUTPUT_PREFIX = "Use '"
+
+
+def use_output_label(value: str) -> str:
+    return f"{USE_OUTPUT_PREFIX}{value}'"
+
+
+def _output_question(conflict, session: UnderstandSession) -> Question:
+    options = [Option(ADD_TO_OUTPUTS), Option(OWN_ANSWER, own=True)]
+    best = best_output_value(session.record, conflict.criterion)
+    if best and conflict.fix.strip():
+        options.insert(0, Option(use_output_label(best), recommended=True))
+    key = f"{CONFLICT}:{conflict.criterion}:{conflict.rule}"
+    return Question(key, CONFLICT, conflict.why, tuple(options), conflict.fix)
+
+
+def _pair_question(conflict, pair) -> Question:
+    first, second = pair
+    text = (
+        f"{first.id} ({first.given[:50]}) and {second.id} ({second.given[:50]}) are the same kind "
+        "of bad input but expect different results. Which is right?"
+    )
+    options = [Option(use_output_label(c.then)) for c in pair]
+    if conflict.fix.strip() and not is_either_or(conflict.fix):  # the AI's wording is offered too
+        options.append(Option(USE_WORDING))
+    options.append(Option(OWN_ANSWER, own=True))
+    key = f"{CONFLICT}:{conflict.criterion}:{conflict.rule}"
+    return Question(key, CONFLICT, text, tuple(options), conflict.fix)
+
+
+def pair_target(conflict, pair, option: str):
+    """The criterion that takes the picked result (the other one), and that result; None when the
+    option is not one of the two results."""
+    for chosen, other in (pair, pair[::-1]):
+        if option == use_output_label(chosen.then):
+            return other.id, chosen.then
+    return None
 
 
 def _gap_question(gap) -> Question:

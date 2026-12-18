@@ -111,7 +111,117 @@ def plain_conflicts(record: RequestRecord, rulebook: Rulebook) -> list[RuleConfl
                 )
     found += _zone_conflicts(record)
     found += _outcome_conflicts(record)
+    found += _output_conflicts(record)
     return [conflict.cut() for conflict in found]
+
+
+OUTPUT_RULE = "CONSISTENCY:output"  # G23 U1; the ":" keeps apply_rewords from pasting it alone
+_NEGATIVE_WORDS = ("invalid", "error")  # not "not"/"no": 'NOT ELIGIBLE' is a normal result
+
+
+# an apostrophe inside a word ("applicant's") does not open a quote
+_RESULT_QUOTE = re.compile(r"(?<!\w)'[^']*'(?!\w)|\"[^\"]*\"")
+
+
+def output_values(record: RequestRecord) -> list[str]:
+    """G23 U1: the exact results the Outputs field lists in quotes (none = U1 does nothing)."""
+    values = (match.group()[1:-1].strip() for match in _RESULT_QUOTE.finditer(record.outputs))
+    return [value for value in values if value]
+
+
+def _unlisted_quote(then: str, values: list[str]):
+    """The first quoted result in a Then that is not one of the listed outputs, or None."""
+    known = {value.lower() for value in values}
+    return next(
+        (m for m in _RESULT_QUOTE.finditer(then) if m.group()[1:-1].strip().lower() not in known),
+        None,
+    )
+
+
+def unlisted_value(record: RequestRecord, criterion_id: str) -> str:
+    """The quoted result of this criterion that is missing from the Outputs list ("" = none)."""
+    item = next((c for c in record.acceptance_criteria if c.id == criterion_id), None)
+    match = item and _unlisted_quote(item.then, output_values(record))
+    return match.group()[1:-1].strip() if match else ""
+
+
+def best_output_value(record: RequestRecord, criterion_id: str) -> str:
+    """G23 U1: for a failure scenario, the one listed result that names an invalid input or an
+    error. "" when none or more than one does: then no Use button is offered."""
+    item = next((c for c in record.acceptance_criteria if c.id == criterion_id), None)
+    if item is None or item.kind != "failure":
+        return ""
+    hits = [v for v in output_values(record) if any(w in v.lower() for w in _NEGATIVE_WORDS)]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def logic_pair(record: RequestRecord, conflict: RuleConflict):
+    """G23 U2: the two criteria a LOGIC conflict is about, in ID order, or None. The other ID is
+    read from the AC-n in the AI's `why`; both must exist, else the card keeps its old words."""
+    by_id = {c.id: c for c in record.acceptance_criteria}
+    others = [i for i in re.findall(r"AC-\d+", conflict.why) if i != conflict.criterion]
+    if conflict.rule != LOGIC or conflict.criterion not in by_id or not (
+        others and others[0] in by_id
+    ):
+        return None
+    pair = [by_id[conflict.criterion], by_id[others[0]]]
+    return tuple(sorted(pair, key=lambda c: int(c.id[3:])))
+
+
+LIMIT_CASE = "limit without a number"  # G23 U4
+_LIMIT_QUESTIONS = (  # the first word found picks the question; most specific first
+    ("too short", "What are the minimum and maximum lengths?"),
+    ("too long", "What are the minimum and maximum lengths?"),
+    ("minimum", "What is the minimum?"),
+    ("at least", "What is the minimum?"),
+    ("maximum", "What is the maximum?"),
+    ("at most", "What is the maximum?"),
+    ("limit", "What are the limits?"),
+    ("range", "What is the range?"),
+)
+_LIMIT_WORD = re.compile(
+    r"\b(" + "|".join(word for word, _ in _LIMIT_QUESTIONS) + r")\b", re.I
+)
+_SENTENCE = re.compile(r"[.!?;\n]+")
+
+
+def limit_gap(record: RequestRecord) -> Gap | None:
+    """G23 U4: a sentence that names a limit without a number is one gap question (one per
+    record). A number in the same sentence, or in a `Limit: ...` line of the inputs (what his
+    answer writes), satisfies it. Plain code, no AI."""
+    if any(
+        line.lower().startswith("limit:") and re.search(r"\d", line)
+        for line in record.inputs.splitlines()
+    ):
+        return None
+    texts = [*texts_of(record).values(), record.inputs, record.outputs]
+    for sentence in (s for text in texts for s in _SENTENCE.split(text)):
+        found = _LIMIT_WORD.search(sentence)
+        if found and not re.search(r"\d", sentence):
+            question = dict(_LIMIT_QUESTIONS)[found.group(1).lower()]
+            return Gap(LIMIT_CASE, question, "")
+    return None
+
+
+def _output_conflicts(record: RequestRecord) -> list[RuleConflict]:
+    """G23 U1: when the Outputs field lists exact quoted results, a criterion that returns another
+    quoted result contradicts it. The fix keeps the criterion's own Then and swaps only the quoted
+    value, so every number and fact stays."""
+    values = output_values(record)
+    found = []
+    for item in record.acceptance_criteria if values else []:
+        match = _unlisted_quote(item.then, values)
+        if match is None:
+            continue
+        why = (
+            f"{item.id} expects {match.group()}, which is not one of the outputs "
+            "in Inputs and outputs."
+        )
+        best = best_output_value(record, item.id)
+        quote = match.group()
+        fix = item.then.replace(quote, quote[0] + best + quote[-1]) if best else ""
+        found.append(RuleConflict(item.id, OUTPUT_RULE, why, fix))
+    return found
 
 
 _EITHER_OR = re.compile(r"\bor (?:return|raise)s?\b", re.I)

@@ -13,6 +13,7 @@ from agents.da_reply_reader import read_json_object
 from agents.da_rule_conflicts import (
     keep_real_conflicts,
     keep_real_gaps,
+    limit_gap,
     merge_same_fix,
     plain_conflicts,
     rulebook_text,
@@ -91,6 +92,7 @@ def run_rule_check(
     gaps = [_gap(item) for item in uncovered if isinstance(item, dict)] if isinstance(
         uncovered, list
     ) else []
+    gaps = [limit_gap(record), *gaps]  # G23 U4: plain code first, the AI adds its own
     return RuleCheckResult(
         ran=True,
         conflicts=merge_same_fix(titled(_merge(plain, found), rulebook)),

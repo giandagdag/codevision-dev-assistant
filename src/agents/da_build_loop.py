@@ -62,7 +62,14 @@ from agents.da_enhance_build_checks import (
     signature_problems,
 )
 from agents.da_error_contract_checks import find_error_contract_problems
-from agents.da_error_text import contract_note, failed_counts, same_place, stalled_text
+from agents.da_error_text import (
+    NOT_COUNTED_LINE,
+    all_could_not_test,
+    contract_note,
+    failed_counts,
+    same_place,
+    stalled_text,
+)
 from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_triggers import (
     CAP_HIT_TWICE,
@@ -1454,8 +1461,12 @@ class _Run:
         # "Last tested" for Phase 10, and the NOT_PASSING-in-a-row count of rebuilds (F4).
         set_last_tested(tx.conn, self.request_id, tx.state.build_number, self.kind, tx.now)
         if self.kind in ("build", "rebuild"):
-            count = add_build_result(tx.conn, self.request_id, not passed, tx.now)
-            self._cap_hit_twice(tx, count)
+            rounds = read_rounds(tx.conn, self.request_id, tx.state.build_number)
+            if not passed and all_could_not_test(rounds[-1].layer_b if rounds else None):
+                tx.say("assistant", NOT_COUNTED_LINE)  # G23 E1: the count stays as it was
+            else:
+                count = add_build_result(tx.conn, self.request_id, not passed, tx.now)
+                self._cap_hit_twice(tx, count)
         if self.bug_fix or self.finding_fix is not None:
             self._close_bug_refine(tx, passed)
 

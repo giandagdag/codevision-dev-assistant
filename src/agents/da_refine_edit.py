@@ -43,18 +43,22 @@ NOT_FAILED_LINE = "This is only possible right after Run tests on my changes end
 class _Failure:
     """What the failed check run told us: the tests and the file, in plain words."""
 
-    def __init__(self, test_ids: list[str], path: str, expected: str):
-        self.test_ids, self.path, self.expected = test_ids, path, expected
+    def __init__(self, items: list, path: str):
+        self.items, self.path = items, path
+        self.test_ids = [item.test_id for item in items]
 
     def feedback(self) -> str:
         names = ", ".join(self.test_ids) or "a test"
         return f"My edit failed {names}."[:300]
 
     def pre_filled(self) -> str:
-        name = self.test_ids[0] if self.test_ids else "a test"
-        text = f"My edit to `{self.path}` is intended: {name} expects the old behaviour."
-        if self.expected:
-            text += f" It expects: {self.expected}"
+        """G23 R1: every failing test is named, so one v2 can change every criterion it broke."""
+        text = f"My edit to `{self.path}` is intended:"
+        for item in self.items or [None]:
+            name = f"{item.test_id} ({item.criterion_id})" if item else "a test"
+            text += f" {name} expects the old behaviour."
+            if item and item.expected:
+                text += f" It expects: {item.expected}"
         return text[:1000]
 
 
@@ -209,8 +213,4 @@ def _read_failure(settings, request_id: str) -> _Failure:
     report = rounds[-1].failure_report if rounds else None
     items = report.items if report else []
     files = report.files_to_fix if report else []
-    return _Failure(
-        [item.test_id for item in items],
-        files[0] if files else "the planned file",
-        items[0].expected if items else "",
-    )
+    return _Failure(items, files[0] if files else "the planned file")

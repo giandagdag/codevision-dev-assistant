@@ -131,7 +131,6 @@ ENHANCE_CARD_TEXT = (
     "Name the program. I'll protect what works today and change only what you agree."
 )
 CODE_BANNER = "No code is written yet"
-CODE_WRITTEN_BANNER = "Code is written to your folder"
 DEMO_BANNER = "Demo mode: replies are scripted"
 # B1 F7: on every page of the home shell while the AI is the fake one.
 DEMO_PAGE_BANNER = "Demo mode: made-up data, not CodeVision."
@@ -349,6 +348,7 @@ def render_workspace(
     view: UnderstandView,
     switch_offer: bool = False,
     enhance: dict | None = None,
+    code_written: bool = False,
 ) -> list:
     """`switch_offer`: the Enhance switch offer waits for an answer (Phase 9, D-N).
     `enhance` (Phase 9, step 18c): `pill` (header text), `scope` (tick list under the chat)."""
@@ -377,6 +377,7 @@ def render_workspace(
         panel=_summary_panel(view),
         state={"request_id": view.request.request_id, "revision": view.revision},
         busy_text=_understand_busy_text(view),
+        code_written=code_written,
     )
 
 
@@ -459,10 +460,12 @@ def _workspace(
     chat_head = dmc.Group(
         [
             dmc.Text("Developer Assistant chat", fw=600, c=da_styles.NAVY),
-            # Follows the real write state of the build (Phase 6 fixes, F9c).
-            dmc.Badge(
-                CODE_WRITTEN_BANNER if code_written else CODE_BANNER,
-                color="green" if code_written else "orange",
+            # G23 S1: shown only until the first build writes files; hidden for good after that.
+            None
+            if code_written
+            else dmc.Badge(
+                CODE_BANNER,
+                color="orange",
                 variant="light",
                 leftSection=_lock(),
                 id="da-code-badge",
@@ -685,6 +688,7 @@ def render_discover_workspace(
     approach: ApproachView | None = None,
     refine: RefineBox | None = None,
     enhance: dict | None = None,
+    code_written: bool = False,
 ) -> list:
     """The workspace once the request is confirmed: Discover is step 2, the chat carries on, and
     the Discovery tab opens as soon as there is a round to show. Once Discover is confirmed, the
@@ -724,6 +728,7 @@ def render_discover_workspace(
         composer=composer,
         panel=_summary_panel(understand),
         state=state,
+        code_written=code_written,
         step=DISCOVER_STEP,
         discovery=discovery_blocks,
         net=enhance.get("net"),
@@ -759,6 +764,7 @@ def render_approach_workspace(
     refine_panel: RefineBuildPanel | None = None,
     enhance: dict | None = None,
     handoff: HandoffBox | None = None,
+    code_written: bool = False,
 ) -> list:
     """The workspace from APPROACH_PROPOSED on: Approach is step 3 and its tab opens first.
 
@@ -840,7 +846,7 @@ def render_approach_workspace(
             open_tab=(handoff.open_tab if offered else None)
             or refine_step_tab(refine)
             or ("build" if building else None),
-            code_written=building and any(row.status == "Written" for row in build.rows),
+            code_written=code_written,
             audit=audit_blocks(handoff) if locked else None,
         )
     return _workspace(
@@ -857,6 +863,7 @@ def render_approach_workspace(
         busy_text=APPROACH_BUSY_TEXT,
         approach=[*approach_panel(view), *plan_extra],
         net=net_blocks,
+        code_written=code_written,
     )
 
 

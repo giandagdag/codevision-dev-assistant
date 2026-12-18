@@ -26,6 +26,13 @@ Reply with one JSON object only, no other words:
 - Use "rule": "LOGIC" when an expected result is wrong (it does not follow from the given input).
   Never cite a coding rule for a wrong result. Cite a rule only when the problem is what that rule
   is about.
+- Group the negative criteria by kind of bad input: missing, empty or None; wrong type; decimal
+  where a whole number is needed; below range; above range. Also read the summary, the functional
+  flow and the design decisions. If two criteria in the same group expect different results, or a
+  criterion disagrees with a statement that covers all of them (for example "Print INVALID INPUT if
+  input is invalid"), report it with "rule": "LOGIC" and name both criteria (AC-n) in "why".
+- A sentence that names a limit (too short, too long, minimum, maximum, at least, at most, limit,
+  range) without a number is an "uncovered" case: ask for the number.
 - Only cite a rule that is listed above. If nothing breaks a rule, reply {"conflicts": []}.
 - Only cite an out-of-scope item when the request itself names that thing; "evidence" must quote it.
 - The fix is the new wording of that criterion's "then" (or the summary or decision), not advice.
