@@ -463,6 +463,22 @@ def value_covered(gap: Gap, record: RequestRecord, rulebook: Rulebook) -> bool:
     return False
 
 
+def gap_answered_by_criterion(gap: Gap, record: RequestRecord) -> bool:
+    """G24 V3: a gap about a number ("is 18.5 rejected?") is answered when one criterion has that
+    number (compared as a number, G13 L1) in its Given and at least half of the case's other words
+    in its Given, When or Then. A gap with no number is never dropped here."""
+    numbers = {_token(n) for n in _NUMBER_IN_TEXT.findall(f"{gap.case} {gap.question}")}
+    words = _stems(gap.case)  # the case names the situation; the question is generic ("what then?")
+    if not numbers or not words:
+        return False
+    for item in record.acceptance_criteria:
+        given = {_token(n) for n in _NUMBER_IN_TEXT.findall(item.given)}
+        have = _stems(f"{item.given} {item.when} {item.then}")
+        if numbers <= given and len(words & have) / len(words) >= 0.5:
+            return True
+    return False
+
+
 def keep_real_gaps(
     gaps: list[Gap], record: RequestRecord, rulebook: Rulebook, answered: tuple[str, ...] = ()
 ) -> list[Gap]:
@@ -487,6 +503,7 @@ def keep_real_gaps(
             or gap.case in {g.case for g in kept}
             or _norm(gap.suggested_criterion) in existing
             or value_covered(gap, record, rulebook)
+            or gap_answered_by_criterion(gap, record)
             or any(o and len(bag & o) / len(o) >= REWORD_OVERLAP for o in answered_bags)
         ):
             dropped += 1

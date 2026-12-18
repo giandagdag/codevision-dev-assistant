@@ -22,6 +22,7 @@ from agents.da_build_flow import _require_open_request as _require_request  # lo
 from agents.da_enhance_refine import carry_net_forward
 from agents.da_guidance import USED_REFINE_LANE, take_guidance
 from agents.da_llm_client import LLMClient, LLMClientError
+from agents.da_refine_actual import plain_after_ops
 from agents.da_refine_agent import (
     LANE_ROLE,
     REVISION_ROLE,
@@ -35,6 +36,12 @@ from agents.da_refine_checks import (
     diff_records,
     refine_cap_reached,
     typed_criterion_ops,
+)
+from agents.da_refine_scope import (
+    changed_places,
+    keep_changed_conflicts,
+    keep_changed_gaps,
+    merged_notes,
 )
 from agents.da_rule_check_agent import COULD_NOT_RUN, run_rule_check
 from agents.da_understand_advice import advise, changed_matches
@@ -99,6 +106,7 @@ LANE_LABELS = {
     "bug": "It's not working as agreed",
 }
 CANCEL_LABEL = "Cancel"
+OUT_OF_DATE_LINE = "The screen was out of date. Here is the latest."
 CONFIRM_V2_LABEL = "Confirm v2"
 CANCEL_REVISION_LABEL = "Cancel revision"
 CORRECT_LABEL = "Correct something"
@@ -225,14 +233,21 @@ def suggest(
             why = error or (result.message if result else "")
             attempts = result.attempts if result is not None else 0
             tx.audit("system", "lane_unusable", {"attempt": attempts, "why": why})
-            tx.say("assistant", NO_SUGGESTION_LINE)
+            if source != "failed_check":
+                tx.say("assistant", NO_SUGGESTION_LINE)
         else:
             tx.audit(
                 "system",
                 "lane_suggested",
-                {"lane": suggestion.lane, "criterion": suggestion.criterion_id or ""},
+                {
+                    "lane": suggestion.lane,
+                    "criterion": suggestion.criterion_id or "",
+                    "reason": suggestion.reason,
+                },
             )
-            tx.say("assistant", f"{suggestion.reason} {PICK_LINE}")
+            # G24 V1: his click already chose the lane, so the lane AI's reason stays in the audit.
+            if source != "failed_check":
+                tx.say("assistant", f"{suggestion.reason} {PICK_LINE}")
         tx.set(
             step=STEP_LANE_CHOICE,
             pending_feedback=feedback,
@@ -340,11 +355,25 @@ def revise(
         rulebook = get_rulebook_for_request(settings.db_path, request_id).rulebook
         context = _context(conn, request, rulebook)
         versions = read_all_records(conn, request_id)
+        # G24 V1: after a failed check the After comes from the recorded Actual, never from the AI.
+        plain, unread = (
+            plain_after_ops(conn, request_id, context.record)
+            if state.pending_source == "failed_check"
+            else ([], [])
+        )
     feedback = f"{state.pending_feedback}\n{correction}" if correction else state.pending_feedback
     # G23 R3: typed "Change AC-n to: ..." is read by plain code first; the AI is skipped when that
     # is all he wrote, and a typed edit beats an AI edit of the same criterion.
     typed, _ = typed_criterion_ops(feedback)
-    only_typed = typed_criterion_ops(correction)[1]
+    typed_ids = {op.id for op in typed}
+    plain = [op for op in plain if op.id not in typed_ids]
+    unread = [i for i in unread if i not in typed_ids]
+    typed = plain + typed
+    # Unread criteria: no AI call at all (option A): the AI's answer would be thrown away, and
+    # asking again with free words would only repeat the same line.
+    only_typed = typed_criterion_ops(correction)[1] or bool(unread) or (
+        state.pending_source == "failed_check" and not correction and plain
+    )
     reply, error = RevisionReply() if only_typed else None, ""
     if not only_typed:
         result, error = _call(
@@ -357,8 +386,9 @@ def revise(
             reply = RevisionReply() if typed else None  # AI failed: his typed edits still apply
     technical = reply is None
     proposed, problems = None, []
-    if reply is not None:
-        typed_ids = {op.id for op in typed}
+    if unread:  # V1 option A (Gian, issue 177): he types the result; no AI writes it
+        pass
+    elif reply is not None:
         ops = [op for op in reply.criteria_ops if op.id not in typed_ids] + typed
         reply = reply.model_copy(update={"criteria_ops": ops})
         proposed, problems = apply_revision(context.record, reply, versions)
@@ -375,7 +405,15 @@ def revise(
             tx.say("developer", correction)
             # Keep it, so a second correction still carries the first one.
             tx.set(pending_feedback=feedback)
-        if proposed is None and technical:  # AI error or timeout: Try again stays
+        if unread:
+            for criterion_id in unread:
+                tx.say(
+                    "assistant",
+                    f"I could not read the actual result for {criterion_id}. Type the new "
+                    f"result, for example: Change {criterion_id} to: <the new result>.",
+                )
+            tx.set(step=STEP_REQ_REVISE, pending_record=None, revise_unclear=True)
+        elif proposed is None and technical:  # AI error or timeout: Try again stays
             detail = " ".join(p for p in problems if p) or "The answer was not usable."
             tx.say(
                 "assistant", f"I could not work out the change. {detail} Say it again, or cancel."
@@ -389,6 +427,14 @@ def revise(
             tx.set(step=STEP_REQ_REVISE, pending_record=None, revise_unclear=True)
         else:
             diff = diff_records(context.record, proposed)
+            plain_ids = {op.id for op in plain}
+            for item in diff.criteria:
+                if item.id in plain_ids and item.old and item.new:
+                    tx.say(
+                        "assistant",
+                        f"Your edit changes what {item.id} expects: "
+                        f"before '{item.old['then']}', after '{item.new['then']}'.",
+                    )
             tx.say("assistant", checkpoint_text(diff) + _missed_line(state, diff))
             tx.set(
                 step=STEP_REQ_CHECKPOINT, pending_record=proposed, revise_unclear=False,
@@ -447,8 +493,22 @@ def check_record(settings, request_id: str, record, client: LLMClient | None) ->
     result = run_rule_check(settings, record, rulebook, client)
     if not result.ran:
         return {"check_conflicts": [], "check_gaps": [], "check_failed": True}
-    kept = without_excepted(record, result.conflicts)
-    found = {"check_conflicts": kept, "check_gaps": result.gaps, "check_failed": False}
+    kept, gaps = without_excepted(record, result.conflicts), result.gaps
+    with open_db(settings.db_path) as conn:
+        old = read_confirmed_record(conn, request_id, _require_request(conn, request_id).version)
+    if old is not None:  # G24 V3: only what this edit touches is asked about
+        places = changed_places(diff_records(old, record))
+        kept = keep_changed_conflicts(kept, places)
+        gaps = keep_changed_gaps(gaps, record, places)
+        # G24 V2: Should fix and FYI conflicts are notes saved with v2, not questions.
+        notes = merged_notes(record, places, kept)
+        record = record.model_copy(update={"rule_notes": notes})
+    found = {
+        "check_conflicts": [c for c in kept if c.blocks],
+        "check_gaps": gaps,
+        "check_failed": False,
+        "pending_record": record,
+    }
     return {**found, "check_advice": _changed_advice(settings, request_id, record, client)}
 
 
@@ -493,20 +553,25 @@ def confirm_revision(
 ) -> RefineState:
     """Confirm v2: save the next record version (same CVDA number) and hand over to Discover."""
     now = now or datetime.now(UTC)
+    with open_db(settings.db_path) as conn:
+        ensure_build_tables(conn)
+        seen = _load_state(conn, request_id, base_revision)
+    if seen.step == STEP_REQ_DISCOVER:  # G24 V5: this version is already saved; a repeat is ignored
+        return seen
     problems, found = _rule_problems(settings, request_id, base_revision, client)
     if problems:
-        with _write(settings.db_path) as conn:  # keep the items: the screen draws their buttons
+        # G24 V4: save the items and return. Raising here left the screen on the old revision, so
+        # the next click was refused as out of date. The screen redraws and shows the items.
+        with _write(settings.db_path) as conn:
             request = _require_request(conn, request_id)
             tx = RefineTx(conn, request, _load_state(conn, request_id, base_revision), now)
             tx.set(**found)
-            _save(tx, base_revision)
-        listed = "\n".join(f"- {line}" for line in problems)
-        raise RefineError(f"Before you can confirm, these items need attention:\n{listed}")
+            return _save(tx, base_revision)
     with _write(settings.db_path) as conn:
         request = _require_request(conn, request_id)
         state = _load_state(conn, request_id, base_revision)
         _require_step(state, STEP_REQ_CHECKPOINT)
-        record = state.pending_record
+        record = found.get("pending_record") or state.pending_record  # G24: with the new notes
         old = read_confirmed_record(conn, request_id, request.version)
         if record is None or old is None:
             raise RefineError("There is no proposed change to confirm.")
@@ -582,6 +647,18 @@ def cancel(
 
 
 # --- helpers ---
+
+
+def say_out_of_date(settings, request_id: str, now: datetime | None = None) -> None:
+    """G24 V4: a click came from a screen older than the server. The screen is redrawn by the
+    caller; this adds the one chat line that says so. It is saved on the server's own revision."""
+    with _write(settings.db_path) as conn:
+        request = _require_request(conn, request_id)
+        current = read_refine_revision(conn, request_id)
+        state = _load_state(conn, request_id, current)
+        tx = RefineTx(conn, request, state, now or datetime.now(UTC))
+        tx.say("assistant", OUT_OF_DATE_LINE)
+        _save(tx, current)
 
 
 @contextmanager
