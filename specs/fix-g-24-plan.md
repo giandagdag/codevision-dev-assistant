@@ -3,7 +3,7 @@
 Spec: `specs/fix-g-24.md`. Branch `phase-g-fix-24`, cut from `origin/auto/phases-7-10` at f1d50c5
 (G23 merged, PR #174; the local `auto/phases-7-10` was stale, so origin was merged in). G13 Part 0
 (Z1 to Z5) applies; see "Safety net". No step touches `ops/` or `.claude/`. Files are staged by
-name.
+name. Plan review round 1 (4 Must fix) is answered in this version (marked R1-n).
 
 ## Panel check against the code (plan step 1 of every list in the spec)
 Checked by reading the code at the start of the branch. Every listed item exists, so nothing stops.
@@ -12,16 +12,23 @@ Checked by reading the code at the start of the branch. Every listed item exists
   panel. All stay. Only the After text of My edit is right changes (V1).
 - Revision proposal: `da_refine_lanes.checkpoint_text` (Before/After block, G23 R1),
   `_missed_line`, `LANE_STEPS[STEP_REQ_CHECKPOINT]` (Confirm v2, Cancel revision, text box Correct
-  something) all exist. The chat line "conflicts with the rulebook's constraint" is not a fixed
-  line today: it comes from the revision AI's reply (`revise_record`); V1 replaces it.
-  The red "reload" line is `STALE_MESSAGE` (`db_tbl_da_understand.py:29`). "Answer the questions
-  above first." and "The screen was out of date. Here is the latest." do not exist yet (new).
+  something) all exist. The red "reload" line is `STALE_MESSAGE`
+  (`db_tbl_da_understand.py:29`). "Answer the questions above first." and "The screen was out of
+  date. Here is the latest." do not exist yet (new).
 - Question card: the G12/G16 card exists (`da_question_popup.py`, `da_question_popup_layout.py`);
   today only Understand and Approach feed it. The numbered rows are `da_refine_rules.rule_buttons`
   (keys `rc:use:N`) and the paragraph is `rule_note`, both drawn from `get_refine_bar`.
 - Summary tab "Rule notes": drawn from `record.rule_notes` (`da_developer_assistant_page.py:1682`).
   The badge is untouched.
 - Saved values: record `version`, `RefineState.revision`, `check_conflicts`, `check_gaps` exist.
+
+## V1 cause of the rule talk in the chat (R1-1)
+The rule words in the chat do not come from the revision call (`RevisionReply` has no reason
+field). `edit_right` calls `lanes.suggest` (`da_refine_lanes.py:197-250`), which posts the lane
+AI's reason to the chat; that is where "conflicts with the rulebook's constraint" came from.
+Fix: for source `failed_check`, `suggest` keeps the reason in the audit only and posts nothing
+(his click already chose the lane). A test checks that after My edit is right no assistant line
+holds a rule id (`CV-`) or the word "rulebook".
 
 ## V4: the cause (G24-6: written before any V4 code change)
 Read from the code, not guessed:
@@ -34,25 +41,44 @@ Read from the code, not guessed:
 3. Second click sends the old number. `perform_refine` (`da_refine_actions.py:400`) sees
    `call.rr() != refine_revision` and raises `StaleRevisionError(STALE_MESSAGE)`
    ("... Reload to continue."), shown in red.
-So the cause is exactly the "likely" one in the spec: a write that moved the revision, followed by
-no redraw. The same gap exists for any `RefineError` raised after a save; V4 fixes it in the
-shared callback (`handle_refine_button`), not only for Confirm v2.
-Fix: on `StaleRevisionError` the callback redraws (refresh + 1) and puts the V4 line in the chat
-message ("The screen was out of date. Here is the latest."); on a `RefineError` that was raised
-after a save, the callback also redraws. `STALE_MESSAGE` stays for other screens (they are not
-named in the spec); the Refine screen never shows it. A search test (G24-7) scans the Refine
-callback and layout files for "reload".
+So the cause is exactly the "likely" one in the spec. Fix (R1-8): `confirm_revision` no longer
+raises after it saves the check result. It saves the conflicts and returns; the callback then
+redraws (refresh + 1) and the question card shows them. That removes the cause at the source and
+also the "one-paragraph list" the spec removes in V6. Any other `StaleRevisionError` in
+`handle_refine_button` redraws (refresh + 1) and the V4 line is added to the chat as an assistant
+line (R1-7: not to `MESSAGE_ID`, which is drawn red). `STALE_MESSAGE` stays in the code for
+screens the spec does not name.
+"Anywhere" (R1-9): the search test (G24-7) scans every text the Refine screen can show: the Refine
+files, the callbacks, `da_refine_*`, and the two messages `confirm_revision` can raise. Other
+screens (Understand `NOT_FOUND`, `da_understand_flow.py:507`, build) keep their words. A question
+about widening this is opened for Gian as a `needs-gian` issue; the plan does not wait on it.
 
 ## V2 and V3: where the checkpoint check stands today (read from the code)
 - `check_record` returns every conflict. `check_lines` and `open_items` do not filter by
   `RuleConflict.blocks` (G13 L5 is only applied in `da_understand_rules.open_conflicts`). That is
   the V2 cause: an FYI rule (CV-PY-001) blocked Confirm v2.
-- `run_rule_check` checks the whole record; gaps come back for every part. That is the V3 cause.
-  The changed criteria are known: `diff_records(old, proposed)`.
+- `run_rule_check` checks the whole record, so gaps come back for every part (V3 cause). The
+  changed criteria are known: `diff_records(old, proposed)`.
+- Why the 18.5 gap passed (R1-11): `keep_real_gaps` compares the gap's case with each criterion's
+  **Given** by word bag, and `value_covered` only handles "big number" gaps. A gap "is 18.5
+  rejected?" is neither, although AC-9 already answers it. So a new small check is needed, in
+  `da_rule_conflicts.py` next to `keep_real_gaps`: `gap_answered_by_criterion` = every number in
+  the gap text (compared as numbers, G13 L1) is in the Given of one criterion, and at least half
+  of the gap's other word stems are in that criterion's Given, When or Then. It is called from
+  `keep_real_gaps`, so Understand gets it too (it can only drop more gaps that an existing
+  criterion answers; named in the PR and covered by a test on the Understand path).
+- The link between a gap and a changed criterion (R1-2): `Gap` has no criterion field, so plain
+  code reads it. A gap is kept when its case, question or suggested criterion shares a number or
+  at least two word stems with a changed criterion's Given, When or Then, or with a changed
+  summary line. Otherwise it is not asked. A conflict is kept when its `criterion` is a changed
+  one, or its `why` names a changed criterion id. A conflict about SUMMARY is kept when the
+  summary changed. This rule is my reading of V3 ("changed criteria and any they contradict");
+  `needs-gian` issue opened with the option list, recommended = this rule.
 
 ## Safety net (Z1 to Z5)
-- Z1: step 1 runs the 5 batches on the branch before any G24 code and writes the counts here, plus
-  the G12 regression tests. Red before G24 code: stop, open `needs-gian`.
+- Z1: step 1 runs the 5 batches (CLAUDE.md "Full test run in batches") on the branch before any
+  G24 code and writes the counts here, plus the G12 R2 and R3 regression tests. Red before G24
+  code: stop, open `needs-gian`.
 - Z2: step 1 adds characterisation tests (pass on untouched code): `check_lines` lists an FYI
   conflict; `_Failure.pre_filled` text; `rule_buttons` key shape; `STALE_MESSAGE` on a second
   click. Steps 2 to 4 change these on purpose and name the spec line.
@@ -67,47 +93,62 @@ callback and layout files for "reload".
 ## Steps (at most 3 per run; the run stops after step 3 and continues from step 4)
 
 1. **Z1 baseline and V1 (G24-1, G24-2).** Run Z1, write the counts. Characterisation tests.
-   V1: in `da_refine_edit.py` add `_Failure.actuals()` reading the newest tested round's evidence
-   (`da_build_flow._latest_evidence` shape: test id -> lines, the `actual` of the failing line).
-   `edit_right` stores the broken criteria with their Actual value on the pending feedback
-   (`pre_filled` gains "It actually returns: <actual>"), and `lanes.revise` for source
-   `failed_check` builds the After by plain code: the criterion's Then with its quoted expected
-   value replaced by the Actual (a pure function `after_from_actual(criterion, expected, actual)`
-   in a new `src/agents/da_refine_actual.py`), applied as a typed-style criterion op (the G23 R3
-   path already skips the AI when everything is typed). The chat line is fixed text:
-   "Your edit changes what AC-11 expects: before '<old>', after '<actual>'." and the AI reply's
-   reason is dropped. No Actual found for a test: that criterion falls back to today's AI path
-   (named in the PR). Touch: `da_refine_edit.py`, `da_refine_lanes.py`, new `da_refine_actual.py`.
-   Tests `tests/test_da_g24_actual.py`: fake AI call count is 0 for the After (G24-1); the line
-   matches the fixed text and holds no `CV-` id (G24-2).
-2. **V2 and V3 (G24-3, G24-4, G24-5).** `check_record` splits conflicts by `blocks`: only blocking
-   ones go to `check_conflicts`; the rest become `rule_note_lines` stored on the proposed record's
-   `rule_notes` (saved in v2 on Confirm, shown on the Summary tab). V3: after the check, keep only
-   conflicts and gaps whose criterion is in `diff_records(old, proposed)` or whose `why` names a
-   changed criterion or the summary; drop a gap whose case an existing criterion already answers
-   (G12 Q3 compare with G13 L1 numbers, reuse `da_rule_conflicts`). Touch: `da_refine_lanes.py`,
-   `da_refine_rules.py`, `da_understand_rules.py` (reuse only; no change expected). Tests
-   `tests/test_da_g24_checks.py`.
-3. **V4 and V5, server side (G24-7, part of G24-4, G24-8 logic).** The callback fix of "V4: the
-   cause". V5: `confirm_revision` ignores a second confirm for a version that is already saved
-   (no change, no error); Confirm v2 is greyed while `open_items` holds a blocking question, with
-   the line "Answer the questions above first." (`get_refine_bar`). Touch:
-   `da_refine_callbacks.py`, `da_refine_lanes.py`, `da_refine_actions.py`. Tests
-   `tests/test_da_g24_stale.py`.
-4. **V6 (G24-9).** `src/agents/da_refine_questions.py` builds `Question` objects from
-   `RefineState` (conflicts then gaps, same options as `da_question_popup`), keys prefixed
-   `revision:`. Answers are applied through the existing `perform_rule_button` code (so nothing
-   new is decided in the layout). `da_question_popup_callbacks` routes `revision:` keys;
-   `da_developer_assistant_page_callbacks` draws the card at the checkpoint (also after F5);
-   `rule_buttons` and `rule_note` stop being drawn (kept only to read old data). Old saved
-   conflicts are read into the card (G24 old-data row). Touch: those files plus
-   `da_question_popup.py`.
-5. **Browser tests and old-data pack (G24-8, G24-9, G24-10).** Playwright tests (skipped with no
-   browser); `tests/da_old_shapes.py` gains the old-button-form row.
+   V1 (R1-5, R1-6): the Actual is read again at revise time from the stored evidence by reusing
+   `da_build_flow._latest_evidence` / `newest_tested_round` (no parsing of free text, no new
+   field). New pure helper `after_from_actual(criterion, expected, actual)` in a new
+   `src/agents/da_refine_actual.py`: the criterion's Then with the quoted expected value replaced
+   by the Actual; the quote style of the stored `repr()` text is normalised (R1-FYI). When the
+   expected value is not found in the Then, or the evidence line is `cut`, or there is no
+   evidence, that criterion has no plain After and falls back to the AI path (named in the PR).
+   `lanes.revise` for source `failed_check`: when every broken criterion has a plain After they
+   are applied as typed-style criterion ops and the AI is not called (the G23 R3 path); mixed
+   cases call the AI for the rest only. The chat line is fixed text: "Your edit changes what
+   AC-11 expects: before '<old>', after '<actual>'." Plus the R1-1 change in `suggest`.
+   Touch: `da_refine_edit.py`, `da_refine_lanes.py`, new `da_refine_actual.py`, and
+   `da_build_flow.py` only if `_latest_evidence` needs to be made public (rename to a public name,
+   same body). Tests `tests/test_da_g24_actual.py`: fake AI call count is 0 for the After
+   (G24-1); the line matches the fixed text and holds no `CV-` id (G24-2); no rule words after
+   the click.
+2. **V2 and V3 (G24-3, G24-4, G24-5).** `check_record` splits conflicts by `blocks`: only
+   blocking ones go to `check_conflicts`; the others become `rule_note_lines`. The notes
+   **replace** the proposed record's `rule_notes` on every check (R1-10; no duplicates; the v1
+   notes from Understand are replaced too, because the check read the whole new record), and are
+   saved with v2 on Confirm. V3: the rule in "V2 and V3" above, plus
+   `gap_answered_by_criterion`. Touch: `da_refine_lanes.py`, `da_refine_rules.py`,
+   `da_rule_conflicts.py`. Tests `tests/test_da_g24_checks.py` (G24-3, G24-5, and one for the
+   Understand path of the new gap check).
+3. **V4 and V5, server side (G24-7, G24-8 logic, part of G24-4).** The V4 fix above. V5 (R1-3):
+   the duplicate check runs **inside** the stale branch: when the click carries an older
+   `refine_revision` and the server's record version is already the confirmed one (the step has
+   moved on from the checkpoint), `handle_refine_button` redraws quietly with no line and no
+   error (a true double click). A stale click with the step still at the checkpoint gets the V4
+   line. `confirm_revision` itself also refuses a second confirm of a version that is already
+   saved (returns without change). "Greyed while the check runs" (R1-4): a `running=` output on
+   the Refine buttons disables them during the click (pattern: `da_admin_tag_history_callbacks`).
+   Touch: `da_refine_callbacks.py`, `da_refine_lanes.py`, `da_refine_actions.py`. Tests
+   `tests/test_da_g24_stale.py` at the `handle_refine_button` level.
+4. **V6 and the greying with a blocking question (G24-4, G24-9).** `src/agents/da_refine_questions.py`
+   builds `Question` objects from `RefineState` (conflicts then gaps, same options as
+   `da_question_popup`), keys prefixed `revision:` (`REVISION_PREFIX` in `da_question_popup.py`).
+   Card position (R1-12): stateless, always the first open question; an answer is applied at once
+   through the existing `perform_rule_button` code, so no new saved field. `da_question_popup_callbacks`
+   routes `revision:` keys; `da_developer_assistant_page_callbacks` draws the card at the checkpoint
+   with the `_with_approach_card` pattern (R1-13), also after F5, and greys Confirm v2 through
+   `block_step_buttons(..., ANSWER_FIRST)` plus the new line "Answer the questions above first.".
+   `rule_buttons` and `rule_note` are no longer drawn (kept to read old data). Actions stay buttons
+   (H13-1). Old saved conflicts are read into the card. Touch: `da_refine_questions.py` (new),
+   `da_question_popup.py`, `da_refine_actions.py`, `da_question_popup_callbacks.py`,
+   `da_developer_assistant_page_callbacks.py`, `da_question_popup_layout.py` (only if the card
+   needs a label constant). Tests `tests/test_da_g24_card.py`.
+5. **Browser tests and old-data pack (G24-8, G24-9, G24-10).** Playwright tests
+   `tests/test_da_g24_browser.py` (skipped with no browser); `tests/da_old_shapes.py` gains the
+   old-button-form row.
 6. **Final.** Smoke check, ruff, 5 batches, code review (max 3 rounds), PR into
    `auto/phases-7-10`.
 
 ## Known risks
 - V6 is the largest piece (a third source for the card). Kept small by reusing
   `perform_rule_button` for every answer.
-- V1 needs the Actual from the stored evidence; a test that recorded none uses the AI path.
+- V1 needs the Actual from the stored evidence; a test with no usable evidence uses the AI path.
+- The V3 gap-to-criterion link is plain-code word matching; it can drop a real gap in rare
+  cases. Asked of Gian with a recommendation.
