@@ -251,6 +251,16 @@ existing G13 L-tests (`tests/test_da_g13_*.py`); step 1 lists the exact names it
   time is never written to his folder, and Refine (the only way to a second build) needs written
   code, so a multi-build test cannot be driven without a new test harness. The first build (count
   stays 0) and the real-failure count (E2) are each tested end to end.
+- Round 2 review: **0 Must fix.** Should fix taken: a then-only edit is read only when the text is
+  one sentence (more text goes to the AI; test added); the two Refine paths
+  (`da_refine_approach.py`, `da_refine_revision.py`) now pass the record to `_proposal_text`.
+  Should fix not taken: a counting-level G23-11 unit test (same reason as above, the count rule is
+  already pinned by `test_g23_11_a_build_that_stopped...` and `test_e2_...`). FYI not taken: only
+  the first clash is shown; the pair card can show a wording equal to a result; the U5 test uses
+  stand-in objects.
+- Final batches (after round 2 fixes): `tests/ops` 691 pass; `test_da_a*` 925 pass, 1 skip;
+  `test_da_[b-f]*` 1036 pass, 2 xpass; `test_da_[g-q]*` 1083 pass; `test_da_[r-s]*` 1082 pass;
+  `test_da_[t-z]*` + `test_d[!a]*` 741 pass. `ruff check .` clean. Smoke check passed.
 
 ## Plan review
 - Round 1: 6 Must fix, answered above. Round 2: 1 Must fix left (M4): `BuildState.write_state`

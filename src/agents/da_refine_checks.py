@@ -127,7 +127,9 @@ def typed_criterion_ops(text: str) -> tuple[list[CriterionOp], bool]:
         parts = _GIVEN_WHEN_THEN.fullmatch(body)
         if parts is not None:
             given, when, then = (part.strip() for part in parts.groups())
-        elif body and not re.match(r"given\b|when\b", body, re.I):  # then-only: just the result
+        elif body and not re.match(r"given\b|when\b", body, re.I) and not re.search(
+            r"[.!?]\s+\S", body
+        ):  # then-only: one sentence, the result; more text goes to the AI
             given, when, then = None, None, re.sub(r"^then\s+", "", body, flags=re.I)
         else:
             only_edits = False

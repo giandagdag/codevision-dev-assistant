@@ -120,6 +120,14 @@ def test_g23_8_a_then_only_typed_edit_changes_just_the_result_and_skips_the_ai(
     assert after["AC-1"].given == before["AC-1"].given
 
 
+def test_a_then_only_edit_with_more_text_after_it_is_not_taken_whole(settings, request_id):
+    from agents.da_refine_checks import typed_criterion_ops
+
+    ops, only_edits = typed_criterion_ops("Change AC-1 to: print 'X'. Also add a case for blanks.")
+
+    assert ops == [] and not only_edits
+
+
 def test_typed_edits_still_apply_when_the_ai_fails(settings, request_id):
     state = lanes.revise(
         settings, request_id, rev(settings, request_id), "Please. " + TYPED, FailingClient()
