@@ -14,6 +14,7 @@ there, merge was "Already up to date"). PR into `auto/phases-7-10`. Z1 to Z5 app
 - No listed item is missing. Unlisted items count as stays.
 
 ## Design
+(The S3 and S3 display bullets below are replaced by "Gian's answers" at the end; read S3 there.)
 - S1: after the three guards in `split_findings`, if `base.cites` is the ID of a rule in `rules`
   and `checked is not None`, `severity = min(severity, rule.severity)` by order fyi < should_fix <
   must_fix. A rule not in the list (AC-n, DD-n, PLAN:path) leaves it as today. If lowered, the
@@ -80,21 +81,55 @@ there, merge was "Already up to date"). PR into `auto/phases-7-10`. Z1 to Z5 app
   (`_finish_failed` with no `stalled`, and the Layer C budget-used-up close). Better key =
   `(layer_b.passed, -open must fix of that round's review)`; no Layer B counts 0; only strictly
   better than the earlier best counts, so the earliest of equal bests wins.
+- **Requirement tests only.** The key counts only requirement tests (case IDs starting with "T",
+  as `report_summary_line` does, da_test_report.py:59), not the Phase 9 safety-net tests. Referee-only
+  free rows are not candidates (only rounds from the loop's own budget).
 - **What is copied (appended as the newest rows, round = best round).** (a) code files, per path the
   newest `code` row with `round <= best`, same `made_by` as the original (so
   `read_latest_code` returns the best code); (b) the best round's test report row
-  (`da_test_reports`, newest by seq wins); (c) the best round's `ReviewRecord` with its findings,
-  new `review_number`, `round = best` (`read_reviews` is by review_number, so `reviews[-1]` is the
-  copy and `review.round == rounds[-1].round` holds for Accept/Dispute).
+  (`da_test_reports`, newest by seq wins). **The review is NOT copied** (plan review round 3: a copy
+  would make `_fixed_counts`, da_handoff_facts.py:173-189, count round 3's findings as fixed, and
+  `earlier = reviews[:-1]`, da_tester_flow.py:224, would list round 3 and round 2 twice). Instead
+  `read_reviews` (db_tbl_da_tester.py:200) drops reviews whose round is after the written round,
+  with the same check as `read_rounds`, so `review.round == rounds[-1].round` holds for Accept/Dispute.
+- **One shared check.** `written_round_limit(conn, request_id, build) -> int | None` in
+  `db_tbl_da_audit.py` reads the newest `best_round_written` event of the request for that build
+  (parses `details` in Python, no `json_extract`). It first checks `sqlite_master` for
+  `da_audit_events` and returns None when the table is missing (a fresh database). `read_rounds`
+  and `read_reviews` call it. Existing tests with no audit table stay green (None = no filter).
 - **Rounds table (found while re-reading the code).** `da_build_rounds` has primary key
   (request, build, round), so a second "Round 2" row cannot be inserted, and `read_rounds` sorts
   by round so round 3 would still be last. Decision: no round row is copied. `read_rounds` (one
   function, db_tbl_da_build.py:421) drops the rounds after the written round when that build has a
   `best_round_written` audit event (details carry `build_number`). All readers of `rounds[-1]`
-  then see Round 2 with no reader change. Round 3's row stays in the database. Callers of
-  `read_rounds` get the check in step 4 (the list in "Plan review round 1" above).
+  then see Round 2 with no reader change. Round 3's row stays in the database.
+  Callers of `read_rounds` (all stay, no code change; the values they show change, on purpose, to
+  Round 2, and the PR body names them): da_smoke_check.py:937; da_build_flow.py:304 (Get help
+  reason lines), :703; da_build_loop.py:472 (runs before close, no event yet), :1477 (G23 E1
+  "not counted" check now looks at Round 2, which had tests, so the build is counted: intended);
+  da_handoff_facts.py:87 (summary line says Round 2's result), :114; da_refine_actions.py:249;
+  da_refine_actual.py:39, da_refine_describe.py:46, da_refine_edit.py:212 (read Round 2, which has
+  no failure report: the same as a passing last round today, checked in step 4);
+  da_tester_flow.py:194, :279. Callers of `read_reviews`: da_build_loop.py:476 and :1529 (inside the
+  build, no event yet, or after the close: `_finding_gone` is for fix runs, not budget-end closes),
+  da_escalation_return.py:78, da_handoff_facts.py:133, da_inbox.py:171, da_refine_actions.py:250,
+  da_refine_fixit.py:86, da_refine_lanes.py:743, da_senior_actions.py:88 and :125,
+  da_tester_flow.py:192 and :276, da_test_report_view.py:54: all stay. Step 4 has one test per
+  group (handoff, Tests tab, report, refine, escalation) on the 6/10/6 request.
   **This differs from the literal "copy the round row" in #188 only because the key forbids it;
   Gian's result (every screen shows Round 2) is the same. Plan reviewer: please confirm.**
+- **How `_close` knows (plan review round 4 Must fix).** `_close` gets a new parameter
+  `keep_best: bool = False`. Callers of `_close` (da_build_loop.py): :1420 (check failed) stays;
+  :1432 passes `keep_best=not stalled`; :1782 (no test for a criterion) stays; :1788 (check-run
+  Must fix) stays; :1793 (repeated Must fix) stays; :1799 (Layer C budget used up) passes
+  `keep_best=True`; :1806 and :1809 (passed) stay. So only 1432 without a stall and 1799 can keep an
+  earlier round, and the other 6 callers behave as today. `_keep_best_round` runs only when
+  `keep_best and not passed and kind in (build, rebuild) and not merge and not check`. Metrics
+  (db_tbl_da_metrics.py:43) still count the hidden round 3: fine for statistics.
+- Older bullet "Display callers (Must fix 1)" above (copy of the round row and review, "all
+  listed readers stay") is replaced by "Gian's answers"; step 3 follows "Gian's answers" by name.
+  Red first: the 4a filter tests and the 4b line tests are run and shown failing before the code.
+  A one-line note is posted on #188 before the build (the round row is filtered, not copied).
 - **Audit.** `best_round_written {build_number, round_written, last_round}` and the S3 chat line
   ("Round 3 made it worse (6 of 10 passed). I wrote round 2's code instead (10 of 10 passed,
   4 Must fix).") in the same transaction. The later-worse-round line on the Tests tab, Build tab
@@ -109,8 +144,10 @@ there, merge was "Already up to date"). PR into `auto/phases-7-10`. Z1 to Z5 app
 3. **S3 keep the best round (write side).** Red first: G27-4 (6, 10, 6) writes round 3 today; G27-5
    (6, 8, 10) stays as is. `_keep_best_round` (copies per the answers section), chat line, audit
    `best_round_written`. Includes a rebuild test and a no-copy test for stalled stops.
-4. **S3 display.** `read_rounds` filter, `worse_round_line` helper; Tests tab, report and PDF, Build
-   tab draw the "later, worse round" line; tests that each listed reader shows Round 2. G27-4 label/report. Old-data pack row (a pre-G27 Must fix on a rule now FYI
+4a. **Filter.** `written_round_limit`, `read_rounds` and `read_reviews` filters, tests that each
+   caller group shows Round 2 (and Round 3 hidden), no-audit-table database unchanged.
+4b. **Screens.** `worse_round_line` helper; Tests tab, report and PDF, Build tab draw the line;
+   old-data pack row; full pytest in 5 batches, ruff, smoke check. G27-4 label/report. Old-data pack row (a pre-G27 Must fix on a rule now FYI
    stays as saved). Then full pytest in 5 batches, ruff, smoke check (G27-6).
 
 ## Progress
