@@ -68,6 +68,38 @@ there, merge was "Already up to date"). PR into `auto/phases-7-10`. Z1 to Z5 app
 - FYI: `test_da_tester_review.py` has 2 calls, not 3. Out-list positions get the `len(plain)`
   offset when mapped to the final finding ID.
 
+## Gian's answers (#187 option A, #188 option A): this section replaces the S3 text above
+- **Restore (#187 A).** Picker stays as is (last 5 builds, G17). The worse round stays in the
+  database but cannot be restored from the screen. PR body says so. The spec line "still lists
+  every tested round" was a spec error (spec edit noted in the PR body, not made here).
+- **Round number (#188 A).** The best-round copy keeps the round number that was written (Round 2).
+  Nothing is renumbered. The Build tab, Tests tab, label and PDF report show "Round 2".
+- **One place for the decision.** `_keep_best_round(tx)` in `da_build_loop.py` is the only code
+  that decides; it is called from `_close` (before `_find_conflicts`, so a rebuild checks the best
+  code) only when `not passed`, kind build/rebuild, not check/merge, and only for budget-end closes
+  (`_finish_failed` with no `stalled`, and the Layer C budget-used-up close). Better key =
+  `(layer_b.passed, -open must fix of that round's review)`; no Layer B counts 0; only strictly
+  better than the earlier best counts, so the earliest of equal bests wins.
+- **What is copied (appended as the newest rows, round = best round).** (a) code files, per path the
+  newest `code` row with `round <= best`, same `made_by` as the original (so
+  `read_latest_code` returns the best code); (b) the best round's test report row
+  (`da_test_reports`, newest by seq wins); (c) the best round's `ReviewRecord` with its findings,
+  new `review_number`, `round = best` (`read_reviews` is by review_number, so `reviews[-1]` is the
+  copy and `review.round == rounds[-1].round` holds for Accept/Dispute).
+- **Rounds table (found while re-reading the code).** `da_build_rounds` has primary key
+  (request, build, round), so a second "Round 2" row cannot be inserted, and `read_rounds` sorts
+  by round so round 3 would still be last. Decision: no round row is copied. `read_rounds` (one
+  function, db_tbl_da_build.py:421) drops the rounds after the written round when that build has a
+  `best_round_written` audit event (details carry `build_number`). All readers of `rounds[-1]`
+  then see Round 2 with no reader change. Round 3's row stays in the database. Callers of
+  `read_rounds` get the check in step 4 (the list in "Plan review round 1" above).
+  **This differs from the literal "copy the round row" in #188 only because the key forbids it;
+  Gian's result (every screen shows Round 2) is the same. Plan reviewer: please confirm.**
+- **Audit.** `best_round_written {build_number, round_written, last_round}` and the S3 chat line
+  ("Round 3 made it worse (6 of 10 passed). I wrote round 2's code instead (10 of 10 passed,
+  4 Must fix).") in the same transaction. The later-worse-round line on the Tests tab, Build tab
+  and report is drawn by one helper `worse_round_line(conn, request_id, build)` reading that audit.
+
 ## Steps
 0. **Current phase** line for G27 in CLAUDE.md; drop G24 (keep G26, G25).
 1. **S1 cap + S4 `tester_severity_capped`.** Red first: tests for G27-1, G27-2, G27-3 fail today.
@@ -75,9 +107,10 @@ there, merge was "Already up to date"). PR into `auto/phases-7-10`. Z1 to Z5 app
    findings already saved are not touched (no code reads them again).
 2. **S2 prompt.** Severity shown per rule, the "never higher" sentence. Test on the prompt text.
 3. **S3 keep the best round (write side).** Red first: G27-4 (6, 10, 6) writes round 3 today; G27-5
-   (6, 8, 10) stays as is. `_keep_best_round`, chat line, audit `best_round_written`.
-4. **S3 display.** `written_round` helper; Tests tab, report and PDF, Build tab use it; the "later,
-   worse round" line. G27-4 label/report. Old-data pack row (a pre-G27 Must fix on a rule now FYI
+   (6, 8, 10) stays as is. `_keep_best_round` (copies per the answers section), chat line, audit
+   `best_round_written`. Includes a rebuild test and a no-copy test for stalled stops.
+4. **S3 display.** `read_rounds` filter, `worse_round_line` helper; Tests tab, report and PDF, Build
+   tab draw the "later, worse round" line; tests that each listed reader shows Round 2. G27-4 label/report. Old-data pack row (a pre-G27 Must fix on a rule now FYI
    stays as saved). Then full pytest in 5 batches, ruff, smoke check (G27-6).
 
 ## Progress
