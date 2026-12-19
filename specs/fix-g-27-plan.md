@@ -1,0 +1,84 @@
+# Fix G27 plan: Tester severity follows the rule, and the best round is the one kept
+
+Spec: `specs/fix-g-27.md`. Branch `phase-g-fix-27` (cut from `origin/auto/phases-7-10`, G26 is merged
+there, merge was "Already up to date"). PR into `auto/phases-7-10`. Z1 to Z5 apply. Commit subjects
+"G27 step N". Stage files by name. No `ops/` or `.claude/` change.
+
+## Check of the spec's impact lists against the code (plan step 1 duty)
+- `da_tester_review.split_findings` (S1), `build_review_prompt` rule list (S2) exist.
+- Tests tab label/counts are worked out from the saved findings and the last review, so S1 changes
+  them with no UI code. Build tab files-written list and the code written come from
+  `read_latest_code` (da_build_flow.py:586, :689), newest saved row per path wins.
+- Report: `da_test_report_view.py:53` reads latest code, reviews and the round.
+- Saved values: audit events are free-form dicts (`tx.audit`), so S4 needs no new column.
+- No listed item is missing. Unlisted items count as stays.
+
+## Design
+- S1: after the three guards in `split_findings`, if `base.cites` is the ID of a rule in `rules`
+  and `checked is not None`, `severity = min(severity, rule.severity)` by order fyi < should_fix <
+  must_fix. A rule not in the list (AC-n, DD-n, PLAN:path) leaves it as today. If lowered, the
+  cap is reported to the caller for the audit: `split_findings` takes an optional out-list
+  `capped: list | None = None`; each cap appends `(finding position, rule, from, to)`;
+  `_save_review` audits them with the final finding ID after numbering. A pure helper
+  `cap_severity(severity, cites, rules) -> str` does the comparison. Callers of `split_findings`:
+  da_build_loop.py:1614 (passes the list), tests/test_da_tester_review.py (3),
+  test_da_tester_review_agent.py (1), test_da_rule_exceptions_flow.py (1): default `None`, stay
+  unchanged.
+- S2: `build_review_prompt` rule lines get `[severity]`, and the prompt text gets one sentence.
+  Callers: `da_tester_review_agent.py` (via `build_review_prompt`), prompt tests stay green.
+- S3: `_keep_best_round(tx)` in `da_build_loop.py`, called from `_close` when `not passed`, kind
+  build/rebuild, not check/merge (before the chat text is said). Better key = `(layer_b.passed,
+  -open must fix of that round's review)`; a round with no Layer B counts 0 passed. Only a round
+  strictly better than the last counted round counts; the earliest of equal bests wins. The
+  best round's code = per path, newest saved `code` row with `round <= best`. Those rows are saved
+  again as new rows (round = best, `made_by="system"`), so `read_latest_code` and every reader of the
+  written code return the best round with no other change. The chat gets the S3 line. The audit
+  `best_round_written {round_written, last_round}` is saved in the same transaction.
+- S3 display: one helper `written_round(conn, request_id, build) -> (written, last) | None` reads
+  that audit event. The Tests tab, label, report and Build tab pick the review and round of the
+  written round, and show the line "Round 3 made it worse ... I wrote round 2's code instead."
+  Callers that pick "the last review": da_build_flow.py:586 and :689, da_test_report_view.py:54,
+  da_tester_flow.py:192 and :276; each is checked in step 4 and changed only if it picks the last.
+  Restore (G17) lists rounds, so it stays.
+
+## Plan review round 1: answers (4 Must fix, 3 Should fix)
+- **Display callers (Must fix 1).** Changed design: instead of changing about 15 readers of
+  `rounds[-1]` / `reviews[-1]` (da_build_flow.py:305, :735-749; da_build_panel.py:288, :330, :358;
+  da_refine_actions.py:251, :254; da_handoff_facts.py:116, :136, :180; da_test_report_view.py:67;
+  da_tester_flow.py:199-200, :280; da_refine_lanes.py:751; da_refine_fixit.py:89; da_inbox.py:174;
+  da_senior_actions.py:91, :128; da_escalation_return.py:82), S3 appends copies of the written round's
+  rows as the newest rows: the `RoundRecord` (`referee_only=True`, so it holds a row number but no
+  budget, like the existing free rows) and its `ReviewRecord` (same findings, new round number), plus
+  the code files. Every reader of "the newest" then sees the written round and none changes:
+  **all listed readers stay**, including Accept and Dispute (`review.round == rounds[-1].round` holds
+  for the copy). Step 4 proves it with tests on the Tests tab data, report, handoff facts and the
+  state buttons. A new line, "Round 3 made it worse...", comes from `written_round` (reads the
+  audit) and is drawn on the Tests tab, Build tab and report only.
+- **Rebuild conflicts (Must fix 2).** `_keep_best_round` runs first in `_close`, before
+  `_find_conflicts`, and updates `self.inp.code`. A rebuild test is added in step 3.
+- **Restore (Must fix 3).** The picker lists builds, not rounds. Asked in issue #187, needs-gian.
+  Steps 1 to 3 do not wait; step 4 builds as option A (picker unchanged, noted in the PR body).
+- **Step 0 (Must fix 4).** Added: Current phase line for G27, G24 dropped (rule 9).
+- **Only budget-end closes (Should fix 1).** `_keep_best_round` is called from `_finish_failed`
+  with no `stalled` text and from the Layer C close when the budget is used up. The stall, exit and
+  repeated-Must-fix stops write the last round as today (listed in the PR body as not covered).
+- **made_by (Should fix 2).** Copied rows keep the best round's own `made_by`.
+- **Tests (Should fix 3).** Step 4 names red-first tests for the "worse round" line on both tabs and
+  for a request with no `best_round_written` event (shows the last round, no line).
+- FYI: `test_da_tester_review.py` has 2 calls, not 3. Out-list positions get the `len(plain)`
+  offset when mapped to the final finding ID.
+
+## Steps
+0. **Current phase** line for G27 in CLAUDE.md; drop G24 (keep G26, G25).
+1. **S1 cap + S4 `tester_severity_capped`.** Red first: tests for G27-1, G27-2, G27-3 fail today.
+   `cap_severity`, the out-list, the audit in `_save_review` (da_build_loop.py:1725). Old-data row:
+   findings already saved are not touched (no code reads them again).
+2. **S2 prompt.** Severity shown per rule, the "never higher" sentence. Test on the prompt text.
+3. **S3 keep the best round (write side).** Red first: G27-4 (6, 10, 6) writes round 3 today; G27-5
+   (6, 8, 10) stays as is. `_keep_best_round`, chat line, audit `best_round_written`.
+4. **S3 display.** `written_round` helper; Tests tab, report and PDF, Build tab use it; the "later,
+   worse round" line. G27-4 label/report. Old-data pack row (a pre-G27 Must fix on a rule now FYI
+   stays as saved). Then full pytest in 5 batches, ruff, smoke check (G27-6).
+
+## Progress
+(filled in as steps finish)
