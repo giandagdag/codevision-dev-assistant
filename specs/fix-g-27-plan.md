@@ -176,5 +176,13 @@ Plan review round 5: APPROVED (0 Must fix, 3 Should fix). Built-in answers: ties
   file). Ruff clean, smoke check passed.
   Not done: an end-to-end loop test of the 6/10/6 copy (GAP above), and the old-data pack row (nothing
   re-reads saved findings, so a pre-G27 row stays as saved by construction).
-- Remaining (old text): 4b (worse_round_line on
+- Code review round 1: 3 Must fix, all fixed. (1) `test_da_g27_close.py`: three failing rounds with
+  stall checks off and `better_round` set to 2 run the real `_keep_best_round` (audit, chat line,
+  rounds 1 and 2 only, Tests tab and report show round 2 and the line, code is round 2's); and
+  the best = last case writes nothing. (2) Build tab draws `tester.worse_line` (da_build_panel.py).
+  (3) `test_da_g27_old_data.py`: a saved Must fix on CV-PY-001 reads back as Must fix.
+  Open Should fix, not done: a test of the `tester_severity_capped` audit finding ID offset; a test
+  that G27-1 ends Ready for your review; a file first added in round 3 stays in the written code
+  (mixed round 2 and 3 code): goes to the PR body as a known gap.
+- Remaining (old text, done): 4b (worse_round_line on
   Tests tab, Build tab, report; old-data pack row; full 5 batches, ruff, smoke check).
