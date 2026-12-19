@@ -184,5 +184,10 @@ Plan review round 5: APPROVED (0 Must fix, 3 Should fix). Built-in answers: ties
   Open Should fix, not done: a test of the `tester_severity_capped` audit finding ID offset; a test
   that G27-1 ends Ready for your review; a file first added in round 3 stays in the written code
   (mixed round 2 and 3 code): goes to the PR body as a known gap.
+- Code review round 2: 3 round-1 Must fix met; 1 new Must fix (no batch counts after the fixes),
+  now done on d64edbc: tests/ops 727 pass; da_a 925 pass 1 skip; da_[b-f] 1036 pass 2 xpass;
+  da_[g-q] 1185 pass (1 browser test passed on retry: test_f1_the_gap_buttons_work_on_the_screen);
+  da_[r-z] 1703 pass; test_db_* 120 pass. Ruff clean. Open Should fix: old-data row is a test, not a
+  helper in da_old_shapes.py.
 - Remaining (old text, done): 4b (worse_round_line on
   Tests tab, Build tab, report; old-data pack row; full 5 batches, ruff, smoke check).
