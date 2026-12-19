@@ -37,12 +37,15 @@ from agents.da_approach_checks import (
     compute_gate,
     compute_warnings,
     custom_answer_problem,
+    decision_conflicts,
     folder_for_tests,
     gate_problem_lines,
     limit_reason_problem,
     scope_problem_paths,
 )
+from agents.da_approach_cut import trimmed_audit
 from agents.da_approach_placement import resolved_placements, where_line
+from agents.da_approach_questions import approach_questions, card_answers, question_key
 from agents.da_approach_reasons import REJECTED_FOOTER, kept_problems
 from agents.da_discover_flow import INDEX_NOW_AVAILABLE_LINE, search_again_offered
 from agents.da_error_text import how_errors_are_reported
@@ -52,6 +55,7 @@ from agents.da_escalation_triggers import get_help, out_of_scope_approach
 from agents.da_guidance import USED_APPROACH, take_guidance
 from agents.da_index_builds import current_build
 from agents.da_llm_client import LLMClient, LLMClientError
+from agents.da_question_popup import APPROACH_PREFIX, OWN_ANSWER, answer_problem
 from agents.da_refine_hooks import approach_lane_plan_of, finish_revision, revision_plan_of
 from agents.da_tester_agent import (
     CASE_STEP,
@@ -106,6 +110,7 @@ from pydantic_classes.da_approach_models import (
     ApproachStep,
     ApproachVersion,
     ApproachView,
+    DraftAnswer,
     TestCase,
     TestPlanVersion,
 )
@@ -173,6 +178,9 @@ TYPING_PROMPTS: dict[str, str] = {
     "tests": "Type a test case in plain words, then press Add a test case.",
 }
 SEND_LABELS: dict[str, str] = {"review": "Change something", "tests": "Add a test case"}
+ANSWERS_HEAD = "Your answers:"
+CARD_RETRY_LINE = "Your answers are kept in the card, so press Finish to try again."
+CARD_QUESTION_GONE = "This question is not open any more. The page will show what is open now."
 START_FAILED_NOTE = "The plan could not be made. Press Try again"
 START_LEGACY_NOTE = "Press Proceed to Approach to plan how it will be built"
 CASE_CAP_MESSAGE = (
@@ -277,7 +285,7 @@ def start_approach(
         turn.move_to(STATUS_APPROACH_PROPOSED)
         turn.audit("llm", "approach_proposed", _version_details(version))
         turn.say("system", APPROACH_DIVIDER)
-        turn.say("assistant", _proposal_text(version))
+        turn.say("assistant", _proposal_text(version, snap.record))
         if state.pending_choices:
             turn.say("assistant", _ask_text(state.pending_choices[0]))
     logger.info("Approach proposed for %s", request_id)
@@ -307,6 +315,123 @@ def choose_design_option(
             f"{', '.join([*pending.button_labels(), HELP_DECIDING_OPTION])}."
         )
     return get_approach_view(settings, request_id)
+
+
+def save_card_draft(
+    settings: Settings,
+    request_id: str,
+    key: str,
+    option: str,
+    text: str,
+    base_revision: int,
+    now: datetime | None = None,
+) -> None:
+    """G17 A4: Next in the question card. Keeps the pick as a draft and moves to the next question.
+    No AI call: the answers are applied together at Finish. A bad own answer is refused before
+    anything is saved, so the card stays on its question."""
+    now = now or datetime.now(UTC)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        state = turn.state
+        questions = approach_questions(state)
+        index = next((i for i, q in enumerate(questions) if q.key == key), -1)
+        if index < 0:
+            raise ApproachError(CARD_QUESTION_GONE)
+        problem = answer_problem(questions[index], option, text)
+        if problem:
+            raise ApproachError(problem)
+        own = next(o for o in questions[index].options if o.label == option).own
+        if own and (problem := custom_answer_problem(text)):
+            raise ApproachError(problem)
+        asked = questions[index].key.removeprefix(APPROACH_PREFIX)
+        kept = [d for d in state.draft_answers if d.question != asked]
+        typed = text.strip() if own else ""
+        state.draft_answers = [*kept, DraftAnswer(question=asked, option=option, text=typed)]
+        answered = {d.question for d in state.draft_answers}
+        missing = [
+            i for i, q in enumerate(questions)
+            if q.key.removeprefix(APPROACH_PREFIX) not in answered
+        ]  # fmt: skip
+        # the last question goes back to one still without an answer, so Finish never skips one
+        state.draft_index = missing[0] if index == len(questions) - 1 and missing else min(
+            index + 1, len(questions) - 1
+        )
+
+
+def card_next(
+    settings: Settings,
+    request_id: str,
+    key: str,
+    option: str,
+    text: str,
+    base_revision: int,
+    generator: LLMClient | None = None,
+    now: datetime | None = None,
+) -> None:
+    """G17 A4: Next or Finish in the card. Next only keeps the draft (no AI call). Finish, on the
+    last question once every question has an answer, applies all the answers (A5, A6)."""
+    save_card_draft(settings, request_id, key, option, text, base_revision, now)
+    state = get_card_state(settings, request_id)
+    questions = approach_questions(state)
+    if questions and questions[-1].key == key and len(card_answers(state)) == len(questions):
+        apply_card_answers(settings, request_id, generator, now)
+
+
+def apply_card_answers(
+    settings: Settings,
+    request_id: str,
+    generator: LLMClient | None = None,
+    now: datetime | None = None,
+) -> None:
+    """G17 A4 to A6: the drafts, in order, through the same code as the old buttons, so the one
+    settle call still comes after the last answer. One "Your answers:" chat message, posted with
+    the last applied answer. Processing stops at the first "I need help deciding": answers
+    before it are applied, answers after it stay as drafts for when the help is resolved."""
+    now = now or datetime.now(UTC)
+    state = get_card_state(settings, request_id)
+    drafts = card_answers(state)
+    todo = []  # (the pending choice, the full answer text, typed on its own?)
+    for choice in state.pending_choices:
+        draft = drafts[question_key(choice)]
+        if draft.option == HELP_DECIDING_OPTION:
+            break
+        own = draft.option == OWN_ANSWER
+        full = draft.text if own else _detail_for(choice, draft.option)
+        if full is None:  # the option is not on this question any more
+            raise ApproachError(CARD_QUESTION_GONE)
+        todo.append((choice, full, own))
+    mark = " (my own answer)"
+    lines = [ANSWERS_HEAD] + [
+        f"{choice.question}: {full}{mark if own else ''}" for choice, full, own in todo
+    ]
+    for number, (_, full, own) in enumerate(todo, start=1):
+        snap = _snapshot(settings, request_id, get_card_state(settings, request_id).revision)
+        last = number == len(todo)
+        _answer_choice(
+            settings, snap, full, own, snap.state.revision, generator, now,
+            card_summary="\n".join(lines) if last else "",
+        )  # fmt: skip
+    if len(todo) < len(state.pending_choices):  # the next one is a help answer
+        after = get_card_state(settings, request_id)
+        snap = _snapshot(settings, request_id, after.revision)
+        _ask_for_help(settings, snap, after.pending_choices[0].question, after.revision, now)
+
+
+def get_card_state(settings: Settings, request_id: str) -> ApproachState | None:
+    """G17 A1: the working state the question card is drawn from (None before Approach starts)."""
+    with open_db(settings.db_path) as conn:
+        ensure_approach_tables(conn)
+        return read_approach_state(conn, request_id)
+
+
+def card_back(
+    settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
+) -> None:
+    """G17 A4: Back in the question card (a server write like Next, no AI call)."""
+    now = now or datetime.now(UTC)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        if turn.state.step != "choices":
+            raise ApproachError(CARD_QUESTION_GONE)
+        turn.state.draft_index = max(turn.state.draft_index - 1, 0)
 
 
 def submit_text(
@@ -695,8 +820,11 @@ def _answer_choice(
     base_revision: int,
     generator: LLMClient | None,
     now: datetime,
+    card_summary: str | None = None,
 ) -> None:
-    """Record one design answer. After the LAST one, ONE settle call makes the next version."""
+    """Record one design answer. After the LAST one, ONE settle call makes the next version.
+    `card_summary` is set only for the question card (G17): the chat then gets that one message
+    (empty = none yet) instead of this answer's own lines, and its draft is dropped."""
     request_id = snap.request.request_id
     pending = snap.state.pending_choices[0]
     decision = ApproachDecision(
@@ -716,23 +844,31 @@ def _answer_choice(
                 _failure_text(
                     result,
                     "settle the plan from your answers",
-                    "Nothing was saved, so choose again to retry.",
+                    CARD_RETRY_LINE
+                    if card_summary is not None
+                    else "Nothing was saved, so choose again to retry.",
                 )
             )
         settled = (result, pinned)
 
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         state = turn.state
-        turn.say("developer", choice)
+        if card_summary is None:
+            turn.say("developer", choice)
+        elif card_summary:
+            turn.say("developer", card_summary)
         state.decisions = decisions
         state.pending_choices = remaining
         state.open_item = ""
+        state.draft_answers = [d for d in state.draft_answers if d.question != pending.question]
+        state.draft_index = 0
         turn.audit(
             "developer", "design_choice_recorded",
             {"question": pending.question, "choice": choice, "custom": custom},
         )
         if settled is None:
-            turn.say("assistant", _ask_text(remaining[0]))
+            if card_summary is None:
+                turn.say("assistant", _ask_text(remaining[0]))
             return
         result, pinned = settled
         version = _new_version(
@@ -742,7 +878,7 @@ def _answer_choice(
         state.step = "review"
         turn.audit("llm", "approach_settled", _version_details(version))
         turn.say("assistant", "Noted. I settled the plan from your choices:")
-        turn.say("assistant", _proposal_text(version))
+        turn.say("assistant", _proposal_text(version, snap.record))
 
 
 def _ask_for_help(
@@ -844,7 +980,7 @@ def _change(
         state.open_item = ""
         turn.audit("llm", "approach_changed", _version_details(version))
         turn.say("assistant", "Changed. Here is the new version:")
-        turn.say("assistant", _proposal_text(version))
+        turn.say("assistant", _proposal_text(version, snap.record))
         if state.pending_choices:
             turn.say("assistant", _ask_text(state.pending_choices[0]))
         elif state.change_count >= MAX_CHANGES and not from_tests:
@@ -863,6 +999,12 @@ def _accept(
     """Save 1: the approach is accepted (with the reason if over the file limit). Then the
     Tester writes the test plan (save 2, in _run_tester)."""
     request_id = snap.request.request_id
+    clashes = decision_conflicts(snap.record, snap.approach)
+    if clashes:  # G23 U5: blocked until the decision and the criterion match
+        raise ApproachError(
+            f"{clashes[0]} Choose Change something to change the decision, or change the "
+            "criterion in Understand. Accept approach stays blocked until they match."
+        )
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         state = turn.state
         version = snap.approach.approach_version
@@ -1225,6 +1367,7 @@ def _version_details(version: ApproachVersion) -> dict:
         "files": len(version.plan.files),
         "warnings": len(version.warnings),
         "model": version.model,
+        **trimmed_audit(version.plan),
     }
 
 
@@ -1264,7 +1407,15 @@ def _failure_text_plain(message: str, what: str) -> str:
     return f"I couldn't {what}. {message or NOT_REACHABLE}"
 
 
-def _proposal_text(version: ApproachVersion) -> str:
+def _proposal_text(version: ApproachVersion, record: RequestRecord | None = None) -> str:
+    text = _proposal_core(version)
+    clashes = decision_conflicts(record, version) if record else []
+    if clashes:  # G23 U5: said now, so he is not surprised when Accept approach refuses
+        text += f"\n{clashes[0]} Accept approach stays blocked until they match."
+    return text
+
+
+def _proposal_core(version: ApproachVersion) -> str:
     files = len(version.plan.files)
     noun = "code file" if files == 1 else "code files"
     text = (
@@ -1331,6 +1482,8 @@ def _screen_for(
         pending = state.pending_choices[0] if state and state.pending_choices else None
         if pending is None:
             return [], "", ""
+        # G17 A1: the page draws the question card over these and blocks them (they stay for the
+        # engine and for windows opened before G17)
         buttons = [(CHOOSE_KEY, label) for label in pending.button_labels()]
         return [*buttons, (DECIDE_HELP_KEY, HELP_DECIDING_OPTION)], prompt, ""
     if step == "review":

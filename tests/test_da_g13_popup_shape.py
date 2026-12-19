@@ -42,11 +42,11 @@ def test_back_and_next_are_always_drawn_even_for_one_question():
 def test_build_is_first_and_filled_change_folder_is_light():  # P7-g
     view = WorkspaceView.model_construct(
         step="ws_ready", mode="picker", buttons=[],
-        browser_buttons=[("change_folder", "Change folder")], note="",
+        browser_buttons=[("change_folder", "Pick a different folder")], note="",
     )  # fmt: skip
     buttons = [c for c in _flat(page._workspace_buttons(view)) if hasattr(c, "variant")]
     visible = [b for b in buttons if not (b.style or {}).get("display") == "none"]
     assert visible[0].children == page.BUILD_LABEL
     assert visible[0].variant == "filled"
-    folder = next(b for b in visible if b.children == "Change folder")
+    folder = next(b for b in visible if b.children == "Pick a different folder")
     assert folder.variant != "filled"

@@ -5,6 +5,7 @@ changes the proposed record (or asks a senior), then the check runs again.
 AS400 picture: the same function keys as the order-entry screen, now on the change screen.
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from agents import da_understand_rules as rules
@@ -40,6 +41,7 @@ ACTIONS = {
     "ask": rules.ASK_EXCEPTION_PREFIX,
     "add": rules.ADD_CRITERION_PREFIX,
     "no": rules.NOT_NEEDED_PREFIX,
+    "own": "My own answer ",  # G24 V6: only the question card sends this one
 }
 AGAIN_KEY = f"{KEY_PREFIX}again"
 
@@ -85,6 +87,37 @@ def rule_note(state: RefineState) -> str:
     return "\n".join(lines)
 
 
+def checkpoint_buttons(state: RefineState) -> list[tuple[str, str]]:
+    """G24 V6: conflicts and gaps are on the question card now. Only Try again stays a button."""
+    return [(AGAIN_KEY, rules.TRY_AGAIN_OPTION)] if state.check_failed else []
+
+
+def checkpoint_note(state: RefineState) -> str:
+    """G24 V6: the lines the card does not carry: the check could not run, and the design advice."""
+    lines = [rules.COULD_NOT_RUN] if state.check_failed else []
+    lines += [advice_line(item) for item in state.check_advice]
+    return "\n".join(lines)
+
+
+def _own_answer(record, conflicts: list, gaps: list, number: str, text: str):
+    """G24 V6: My own answer. A conflict takes the typed wording; a gap takes it as a criterion
+    when it reads Given/When/Then, else as the reason it is not needed. Returns (record, audit,
+    action) where action "no" means the caller goes on with the Not needed path."""
+    text = " ".join(text.split())
+    if not text:
+        raise RefineError("Please type your own answer.")
+    if number.isdigit() and int(number) <= len(conflicts):
+        conflict = _pick(conflicts, number, 0)
+        new, field = _or_refused(lambda: rules.with_wording(record, replace(conflict, fix=text)))
+        return new, ("wording_own", {"criterion": conflict.criterion, "field": field}), "own"
+    gap = _pick(gaps, number, len(conflicts))
+    if not rules.is_given_when_then(text):
+        return record, None, "no"
+    chosen = replace(gap, suggested_criterion=text)
+    new = _or_refused(lambda: rules.with_gap_criterion(record, chosen))
+    return new, ("gap_criterion_added", {"gap": number}), "own"
+
+
 def perform_rule_button(
     settings,
     request_id: str,
@@ -111,7 +144,11 @@ def perform_rule_button(
     if action == "change":
         _say_only(settings, request_id, base_revision, label, rules.CHANGE_MYSELF_MESSAGE, now)
         return
-    if action == "use":
+    if action == "own":
+        record, audit, action = _own_answer(record, conflicts, gaps, number, text)
+    if action == "own":
+        pass  # the record and the audit are already set
+    elif action == "use":
         conflict = _pick(conflicts, number, 0)
         record, field = rules.with_wording(record, conflict)
         audit = ("wording_used", {"criterion": conflict.criterion, "field": field})
@@ -135,7 +172,7 @@ def perform_rule_button(
         tx.say("developer", label)
         if audit:
             tx.audit("developer", *audit)
-        tx.set(pending_record=record, **found)
+        tx.set(**{"pending_record": record, **found})  # found holds the record with its new notes
         _save(tx, base_revision)
 
 

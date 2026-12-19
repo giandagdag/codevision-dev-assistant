@@ -79,7 +79,7 @@ def test_8_3_a_rescan_shows_the_edited_file_side_by_side_and_changes_no_status(s
         assert read_file_versions(conn, request_id, MODIFY)[-1].kind == "scanned"
     view = rflow.get_edit_view(settings, request_id)
     assert view.changed == [MODIFY]
-    assert view.not_tested_line == "Your edits are not tested yet. Press Check my edits."
+    assert view.not_tested_line == "Your edits are not tested yet. Press Run tests on my changes."
     rows = view.diffs[0].rows
     assert rows[0] == ("", "# my own note", True)
     assert all(not changed for _, _, changed in rows[1:])
@@ -97,7 +97,7 @@ def test_8_4_only_planned_files_are_read_and_the_fixed_line_is_shown(settings, w
     assert "src/web/da_page.py" not in folder.reads
     assert rflow.get_edit_view(settings, request_id).changed == []
     last = chat(settings, request_id, "assistant")[-1]
-    assert rflow.ONLY_PLANNED_LINE in last
+    assert last == rflow.NO_CHANGES_MADE_LINE  # G17 C1
     assert rflow.get_edit_view(settings, request_id).only_planned_line == rflow.ONLY_PLANNED_LINE
 
 
@@ -106,7 +106,7 @@ def test_a_rescan_with_no_edits_says_so_and_offers_no_check(settings, written):
 
     rescan(settings, request_id, folder)
 
-    assert rflow.NO_CHANGES_LINE in chat(settings, request_id, "assistant")[-1]
+    assert rflow.NO_CHANGES_MADE_LINE in chat(settings, request_id, "assistant")[-1]
     with pytest.raises(BuildError, match="Nothing has changed"):
         rflow.start_check(settings, request_id, revision(settings, request_id))
 

@@ -417,6 +417,8 @@ class BuildView(BaseModel):
     tests_note: str = ""
     # True when a round ran but the tests never did, because the code checks (Layer A) failed.
     tests_not_run: bool = False
+    # G21 A5: when the checks stopped on code that exits Python, the sentence with file and line.
+    tests_not_run_note: str = ""
     test_code: str = ""
     rows: list[BuildFileRow] = Field(default_factory=list)
     label: str = ""

@@ -5,6 +5,7 @@ only on the last Finish does the program apply everything and run its check, onc
 that one answer on the session; the AI is not asked until the end.
 """
 
+import re
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -17,6 +18,7 @@ from agents.da_package_question import BUILD_ASK
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION
 from agents.da_question_popup import (
     ADD_CRITERION,
+    ADD_TO_OUTPUTS,
     ADVICE,
     ASK_SENIOR,
     CONFLICT,
@@ -26,6 +28,7 @@ from agents.da_question_popup import (
     OWN_ANSWER,
     PACKAGE,
     USE_ALTERNATIVE_PREFIX,
+    USE_OUTPUT_PREFIX,
     USE_WORDING,
     Question,
     answer_for,
@@ -33,10 +36,12 @@ from agents.da_question_popup import (
     find_question,
     install_label,
     is_install_conflict,
+    pair_target,
     popup_questions,
     recommended_label,
     save_answer,
 )
+from agents.da_rule_conflicts import LIMIT_CASE, logic_pair, unlisted_value
 from agents.da_understand_checks import refresh_scope_conflicts
 from agents.da_understand_flow import (
     CUSTOM_ANSWER_LIMIT,
@@ -208,8 +213,17 @@ def _apply_answers(
         turn.session.advice_open = [i for i in turn.session.advice_open if i not in settled]
         for event, item in events:
             _advice_audit(turn, event, item)
-        if failed:
-            turn.say("assistant", advice.SWITCH_FAILED)
+        for item in failed:  # G25 A3: say why; the question returns once without Switch
+            again = advice.question_key(item) in session.advice_failed
+            line = advice.RETRY_FAILED if again else advice.SWITCH_FAILED
+            turn.say("assistant", line.format(suggest=item.suggest, about=item.about))
+            if again:  # a second failure: not offered again
+                turn.session.advice_open = [
+                    i for i in turn.session.advice_open
+                    if advice.question_key(i) != advice.question_key(item)
+                ]  # fmt: skip
+            elif advice.question_key(item) not in turn.session.advice_failed:
+                turn.session.advice_failed.append(advice.question_key(item))
         if unreadable:
             turn.say("assistant", UNREADABLE_LINE)
         answered = {a.key: a for a in session.question_answers}
@@ -270,6 +284,8 @@ def _resolve_plain_gaps(settings, session, questions: list[Question], client):
     for question in (q for q in questions if q.kind == GAP):
         given = answers.get(question.key)
         if given is None or given.option != OWN_ANSWER or rules.is_given_when_then(given.text):
+            continue
+        if question.case == LIMIT_CASE:  # G23 U4: numbers, not a criterion; _apply_gap writes them
             continue
         kind, criterion = plain_gap_answer(
             settings, question.case, question.text, given.text, client
@@ -350,21 +366,23 @@ def _apply_advice(settings, session, record, questions: list[Question], client):
     no lock held); a failed one leaves that advice open. Returns the new record, the advice that
     is settled, the audit events, and how many Switch calls failed."""
     answers = {a.key: a for a in session.question_answers}
-    settled, events, failed = [], [], 0
+    settled, events, failed = [], [], []
     for question in (q for q in questions if q.kind == ADVICE):
         answer = answers[question.key]
         for item in advice.group_by_key(session, question.key):  # A1: every place of the group
-            if answer.option.startswith(advice.SWITCH_PREFIX):
-                wording = new_wording(settings, record, item, client)
+            own = answer.option == OWN_ANSWER  # G25: his typed text replaces the sentence
+            if own or answer.option.startswith(advice.SWITCH_PREFIX):
+                used = item.model_copy(update={"suggest": answer.text.strip()}) if own else item
+                wording = used.suggest if own else new_wording(settings, record, item, client)
                 try:
                     record, _ = rules.with_wording(
                         record, RuleConflict(item.about, "", "", wording)
                     )
                 except ValueError:  # no wording came back, or the place is gone
-                    failed += 1
+                    failed.append(used)
                     continue
-                note = advice.note_line(record, item, "switched")
-                events.append(("advice_switched", item))
+                note = advice.note_line(record, used, "switched")
+                events.append(("advice_switched", used))
             else:
                 note = advice.note_line(record, item, "kept", answer.text)
                 events.append(("advice_kept", item))
@@ -391,7 +409,17 @@ def _apply_conflict(session, record, question: Question, option: str, text: str)
         text = text[:500]  # ExceptionAsk.reason allows 500; the old path cuts the same way
         who = "an Admin to install" if option != ASK_SENIOR else "a senior"
         return record, f"{conflict.criterion} → Ask {who}: {text}", (conflict, text)
-    chosen = conflict if option == USE_WORDING else replace(conflict, fix=text)
+    if option == ADD_TO_OUTPUTS:  # G23 U1: the criterion is right, the Outputs list was short
+        value = unlisted_value(record, conflict.criterion)
+        listed = f"{record.outputs}, '{value}'" if record.outputs.strip() else f"'{value}'"
+        record = record.model_copy(update={"outputs": listed})
+        return record, f"{conflict.criterion} → {option}: '{value}'", None
+    pair = logic_pair(record, conflict)
+    target = pair_target(conflict, pair, option) if pair else None
+    if target:  # G23 U2: the picked result goes into the other criterion
+        conflict = replace(conflict, criterion=target[0], fix=target[1])
+    use = bool(target) or option == USE_WORDING or option.startswith(USE_OUTPUT_PREFIX)
+    chosen = conflict if use else replace(conflict, fix=text)
     try:
         record, _ = rules.with_wording(record, chosen)
     except ValueError as error:
@@ -403,6 +431,11 @@ def _apply_gap(session, record, question: Question, option: str, text: str):
     gap = next((g for g in rules.open_gaps(session) if f"{GAP}:{g.case}" == question.key), None)
     if gap is None:
         raise UnderstandError(NOT_FOUND)
+    if gap.case == LIMIT_CASE and option == OWN_ANSWER:  # G23 U4: his numbers go into the inputs
+        if not re.search(r"\d", text):
+            raise UnderstandError("Please give the number or numbers for the limit.")
+        inputs = f"{record.inputs}\nLimit: {text.strip()}".strip()
+        return record.model_copy(update={"inputs": inputs}), f"{gap.case} → Limit: {text}", None
     if option == OWN_ANSWER and not rules.is_given_when_then(text):
         option = NOT_NEEDED  # P7-1 fallback: plain words nobody could turn into a criterion
     if option == NOT_NEEDED:

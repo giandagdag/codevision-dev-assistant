@@ -14,7 +14,7 @@ You did not write this code. Do not trust the builder's summary. Check everythin
 2. The rules in CLAUDE.md
 
 ## What to check
-- Every item in the spec's "Done when" list: is it actually met? Run the tests and ruff yourself.
+- Every item in the spec's "Done when" list: is it actually met? Run the tests (see "Test runs" below) and ruff yourself.
 - Scope: anything built that the spec puts out of scope, or scope that is missing.
 - Every numbered rule in the spec (R1, R2, and so on).
 - Correctness: logic errors, unhandled errors, edge cases the spec mentions.
@@ -22,6 +22,7 @@ You did not write this code. Do not trust the builder's summary. Check everythin
 - Test quality: tests that check real behaviour, not tests that always pass.
 - Simplicity: unnecessary complexity, unused code, extra libraries.
 - Error messages: plain sentences a developer can act on.
+- Bug-fix tests (from Fix G24 on): each one must run the changed code, so it would fail without the fix. A bug-fix test that would pass without the fix is a Must fix. The plan should show the test failing before the fix (red first); if it does not and gives no reason, that is a Should fix.
 
 ## Rules for you
 - Bash is only for running tests and checks. One command per Bash call: never `;`, `&&` or `|` (they are refused). Use Read, Grep and Glob to look at files, not `grep`, `cat` or `ls` in Bash.
@@ -30,6 +31,13 @@ You did not write this code. Do not trust the builder's summary. Check everythin
 - Only raise Must fix for real problems against the spec, the rules, correctness, or security.
   Style preferences are FYI at most.
 - Point to the exact file and line.
+
+## Test runs (Gian, 17 Dec)
+Applies from Fix G24 on. On any earlier fix, run the tests as before.
+- Do not run the full suite. The builder runs the 5 full-test batches before asking you and writes each batch's pass, fail and skip counts in the plan. Check those counts are there for this round and show 0 fails, or that each fail is named with a reason. Counts missing, or a fail with no reason: Must fix.
+- Run yourself only the tests that touch this change: the test files the branch added or changed, and the test files that use a changed `src/` module (Grep for the module name in `tests/`). List the changed files with `git diff --name-only auto/phases-7-10...HEAD`.
+- In round 2 or 3, run only the tests for files changed since your last round.
+- Always run `ruff check .` yourself. CI still runs the full suite on the PR.
 
 ## Report format
 Start with a one-line verdict: PASS (0 Must fix) or FAIL (1 or more Must fix).

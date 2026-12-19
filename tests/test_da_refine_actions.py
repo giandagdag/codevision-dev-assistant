@@ -195,7 +195,8 @@ def test_the_r3_buttons_show_after_a_failed_check_and_fix_myself_works(settings)
 
     keys = keys_of(actions.get_refine_bar(settings, request_id))
 
-    assert keys[:3] == ["fix_edit", "edit_right", "fix_myself"]
+    # G17 C-S1b: "I'll fix it myself" is no longer a button; the server action stays (old windows).
+    assert keys[:2] == ["fix_edit", "edit_right"] and "fix_myself" not in keys
     go(settings, request_id, "fix_myself")
     assert request_status(settings, request_id) == "NOT_PASSING"
     outcome = go(settings, request_id, "fix_edit")

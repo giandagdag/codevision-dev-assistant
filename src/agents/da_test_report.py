@@ -8,7 +8,8 @@ them out. Nothing here runs a test again, so every number in the report is a sav
 import re
 from typing import Any
 
-from agents.da_load_errors import hide_sandbox, load_failed_text
+from agents.da_error_text import evidence_sentence
+from agents.da_load_errors import EXITS, hide_sandbox, load_error_line, load_failed_text
 from pydantic_classes.da_build_models import LoadError, TestOutcome
 
 NO_EVIDENCE = "Evidence not recorded"
@@ -107,6 +108,9 @@ def _row(outcome: TestOutcome, case: dict[str, Any] | None, test_text: str) -> d
         "message": "" if outcome.result == "pass" else hide_sandbox(outcome.message),
         # G15 R4: an Error row names its type and carries the traceback tail
         "exception_type": outcome.exception_type,
+        # G21 A1: the plain sentence with file and line, for code that exits Python
+        "exit_note": evidence_sentence(outcome.exception_type, outcome.frames)
+        if outcome.exception_type in EXITS else "",
         "tail": [hide_sandbox(line) for line in outcome.traceback_tail]
         if outcome.result == "error" else [],
         "evidence": [line.model_dump() for line in outcome.evidence],
@@ -150,8 +154,7 @@ def build_report(
     shown = None
     if load_error is not None:  # hidden again here, so a report of an older build is safe too
         shown = {
-            "text": f"The test file could not load. {load_error.error_type}: "
-            f"{hide_sandbox(load_error.message)}".strip(),
+            "text": hide_sandbox(load_error_line(load_error)),
             "tail": [hide_sandbox(line) for line in load_error.traceback_tail],
         }
     return {

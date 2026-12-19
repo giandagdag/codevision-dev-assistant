@@ -8,6 +8,7 @@ characters too long. Each over-long field is cut at a word with "…", and the u
 
 from pydantic_classes.da_approach_models import (
     OPTION_LIMIT,
+    REUSE_COUNT_LIMIT,
     SUMMARY_LIMIT,
     TEXT_LIMIT,
 )
@@ -64,6 +65,69 @@ def _cut_option_list(choice: dict) -> None:
     choice["labels"] = unique_labels(labels)
 
 
+_REPEAT_KEYS = {  # list -> what makes two items the same (G19 L2)
+    "files": ("path", "action"),
+    "needs_people": ("path",),
+    "reuse_decisions": ("hit_id", "decision"),
+}
+
+
+def _drop_repeats(data: dict) -> None:
+    """G19 L2: drop exact repeats (first wins, order kept). A repeat never means anything. It runs
+    before the text is cut, so the full_text keys (purpose_N) still match the final positions."""
+    for key, names in _REPEAT_KEYS.items():
+        items = data.get(key)
+        if not isinstance(items, list):
+            continue
+        seen, kept = set(), []
+        for item in items:
+            ident = None
+            if isinstance(item, dict):
+                ident = repr(tuple(item.get(name) for name in names))
+            if ident is not None and ident in seen:
+                continue
+            seen.add(ident)
+            kept.append(item)
+        data[key] = kept
+    libraries = data.get("libraries")
+    if isinstance(libraries, list):
+        seen, kept = set(), []
+        for name in libraries:
+            ident = name.casefold() if isinstance(name, str) else None
+            if ident is not None and ident in seen:
+                continue
+            seen.add(ident)
+            kept.append(name)
+        data["libraries"] = kept
+
+
+def _clean_reuses(data: dict) -> None:
+    """G19 L1: per file keep whole numbers only, no repeats, at most REUSE_COUNT_LIMIT. The numbers
+    cut for the cap go to data["reuses_trimmed"] (file path -> numbers) for the audit. Numbers
+    that Discover did not find are kept: the app check names them (L4). `data["files"]` is
+    already a copy."""
+    trimmed: dict[str, list[int]] = {}
+    files = data.get("files")
+    for item in files if isinstance(files, list) else ():
+        if not isinstance(item, dict) or not isinstance(item.get("reuses"), list):
+            continue
+        whole: list[int] = []
+        for value in item["reuses"]:
+            if isinstance(value, float) and value.is_integer():
+                value = int(value)
+            if isinstance(value, int) and not isinstance(value, bool) and value not in whole:
+                whole.append(value)
+        item["reuses"] = whole[:REUSE_COUNT_LIMIT]
+        if len(whole) > REUSE_COUNT_LIMIT:
+            trimmed.setdefault(str(item.get("path", "")), []).extend(whole[REUSE_COUNT_LIMIT:])
+    data["reuses_trimmed"] = trimmed
+
+
+def trimmed_audit(plan) -> dict:
+    """The audit details for a plan whose reuses were trimmed: {} when nothing was."""
+    return {"reuses_trimmed": plan.reuses_trimmed} if plan.reuses_trimmed else {}
+
+
 def cut_reply(data):
     """The reply data with over-long text cut. Anything that is not the expected shape is
     returned untouched for the shape check. The AI cannot set the app's own fields."""
@@ -72,6 +136,8 @@ def cut_reply(data):
     data = dict(data)
     data["full_text"] = full = {}
     data.pop("labels", None)
+    data.pop("reuses_trimmed", None)
+    _drop_repeats(data)
     _cut_field(data, "summary", SUMMARY_LIMIT, full, "summary")
     for key, field, prefix in (
         ("files", "purpose", "purpose"),
@@ -86,6 +152,7 @@ def cut_reply(data):
                     _cut_field(
                         item, "component_reason", TEXT_LIMIT, full, f"component_reason_{number}"
                     )
+    _clean_reuses(data)
     data["design_choices"] = _copy_items(data, "design_choices")
     for _number, choice in _each(data, "design_choices"):
         if not isinstance(choice, dict):

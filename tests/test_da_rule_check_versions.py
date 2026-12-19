@@ -9,6 +9,7 @@ from agents import da_refine_rules as rules
 from agents import da_understand_flow as flow
 from agents.da_llm_client import LLMClientError, LLMReply
 from agents.da_refine_actions import get_refine_bar
+from agents.da_refine_questions import revision_questions
 from agents.da_rule_check_agent import COULD_NOT_RUN
 from agents.da_rule_exception_actions import approve_exception
 from agents.da_understand_flow import OLDER_REQUEST_NOTE
@@ -33,7 +34,8 @@ class RuleClient:
     def complete(self, prompt, system=None):
         if self.fail:
             raise LLMClientError("down")
-        found = [{"criterion": "AC-1", "rule": "CV-PY-001", "why": "Not plain", "fix": "x"}]
+        # G24 V2/V3: a must-fix rule on a criterion this edit changed (AC-2); CV-PY-001 is a note
+        found = [{"criterion": "AC-2", "rule": "CV-PY-003", "why": "Not plain", "fix": "x"}]
         text = json.dumps({"conflicts": found if self.conflict else []})
         return LLMReply(text=text, provider="fake", model="fake")
 
@@ -57,12 +59,13 @@ def _at_v2_checkpoint(settings):
 def test_g9_6_a_conflict_stops_the_new_version_and_nothing_is_saved(settings):
     request_id = _at_v2_checkpoint(settings)
 
-    with pytest.raises(RefineError) as error:
-        lanes.confirm_revision(
-            settings, request_id, rev(settings, request_id), client=RuleClient()
-        )
+    # G24 V4: a blocked confirm saves the items and returns; nothing is raised or shown in red
+    blocked = lanes.confirm_revision(
+        settings, request_id, rev(settings, request_id), client=RuleClient()
+    )
 
-    assert "CV-PY-001" in str(error.value)
+    assert blocked.step == "req_checkpoint"
+    assert [c.rule for c in blocked.check_conflicts] == ["CV-PY-003"]
     state = lanes.confirm_revision(
         settings, request_id, rev(settings, request_id), client=RuleClient(conflict=False)
     )
@@ -74,27 +77,28 @@ def test_f1d_a_gap_stops_the_new_version_too(settings):
 
     class GapClient(RuleClient):
         def complete(self, prompt, system=None):
-            gap = {"case": "no arguments", "question": "What then?", "suggested_criterion": "g"}
+            gap = {"case": "empty file uploaded", "question": "What then?",
+                   "suggested_criterion": "g"}  # fmt: skip
             return LLMReply(text=json.dumps({"conflicts": [], "uncovered": [gap]}),
                             provider="fake", model="fake")  # fmt: skip
 
-    with pytest.raises(RefineError) as error:
-        lanes.confirm_revision(
-            settings, request_id, rev(settings, request_id), client=GapClient()
-        )
+    state = lanes.confirm_revision(
+        settings, request_id, rev(settings, request_id), client=GapClient()
+    )
 
-    assert "Gap: no arguments. What then?" in str(error.value)
+    assert state.step == "req_checkpoint"
+    assert [g.case for g in state.check_gaps] == ["empty file uploaded"]
 
 
 def test_a_failed_check_blocks_the_new_version(settings):
     request_id = _at_v2_checkpoint(settings)
 
-    with pytest.raises(RefineError) as error:
-        lanes.confirm_revision(
-            settings, request_id, rev(settings, request_id), client=RuleClient(fail=True)
-        )
+    state = lanes.confirm_revision(
+        settings, request_id, rev(settings, request_id), client=RuleClient(fail=True)
+    )
 
-    assert COULD_NOT_RUN in str(error.value)
+    assert state.step == "req_checkpoint" and state.check_failed
+    assert COULD_NOT_RUN in lanes.check_lines({**state.model_dump(), "check_failed": True})
 
 
 def test_an_older_request_shows_that_the_check_did_not_run(settings):
@@ -117,7 +121,7 @@ def test_an_older_request_shows_that_the_check_did_not_run(settings):
 
 class GapClient(RuleClient):
     gap = {
-        "case": "empty file", "question": "What then?",
+        "case": "empty file uploaded", "question": "What then?",
         "suggested_criterion": "Given an empty file, when it is read, then it is refused",
     }  # fmt: skip
 
@@ -144,29 +148,32 @@ def _audited(settings, request_id, event_type):
 
 
 def _blocked(settings, request_id, client):
-    with pytest.raises(RefineError):
-        lanes.confirm_revision(settings, request_id, rev(settings, request_id), client=client)
+    state = lanes.confirm_revision(
+        settings, request_id, rev(settings, request_id), client=client
+    )
+    assert state.step == "req_checkpoint"  # G24 V4: blocked, nothing raised
 
 
 def test_f5_g9_6_a_conflict_shows_its_buttons_and_wording_clears_it(settings):
     request_id = _at_v2_checkpoint(settings)
     _blocked(settings, request_id, RuleClient())
 
-    assert _keys(settings, request_id)[:3] == ["rc:use:1", "rc:change:1", "rc:ask:1"]
-    assert "CV-PY-001" in _bar(settings, request_id).note
+    # G24 V6: the conflict is a question on the card, not numbered buttons or a note
+    assert not [k for k in _keys(settings, request_id) if k.startswith("rc:")]
+    assert "CV-PY-003" in revision_questions(lanes.get_refine_state(settings, request_id))[0].text
 
     _press(settings, request_id, "rc:use:1", client=RuleClient(conflict=False))
 
     state = lanes.get_refine_state(settings, request_id)
     assert state.check_conflicts == []
-    assert state.pending_record.acceptance_criteria[0].then == "x"
+    assert state.pending_record.acceptance_criteria[1].then == "x"  # AC-2 (G24: the changed one)
     assert not [k for k in _keys(settings, request_id) if k.startswith("rc:")]
 
 
 def test_f5_a_gap_gets_add_change_and_not_needed(settings):
     request_id = _at_v2_checkpoint(settings)
     _blocked(settings, request_id, GapClient())
-    assert _keys(settings, request_id)[:3] == ["rc:add:1", "rc:change:1", "rc:no:1"]
+    assert not [k for k in _keys(settings, request_id) if k.startswith("rc:")]  # G24 V6: card
 
     before = len(lanes.get_refine_state(settings, request_id).pending_record.acceptance_criteria)
     _press(settings, request_id, "rc:add:1", client=RuleClient(conflict=False))
@@ -209,13 +216,13 @@ def test_f5_ask_for_an_exception_then_approve_writes_rx_into_the_new_version(set
 
     with open_db(settings.db_path) as conn:
         row = read_open_escalation(conn, request_id)
-    assert [(a.criterion, a.rule) for a in row.exception_asks] == [("AC-1", "CV-PY-001")]
+    assert [(a.criterion, a.rule) for a in row.exception_asks] == [("AC-2", "CV-PY-003")]
     approve_exception(settings, row.escalation_id, row.revision, "senior1", "ok")
 
     state = lanes.get_refine_state(settings, request_id)
     assert state.step == "req_checkpoint"
-    assert state.pending_record.exceptions[0].startswith("RX-1: CV-PY-001 allowed for AC-1")
-    assert "CV-PY-001" not in _bar(settings, request_id).note  # the conflict is allowed now
+    assert state.pending_record.exceptions[0].startswith("RX-1: CV-PY-003 allowed for AC-2")
+    assert "CV-PY-003" not in _bar(settings, request_id).note  # the conflict is allowed now
 
 
 def test_f5_a_failed_check_offers_try_again(settings):
