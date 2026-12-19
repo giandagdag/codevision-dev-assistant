@@ -77,7 +77,10 @@ all its findings are FYI, while the table says "Passed, 4 FYI". Ask Gian in the 
 - Not done (for the PR body): the old-data row holds `code_tests_note: ""` where a real old body has no key, and it is not in `build_old_data_pack` (needs monkeypatch); the Tests tab `_checks_table` wiring of "Passed, N FYI" has no test of its own; the re-run note wording "could not be written this round: this round only ran the requirement tests again" waits on #182; the `reason_line` banner mismatch for FYI-only checks (ask Gian).
 - The 5 batches below ran before the review fixes; after them the related tests (build loop, D1, G12, report, handoff, referee, merge: 92; G26 files and problem kinds: 49) and ruff were rerun, not the whole suite.
 
-## Test results
+## Final run (19 Dec, #182 answered: option A confirmed)
+Old-data row added to `tests/test_da_g12_old_data.py` (reason not recorded: build before G26). Full suite rerun after it, all green: 687 / 867+1 skip / 1036+2 xpass / 950 / 1823. Ruff clean, smoke check passed.
+
+## Test results (earlier run)
 1. tests/ops: 687 pass. 2. test_da_a*: 867 pass, 1 skip. 3. test_da_[b-f]*: 1036 pass, 2 xpass.
 4. test_da_[g-q]*: 940 pass. 5. test_da_[r-z]*: 1703 pass, plus test_db_tbl_da_*: 120 pass.
 Ruff clean. Smoke check passed (42 items).
