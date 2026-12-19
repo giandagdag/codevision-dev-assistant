@@ -167,5 +167,14 @@ Plan review round 5: APPROVED (0 Must fix, 3 Should fix). Built-in answers: ties
   passed. `written_round_limit` in db_tbl_da_audit.py; `read_rounds` and `read_reviews` drop rounds after
   it. 31 passed in the 4 nearest test files, ruff clean. Caller groups (handoff, refine, escalation)
   read through the same two functions; per-group screen tests are left for 4b.
-- Remaining: 4b (worse_round_line on
+- Step 4b done: red first = ImportError `worse_round_line` (test_da_g27_line.py), then 2 passed. The
+  line text is saved in the `best_round_written` audit details (`line`) and read by `worse_round_line`.
+  Drawn on the Tests tab (TesterView.worse_line, da_tester_panel.py) and in the report header and PDF.
+  Build tab: it already shows the same line as a chat message from the close, so no second drawing.
+  Full run in batches: tests/ops 727 pass; da_a 925 pass 1 skip; da_[b-f] 1036 pass 2 xpass;
+  da_[g-q] 1182 pass; da_[r-z] 1703 pass; test_db_* 120 pass (the other two globs of batch 5 match no
+  file). Ruff clean, smoke check passed.
+  Not done: an end-to-end loop test of the 6/10/6 copy (GAP above), and the old-data pack row (nothing
+  re-reads saved findings, so a pre-G27 row stays as saved by construction).
+- Remaining (old text): 4b (worse_round_line on
   Tests tab, Build tab, report; old-data pack row; full 5 batches, ruff, smoke check).
