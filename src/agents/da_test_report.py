@@ -13,7 +13,9 @@ from pydantic_classes.da_build_models import LoadError, TestOutcome
 
 NO_EVIDENCE = "Evidence not recorded"
 CODE_TESTS_AFTER_B = "Code tests run only after the requirement tests pass."
-BUILD_STANDS = "The build stands on the requirement tests."
+# A re-run, referee or merge check repeats Layer B only; it never writes code tests.
+RERUN_REASON = "this round only ran the requirement tests again"
+BUILD_STANDS ="The build stands on the requirement tests."
 ASTERISK_LEGEND = "* a negative scenario: the test passes when the code refuses or fails safely."
 
 # (section key, title, test id letter). Section 3 is for Enhance only (D1-14).
@@ -62,8 +64,13 @@ def report_summary_line(rounds) -> str:
         line += f", {dropped} dropped." if dropped else "."
     else:  # Fix G26: never silent
         why = code_tests_missing_text(last.layer_b, None, last.code_tests_note)
-        line += f" Against the code: no tests. {why}"
+        line += f" Against the code: {why}"
     return line
+
+
+def code_tests_sentence(reason: str) -> str:
+    """The B3 sentence, the same in the chat, on the Tests tab and in the PDF."""
+    return f"Code tests could not be written this round: {reason}. {BUILD_STANDS}"
 
 
 def code_tests_missing_text(layer_b, code_tests, note: str) -> str:
@@ -73,8 +80,8 @@ def code_tests_missing_text(layer_b, code_tests, note: str) -> str:
     if not layer_b.ok:
         return CODE_TESTS_AFTER_B
     if note:
-        return f"{note} {BUILD_STANDS}"
-    return "Reason not recorded: build before G26."
+        return code_tests_sentence(note)
+    return "Code tests could not be written this round (reason not recorded: build before G26)."
 
 
 def evidence_note(outcome: TestOutcome, test_text: str) -> str:

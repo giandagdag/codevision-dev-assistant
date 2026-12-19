@@ -48,13 +48,7 @@ from agents.da_build_flow import (
 )
 from agents.da_check_words import MISSING_LIBRARY_TEXT, is_system_message, testing_files_line
 from agents.da_code_judge import WRONG_TEST, failing_code_tests, judge_code_tests
-from agents.da_code_tests import (
-    BUILD_STANDS,
-    CODE_TESTS_AFTER_B,
-    code_tests_reason,
-    keep_code_tests,
-    write_code_tests,
-)
+from agents.da_code_tests import code_tests_reason, keep_code_tests, write_code_tests
 from agents.da_enhance_build_checks import (
     STILL_OLD,
     ExpectedOutcome,
@@ -90,6 +84,7 @@ from agents.da_refine_merge import his_lines, marker_text, plan_merge
 from agents.da_rule_impact import read_modules
 from agents.da_sandbox import run_tests
 from agents.da_sandbox_python import test_python
+from agents.da_test_report import CODE_TESTS_AFTER_B, RERUN_REASON, code_tests_sentence
 from agents.da_workspace_checks import fingerprint
 from configs.da_config import PROJECT_ROOT, Settings
 from da_logging import get_logger
@@ -649,8 +644,9 @@ class _Run:
                 tests = self._referee_rewrite(unbacked, contract, tests)
                 layer_b = self._layer_b(tests)
                 self._record_round(
-                    len(done) + 1, last.layer_a, layer_b, contract, tests, referee_only=True
-                )
+                    len(done) + 1, last.layer_a, layer_b, contract, tests, referee_only=True,
+                    code_tests_note=RERUN_REASON,
+                )  # fmt: skip
                 continue
             used = _rounds_used(done)
             stalled = self._stalled()
@@ -779,8 +775,9 @@ class _Run:
         b_line = _last_line(saved, "Layer B")
         layer_b = self._layer_b(tests, b_line)
         self._record_round(
-            last.round + 1, last.layer_a, layer_b, contract, tests, layer_a_line=a_line
-        )
+            last.round + 1, last.layer_a, layer_b, contract, tests, layer_a_line=a_line,
+            code_tests_note=RERUN_REASON,
+        )  # fmt: skip
 
     def _review_of(self, round_number: int) -> ReviewRecord | None:
         """The saved review of a round. A saved review of a passed round that is not the end of the
@@ -924,7 +921,7 @@ class _Run:
             raise _Paused("interrupted", result.message)
         ran: LayerBResult | None = None
         dropped: list[str] = []
-        note = "" if result.ok else code_tests_reason(result.problems, result.message)
+        note = "" if result.ok else code_tests_reason(result.problems)
         if result.ok:
             policy = self.inp.policy
             text = keep_code_tests(result.value, *self._kept_bugs())
@@ -943,7 +940,7 @@ class _Run:
             dropped = self._judge(code, text, ran)
         with self._turn() as tx:
             if ran is None:
-                text = f"Code tests could not be written this round. {note} {BUILD_STANDS}"
+                text = code_tests_sentence(note)
                 state = "failed"
             else:
                 text = f"Code tests: {ran.passed} of {len(ran.tests)} passed"
@@ -1337,7 +1334,7 @@ class _Run:
             self._alive()
             layer_a = self._layer_a(texts, contract, [])
             layer_b = self._layer_b(tests) if layer_a.ok else None
-            self._record_round(1, layer_a, layer_b, contract, tests)
+            self._record_round(1, layer_a, layer_b, contract, tests, code_tests_note=RERUN_REASON)
             return
         texts = {
             path: self.inp.start_texts[path] for path in planned if path in self.inp.start_texts
@@ -1364,7 +1361,7 @@ class _Run:
                 self.inp.code[path] = saved
         layer_a = self._layer_a(texts, contract, [])
         layer_b = self._layer_b(tests) if layer_a.ok else None
-        self._record_round(1, layer_a, layer_b, contract, tests)
+        self._record_round(1, layer_a, layer_b, contract, tests, code_tests_note=RERUN_REASON)
 
     def _edited_by_him(self, conn, path: str) -> bool:
         """F9: the newest known text of the file differs from the last one the app wrote."""

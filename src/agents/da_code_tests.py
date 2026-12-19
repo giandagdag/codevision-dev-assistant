@@ -30,10 +30,7 @@ from agents.da_build_checks import (
     module_of_path,
 )
 from agents.da_llm_client import LLMClient
-from agents.da_test_report import (  # noqa: F401  (also used by the build loop)
-    BUILD_STANDS,
-    CODE_TESTS_AFTER_B,
-)
+from agents.da_problem_kinds import problem_kinds
 from da_logging import get_logger
 from pydantic_classes.da_build_models import Contract
 from pydantic_classes.da_rulebook_models import Policy
@@ -55,15 +52,12 @@ _TARGETS = re.compile(r"^Targets: (\S+):(\w+) \S", re.MULTILINE)
 _CONTRACT_LINE = re.compile(r"^- (src/\S+\.py): (?:function|class) (\w+)\(", re.MULTILINE)
 
 
-def code_tests_reason(problems: list[str], message: str = "") -> str:
-    """Plain reason no code tests exist, kept with the round (Fix G26). Never the AI's own text."""
-    if message:  # the call itself failed (kind and message come from the app, not the AI)
-        return f"The Tester could not be reached for the code tests: {message}"
+def code_tests_reason(problems: list[str]) -> str:
+    """The plain reason no code tests exist, from the problem kinds (Fix G26, B3): for example
+    "the reply was refused twice, 2 problems (other)". Never the AI's own words."""
     if not problems:
-        return "The Tester's reply held no usable code tests."
-    first = problems[0].rstrip(".")
-    more = f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""
-    return f"The Tester's code tests were refused twice. First problem: {first}{more}."
+        return "the reply held no usable code tests"
+    return f"the reply was refused twice, {problem_kinds(problems)}"
 
 
 def code_test_id(method_name: str) -> str:
@@ -172,12 +166,13 @@ def move_targets_comments(code: str) -> str:
         tree = ast.parse(code)
     except SyntaxError:
         return code
-    comments = {
-        token.start[0]: match.group(1)
-        for token in tokenize.generate_tokens(io.StringIO(code).readline)
-        if token.type == tokenize.COMMENT
-        and (match := re.match(r"#\s*Targets: (\S+:\w+ \S.*)$", token.string))
-    }
+    comments = {}  # line -> (column of the #, the Targets words)
+    for token in tokenize.generate_tokens(io.StringIO(code).readline):
+        match = token.type == tokenize.COMMENT and re.match(
+            r"#\s*Targets: (\S+:\w+ \S.*)$", token.string
+        )
+        if match:
+            comments[token.start[0]] = (token.start[1], match.group(1))
     lines = code.split("\n")
     moved = 0
     # last method first, so the line numbers of the earlier ones stay true
@@ -188,24 +183,30 @@ def move_targets_comments(code: str) -> str:
         while last < len(lines) and re.match(rf"({body_indent}#.*)?$", lines[last]):
             last += 1
         found = [n for n in range(method.lineno, last + 1) if n in comments]
-        if not found or not code_test_id(method.name) or '"""' in comments[found[0]]:
+        if not found or not code_test_id(method.name) or '"""' in comments[found[0]][1]:
             continue
         if _TARGETS.search(ast.get_docstring(method) or ""):
             continue  # the docstring already names a target
         first, line = method.body[0], found[0]
+        column, words = comments[line]
         text = ast.get_docstring(method)
         indent = " " * first.col_offset
-        if lines[line - 1].lstrip().startswith("#"):
-            del lines[line - 1]
-        else:  # a comment after code on the same line: cut only the comment
-            lines[line - 1] = lines[line - 1][: lines[line - 1].index("#")].rstrip()
         has_doc = text is not None and isinstance(first, ast.Expr)
-        body = (text + "\n" if has_doc else "") + f"Targets: {comments[line]}"
+        body = (text + "\n" if has_doc else "") + f"Targets: {words}"
         new = [f'{indent}"""{body.splitlines()[0]}'] + [
             f"{indent}{extra}" for extra in body.splitlines()[1:]
         ]
         new[-1] += '"""'
-        lines[first.lineno - 1 : first.end_lineno if has_doc else first.lineno - 1] = new
+        # Change the later lines first so the earlier line numbers stay true.
+        if line < first.lineno:
+            lines[first.lineno - 1 : first.end_lineno if has_doc else first.lineno - 1] = new
+            del lines[line - 1]
+        else:
+            if lines[line - 1].strip().startswith("#"):
+                del lines[line - 1]
+            else:  # a comment after code on the same line: cut only the comment
+                lines[line - 1] = lines[line - 1][:column].rstrip()
+            lines[first.lineno - 1 : first.end_lineno if has_doc else first.lineno - 1] = new
         moved += 1
     if moved:
         logger.info("Build cleanup: %d `# Targets:` comment(s) moved into docstrings", moved)

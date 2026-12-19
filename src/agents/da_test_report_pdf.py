@@ -75,7 +75,7 @@ def report_pdf(report: dict) -> bytes:
         if section["rows"] or not section.get("note"):
             pdf.table(SECTION_COLUMNS, _section_rows(section["rows"]))
         else:  # Fix G26: no empty table, the reason instead
-            pdf.paragraph(section["note"])
+            pdf.paragraph(_safe(section["note"]))
     if report["dropped_code_tests"]:
         pdf.heading("Dropped code tests")
         for name in report["dropped_code_tests"]:
