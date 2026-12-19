@@ -72,6 +72,11 @@ all its findings are FYI, while the table says "Passed, 4 FYI". Ask Gian in the 
 - Steps 2 to 4 built with option A (no answer on #182): `code_tests_note` field, column, body include, `code_tests_reason`, chat note, summary line, report section note, PDF paragraph. Tests in `tests/test_da_g26_code_note.py`.
 - Batch 5 split: the `[!d]` glob is refused by pytest, so it ran as `tests/test_da_[r-z]*.py` plus the 8 `tests/test_db_tbl_da_*.py` files (no other file matches).
 
+## Code review
+- Round 1: 3 Must fix (spec sentences, old-data row, weak tests) all fixed. Round 2: PASS, 0 Must fix. Should fix items done after round 2 (SO-4): def-line comment, code-test problem kinds, PDF check-word test, G26-4 on report and PDF, BUILD_STANDS space.
+- Not done (for the PR body): the old-data row holds `code_tests_note: ""` where a real old body has no key, and it is not in `build_old_data_pack` (needs monkeypatch); the Tests tab `_checks_table` wiring of "Passed, N FYI" has no test of its own; the re-run note wording "could not be written this round: this round only ran the requirement tests again" waits on #182; the `reason_line` banner mismatch for FYI-only checks (ask Gian).
+- The 5 batches below ran before the review fixes; after them the related tests (build loop, D1, G12, report, handoff, referee, merge: 92; G26 files and problem kinds: 49) and ruff were rerun, not the whole suite.
+
 ## Test results
 1. tests/ops: 687 pass. 2. test_da_a*: 867 pass, 1 skip. 3. test_da_[b-f]*: 1036 pass, 2 xpass.
 4. test_da_[g-q]*: 940 pass. 5. test_da_[r-z]*: 1703 pass, plus test_db_tbl_da_*: 120 pass.

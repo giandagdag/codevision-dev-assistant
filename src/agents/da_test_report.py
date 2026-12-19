@@ -15,7 +15,7 @@ NO_EVIDENCE = "Evidence not recorded"
 CODE_TESTS_AFTER_B = "Code tests run only after the requirement tests pass."
 # A re-run, referee or merge check repeats Layer B only; it never writes code tests.
 RERUN_REASON = "this round only ran the requirement tests again"
-BUILD_STANDS ="The build stands on the requirement tests."
+BUILD_STANDS = "The build stands on the requirement tests."
 ASTERISK_LEGEND = "* a negative scenario: the test passes when the code refuses or fails safely."
 
 # (section key, title, test id letter). Section 3 is for Enhance only (D1-14).

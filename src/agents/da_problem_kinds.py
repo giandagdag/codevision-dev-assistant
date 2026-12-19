@@ -19,6 +19,15 @@ _KIND_PHRASES: tuple[tuple[str, str], ...] = (
     ("reuse", "reuse"),
     ("reuse", "discover hit"),
     ("design", "design"),
+    # Fix G26: the code-test checks (da_code_tests, da_build_checks)
+    ("syntax", "syntax error"),
+    ("no_test", "no test method"),
+    ("test_name", "name it test_c"),
+    ("targets", "targets:"),
+    ("evidence", "records no evidence"),
+    ("import", "the test file imports"),
+    ("risky_call", "is not allowed in"),
+    ("files", "touches files"),
 )
 
 

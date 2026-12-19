@@ -4,6 +4,7 @@ import re
 
 import pytest
 
+from agents import da_build_agent as agent
 from agents import da_code_tests as code_tests
 from agents.da_test_report import (
     CODE_TESTS_AFTER_B,
@@ -101,6 +102,40 @@ def test_g26_cleanup_keeps_a_hash_inside_a_string_and_a_comment_above_the_docstr
     assert moved.count("Targets: src/a.py:") == 2
     assert 'Checks g.\n        Targets: src/a.py:g other words"""' in moved
     compile(moved, "t", "exec")
+
+
+def test_g26_cleanup_cuts_only_the_comment_on_the_def_line():
+    source = (
+        "class T:\n"
+        "    def test_c1_a(self):  # Targets: src/a.py:f words here\n"
+        "        pass\n"
+    )
+
+    moved = code_tests.move_targets_comments(source)
+
+    assert "def test_c1_a(self):\n" in moved and "# Targets" not in moved
+    compile(moved, "t", "exec")
+
+
+def test_g26_the_code_test_problems_get_kinds_not_other():
+    from agents.da_problem_kinds import problem_kind
+
+    assert problem_kind("Test C-3 records no evidence") == "evidence"
+    assert problem_kind("test_c1_x needs a docstring line 'Targets: <file>'.") == "targets"
+    assert problem_kind("The test file has a syntax error on line 3: bad.") == "syntax"
+
+
+def test_g26_4_failing_requirement_tests_are_said_in_section_2_and_the_pdf(
+    settings, request_id, monkeypatch
+):
+    monkeypatch.setattr(agent, "FAKE_SWITCHES", frozenset({"always_fail"}))
+
+    build(settings, request_id, RecordingFactory())
+
+    report = get_report(settings, request_id, 1)
+    code = next(s for s in report["sections"] if s["key"] == "code")
+    assert code["rows"] == [] and code["note"] == CODE_TESTS_AFTER_B
+    assert CODE_TESTS_AFTER_B.encode() in report_pdf(report)
 
 
 def test_g26_4_failing_requirement_tests_say_run_only_after_in_section_2():

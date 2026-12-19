@@ -200,17 +200,21 @@ def move_targets_comments(code: str) -> str:
         # Change the later lines first so the earlier line numbers stay true.
         if line < first.lineno:
             lines[first.lineno - 1 : first.end_lineno if has_doc else first.lineno - 1] = new
-            del lines[line - 1]
+            _drop_comment(lines, line, column)
         else:
-            if lines[line - 1].strip().startswith("#"):
-                del lines[line - 1]
-            else:  # a comment after code on the same line: cut only the comment
-                lines[line - 1] = lines[line - 1][:column].rstrip()
+            _drop_comment(lines, line, column)
             lines[first.lineno - 1 : first.end_lineno if has_doc else first.lineno - 1] = new
         moved += 1
     if moved:
         logger.info("Build cleanup: %d `# Targets:` comment(s) moved into docstrings", moved)
     return "\n".join(lines)
+
+
+def _drop_comment(lines: list[str], line: int, column: int) -> None:
+    if lines[line - 1].strip().startswith("#"):
+        del lines[line - 1]
+    else:  # a comment after code on the same line (a `def` line too): cut only the comment
+        lines[line - 1] = lines[line - 1][:column].rstrip()
 
 
 def write_code_tests(
