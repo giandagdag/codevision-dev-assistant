@@ -13,7 +13,7 @@ Then ask `code-reviewer` (max 3 rounds). Start `plan-reviewer` and `code-reviewe
 Those two are the only subagents you may start (17 Dec): never start Explore, Plan, general-purpose
 or any other helper. Read files yourself with Read, Grep and Glob.
 One command per Bash call: never `;`, `&&` or `|` (they are refused). Use Read, Grep and Glob to look at files
-(not `grep`, `cat` or `ls` in Bash). A refused command refuses only that command. Read the reason, use the allowed form (for Python: `.venv/Scripts/python ...`), and carry on. Bash is off only if three different allowed commands in a row are refused; then say so in the worker note. Commit after every step so nothing is lost. Push only to `auto/phase-N`. Never push to `main`, never
+(not `grep`, `cat` or `ls` in Bash). A refused command refuses only that command. Read the reason, use the allowed form (for Python: `.venv/Scripts/python ...`), and carry on. Bash is off only if three different allowed commands in a row are refused; then say so in the worker note. Commit after every step so nothing is lost. Push only to your own branch: the branch named in the queue entry or the chief's prompt (for example `phase-g-fix-27`), or `auto/phase-N` for a phase. Push to the branch the PR uses, never to a look-alike name (19 Dec: a push to `auto/phase-g-fix-26` missed PR #184). Never push to `main`, never
 force-push, never touch `.env`, never delete files outside `logs/` and `ops/state/`,
 never install a plugin. Follow the stop rules in CLAUDE.md; when one fires, write the reason
 into `ops/state/worker_note.md` and stop.
@@ -31,12 +31,18 @@ turn ends the process ends and takes a background reviewer with it. Start `plan-
 
 ## Small runs: at most 3 plan steps per run (fix 3)
 - Build at most **3 plan steps** in one run. Writing the plan and the plan review do not count.
-- After each step: tests for that step, commit, and **push at once** to `auto/phase-N`.
+- After each step: tests for that step, commit, and **push at once** to your own branch.
 - Steps left after your third? Set the next step with
   `.venv/Scripts/python ops/chief_tick.py next "builder continue Phase N from step K"` (K = the next
   step to build; plain text, no quotes inside, no `;` `&` `|` `>`) and stop. Never hand-edit the
   `- Next:` line in STATUS.md: there must be exactly one.
 - STATUS.md is not in git (fix 6). Never add or commit it.
+
+## Opening the PR (Phase A fix 15)
+- New branch: cut it from the newest `origin/auto/phases-7-10` (run `git fetch origin` first), never from a local copy that may be days old (19 Dec: A15 was cut from a 13 Dec base).
+- When the build, code review and full test batches are done and pushed, write the PR body to `logs/pr-body-<branch>.md` (use `-` for `/` in the file name), then open the PR with one plain line:
+  `.venv/Scripts/python ops/chief_tick.py pr --head <branch> --title "<title>" --body-file logs/pr-body-<branch>.md`
+- Never run `gh pr create` yourself: it is refused in dont-ask mode. If `pr` prints `Refused: ...`, open a `needs-gian` issue with that text. `already open: <url>` means the PR exists: carry on.
 - Started a run with steps left over from before? Continue from step K and still stop after 3.
 - Code review starts only after the last plan step. Stopping after 3 steps is planned, not a problem:
   do not open a question for Gian about it.

@@ -10,6 +10,7 @@ Nothing in the tests starts a real `claude`, a real `gh` or touches GitHub.
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -128,6 +129,43 @@ def merge_pr(number: int, gh: Gh = run_gh) -> None:
     if bad:
         raise MergeRefused(f"PR {number} has checks that are not green: {', '.join(bad)}")
     gh(["pr", "merge", str(number), "--merge"])
+
+
+# ---- opening a PR (Phase A fix 15, P1 to P3) ----
+
+PR_HEAD_PREFIXES = ("phase-", "auto/phase-", "upgrade-")
+
+
+def open_pr(head: str, title: str, body_file: str, gh: Gh = run_gh) -> str:
+    """Open a PR from `head` into `auto/phases-7-10` and return its address.
+
+    Workers may not run `gh` themselves (dont-ask mode), so this command does it for them, with
+    the same kind of checks `merge_pr` has. Every check runs before anything is written. A PR that
+    is already open for the head is not opened twice: re-running is safe.
+    """
+    if head in ("main", MERGE_BASE) or not head.startswith(PR_HEAD_PREFIXES):
+        raise MergeRefused(f"head {head!r} is not a fix branch (it must start with "
+                           f"{', '.join(PR_HEAD_PREFIXES)})")
+    logs = (ROOT / "logs").resolve()  # ROOT is read now, so tests can point it at a tmp folder
+    body = Path(body_file)
+    body = (body if body.is_absolute() else ROOT / body).resolve()
+    if not body.is_relative_to(logs):
+        raise MergeRefused(f"the body file must be inside {logs}, not {body}")
+    if not body.is_file() or not body.read_text(encoding="utf-8").strip():
+        raise MergeRefused(f"the body file {body} is missing or empty")
+    try:
+        gh(["api", f"repos/{{owner}}/{{repo}}/branches/{head}"])
+    except RuntimeError as problem:
+        raise MergeRefused(f"branch {head} is not pushed ({problem})") from problem
+    open_ones = json.loads(gh(["pr", "list", "--head", head, "--state", "open",
+                               "--json", "number,url"]) or "[]")
+    if open_ones:
+        return f"already open: {open_ones[0].get('url', '')}"
+    try:
+        return gh(["pr", "create", "--base", MERGE_BASE, "--head", head, "--title", title,
+                   "--body-file", str(body)]).strip()
+    except RuntimeError as problem:
+        raise MergeRefused(f"gh pr failed: {problem}") from problem
 
 
 # ---- phone alert (Phase A fix 13, 9 Dec) ----
@@ -445,7 +483,37 @@ def _wake_for_answer(answer, reader, gh, launcher, status_file, now, preflight, 
         status.add_log(status_file, f"{as_of}: ANSWER #{number} ({sgt_clock(now)}): "
                                     f"{' '.join(reply.split())[:300]}")
         answers.remember(number, key)
+        try:
+            _close_answered(number, status_file, gh)
+        except Exception as problem:  # noqa: BLE001 - closing is housekeeping, never a stop
+            status_board.log_failure(problem, now)
     return result
+
+
+CLOSED_BY_TICK = "Closed by the tick: the chief acted on this answer (A15)."
+
+
+def _close_answered(number: int, status_file: Path, gh: Gh) -> None:
+    """Phase A fix 15, P6: close question #N once the chief acted on Gian's answer.
+
+    "Acted" means the chief started a worker, or the `Next:` line no longer mentions #N. When a
+    worker started but `Next:` still waits on #N, that line is stale (19 Dec, #183): it is
+    rewritten, or the tick would park the team once the worker ends. When nothing started and
+    `Next:` still waits on #N, the chief needs more from Gian, so #N stays open.
+    """
+    found = stall.next_lines(status_file.read_text(encoding="utf-8"))
+    nxt = found[0] if len(found) == 1 else ""
+    mentions = re.search(rf"#{number}(?!\d)", nxt) is not None
+    note = _read_note(running_path()) if running_path().exists() else None
+    if note is None and mentions:
+        return
+    if number not in answers.open_issue_numbers(gh):
+        return
+    gh(["issue", "comment", str(number), "--body", CLOSED_BY_TICK])
+    gh(["issue", "close", str(number)])
+    if note is not None and mentions:
+        agent = note.get("agent", "worker")
+        status.set_next(status_file, f"check the {agent} result (answer to #{number} acted on)")
 
 
 def _marks(status_file: Path, gh: Gh):
@@ -1019,6 +1087,10 @@ def main(argv: list[str] | None = None, gh: Gh | None = None) -> int:
     p.add_argument("--issue", required=True)
     m = sub.add_parser("merge", help="merge a PR into the integration branch")
     m.add_argument("--pr", type=int, required=True)
+    pr = sub.add_parser("pr", help="open a PR into the integration branch (fix 15)")
+    pr.add_argument("--head", required=True)
+    pr.add_argument("--title", required=True)
+    pr.add_argument("--body-file", required=True)
     ln = sub.add_parser("launch", help="start ONE named worker (the chief uses this)")
     ln.add_argument("--agent", required=True, choices=sorted(AGENT_MODELS))
     ln.add_argument("--prompt", required=True)
@@ -1075,7 +1147,9 @@ def main(argv: list[str] | None = None, gh: Gh | None = None) -> int:
                 raise ValueError(f"no topic in {ntfy_topic_path()}")
             PHONE_POSTER(topic, "CodeVision team: test", "Phone alerts work.", "")
             print("sent")
-        else:
+        elif args.cmd == "pr":
+            print(open_pr(args.head, args.title, args.body_file, gh))
+        elif args.cmd == "merge":
             merge_pr(args.pr, gh)
             print(f"merged into {MERGE_BASE}")
     except (MergeRefused, RuntimeError, ValueError) as problem:
