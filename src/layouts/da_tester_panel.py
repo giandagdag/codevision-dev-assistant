@@ -98,6 +98,8 @@ def tester_report(report: TesterView | None, can_act: bool, can_fix: bool = Fals
         dmc.Text(report.label or "Tester review", fw=600, size="sm"),
         dmc.Text(report.summary, size="sm"),
     ]
+    if report.worse_line:  # G27
+        banner.append(dmc.Text(report.worse_line, size="sm"))
     if report.reason:  # G5 B3
         banner.append(dmc.Text(report.reason, size="sm", id=REASON_ID))
         if report.rows:
