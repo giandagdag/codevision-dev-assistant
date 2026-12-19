@@ -193,8 +193,16 @@ Plan review round 5: APPROVED (0 Must fix, 3 Should fix). Built-in answers: ties
   names its final ID F-3 (two plain findings first) and the build ends "Ready for your review" (also
   covers G27-1 label). (2) A file first added after the written round: `read_latest_code` skips rounds
   after `written_round_limit`, and `_keep_best_round` drops such paths from `inp.code`; test in
-  `test_da_g27_close.py`. This was added in round 3 and not red-first shown (the filter and the test
-  came together). (3) `old_must_fix_on_fyi_rule_request` in `tests/da_old_shapes.py` (not in the pack,
+  `test_da_g27_close.py`. Red first, shown after the fact with the filter switched off:
+  `AssertionError: assert 'src/only_in_round_3.py' not in {...}` (1 failed, 2 passed); with the
+  filter back: 3 passed. (3) `old_must_fix_on_fyi_rule_request` in `tests/da_old_shapes.py` (not in the pack,
   its size is pinned); `test_da_g27_old_data.py` uses it.
+- Code review round 3 (last): 1 Must fix (no batch counts in the plan, done here), 3 Should fix.
+  Batches on 26e1e25: tests/ops 727 pass; da_a 925 pass 1 skip; da_[b-f] 1036 pass 2 xpass;
+  da_[g-q] 1187 pass; da_[r-z] + test_db_* 1823 pass (the two other globs of batch 5 match no file;
+  `tests/test_[!d]*.py` is refused by pytest). Ruff clean. Smoke check passed.
+  Known gaps for the PR body: (a) no test where a round-3-only file is saved before the close and
+  `inp.code` / the rebuild conflict check leave it out (the line in `_keep_best_round` is untested);
+  (b) the old-data row is a helper outside the pack because the pack size is pinned; Gian to accept.
 - Remaining (old text, done): 4b (worse_round_line on
   Tests tab, Build tab, report; old-data pack row; full 5 batches, ruff, smoke check).
