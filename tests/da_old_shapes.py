@@ -427,6 +427,23 @@ def passing_check_with_a_must_fix(settings, monkeypatch):
     return request_id, folder
 
 
+def report_before_g26_without_code_tests(settings, monkeypatch) -> str:
+    """G26 R5: a build whose requirement tests passed, with no code tests and no saved reason,
+    the shape builds made before G26 left. Made through the flow with the code-tests reply
+    refused and the reason blanked, because the saved rows cannot be edited."""
+    from agents import da_build_flow as flow
+    from agents import da_build_loop as loop
+    from agents import da_code_tests as code_tests
+    from tests.da_build_play import ready_with_workspace
+
+    monkeypatch.setattr(code_tests, "scripted_code_tests_reply", lambda prompt, switches: "x = (")
+    monkeypatch.setattr(loop, "code_tests_reason", lambda problems: "")
+    request_id, _folder = ready_with_workspace(settings)
+    flow.start_build(settings, request_id, flow.get_revision(settings, request_id))
+    loop.run_build(settings, request_id)
+    return request_id
+
+
 def old_handoff_state(step: str) -> dict:
     """G17 Z6 (G17-19): a Handoff state as G9 to G16 saved it, at one of the four steps G17 stops
     writing or re-reads (`h_start`, `h_blocked_findings`, `h_checking`, `h_blocked_folder`). By

@@ -346,6 +346,8 @@ class RoundRecord(_Shape):
     dropped_code_tests: list[str] = Field(default_factory=list)
     # Fix G9 T4: a Layer B re-run after the referee rewrote a test. It uses no round of the budget.
     referee_only: bool = False
+    # Fix G26: why no code tests exist for this round ("" = they ran, or an old row).
+    code_tests_note: str = ""
     created_at: AwareDatetime | None = None
 
 

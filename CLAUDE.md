@@ -54,9 +54,9 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
+- Fix G26 (code tests "Against the code" missing, never silent): in progress, spec `specs/fix-g-26.md`, plan `specs/fix-g-26-plan.md`, branch `phase-g-fix-26`, PR #184 into `auto/phases-7-10`.
 - Fix G25 (design advice Switch works, never suggests what is out of scope): built, in code review, spec `specs/fix-g-25.md`, plan `specs/fix-g-25-plan.md`, branch `phase-g-fix-25`, PR #181 into `auto/phases-7-10`.
 - Fix G24 (the revision checkpoint after "My edit is right"): in progress, spec `specs/fix-g-24.md`, plan `specs/fix-g-24-plan.md`, branch `phase-g-fix-24`, PR into `auto/phases-7-10`.
-- Fix G23: merged (PR #174).
 "Review my code" (10b in the spec) comes later.
 Phases 10 (Handoff, Escalations inbox) and 11 (Admin console) are in `specs/redesign-2026-10-31.md`.
 

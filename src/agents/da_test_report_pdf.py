@@ -78,14 +78,17 @@ def report_pdf(report: dict) -> bytes:
             pdf.paragraph(line)
     for section in report["sections"]:
         pdf.heading(section["title"])
-        pdf.table(SECTION_COLUMNS, _section_rows(section["rows"]))
+        if section["rows"] or not section.get("note"):
+            pdf.table(SECTION_COLUMNS, _section_rows(section["rows"]))
+        else:  # Fix G26: no empty table, the reason instead
+            pdf.paragraph(_safe(section["note"]))
     if report["dropped_code_tests"]:
         pdf.heading("Dropped code tests")
         for name in report["dropped_code_tests"]:
             pdf.paragraph(f"- {name}")
     pdf.heading("The Tester's checks")
     pdf.table([("#", 6), ("Check", 54), ("Result", 20), ("Findings", 20)],
-              [[str(c["number"]), c["name"], c["state"], str(c["findings"])]
+              [[str(c["number"]), c["name"], c.get("text", c["state"]), str(c["findings"])]
                for c in report["checks"]])  # fmt: skip
     if report["findings"]:
         pdf.heading("Findings")

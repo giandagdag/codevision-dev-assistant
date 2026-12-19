@@ -13,6 +13,10 @@ from agents.da_load_errors import EXITS, hide_sandbox, load_error_line, load_fai
 from pydantic_classes.da_build_models import LoadError, TestOutcome
 
 NO_EVIDENCE = "Evidence not recorded"
+CODE_TESTS_AFTER_B = "Code tests run only after the requirement tests pass."
+# A re-run, referee or merge check repeats Layer B only; it never writes code tests.
+RERUN_REASON = "this round only ran the requirement tests again"
+BUILD_STANDS = "The build stands on the requirement tests."
 ASTERISK_LEGEND = "* a negative scenario: the test passes when the code refuses or fails safely."
 
 # (section key, title, test id letter). Section 3 is for Enhance only (D1-14).
@@ -59,7 +63,26 @@ def report_summary_line(rounds) -> str:
         dropped = len(last.dropped_code_tests)
         line += f" Against the code: {done} of {len(last.code_tests.tests)} passed"
         line += f", {dropped} dropped." if dropped else "."
+    else:  # Fix G26: never silent
+        why = code_tests_missing_text(last.layer_b, None, last.code_tests_note)
+        line += f" Against the code: {why}"
     return line
+
+
+def code_tests_sentence(reason: str) -> str:
+    """The B3 sentence, the same in the chat, on the Tests tab and in the PDF."""
+    return f"Code tests could not be written this round: {reason}. {BUILD_STANDS}"
+
+
+def code_tests_missing_text(layer_b, code_tests, note: str) -> str:
+    """Why a round has no code tests, in plain words (Fix G26, B3). "" when it has them."""
+    if code_tests is not None:
+        return ""
+    if not layer_b.ok:
+        return CODE_TESTS_AFTER_B
+    if note:
+        return code_tests_sentence(note)
+    return "Code tests could not be written this round (reason not recorded: build before G26)."
 
 
 def evidence_note(outcome: TestOutcome, test_text: str) -> str:
@@ -107,6 +130,7 @@ def build_report(
     findings: list[dict[str, Any]],
     targets: dict[str, str] | None = None,
     load_error: LoadError | None = None,
+    code_note: str = "",
 ) -> dict[str, Any]:
     """The report as plain data. `layer_b` holds the T-n and (Enhance) S-n outcomes, `cases` maps
     'T-1' to its criterion_id, given, expect and negative flag. `header` passes through."""
@@ -123,7 +147,8 @@ def build_report(
         if key == "code":  # a code test has no criterion: its Targets line says what it checks
             for row in rows:
                 row["criterion"] = (targets or {}).get(row["id"], "")
-        sections.append({"key": key, "title": title, "rows": rows})
+        note = code_note if key == "code" and not rows else ""  # Fix G26: never a silent gap
+        sections.append({"key": key, "title": title, "rows": rows, "note": note})
     summary = {key: count_results(items) for key, items in groups.items()}
     summary["code"]["dropped"] = len(dropped_code_tests)
     shown = None
