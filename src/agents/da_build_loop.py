@@ -1464,17 +1464,17 @@ class _Run:
         worse_passed, worse_total = passed_requirement_tests(last)
         best_passed, best_total = passed_requirement_tests(by_number[best])
         must = open_must_fix(best, reviews)
+        line = (
+            f"Round {last.round} made it worse ({worse_passed} of {worse_total} passed). "
+            f"I wrote round {best}'s code instead ({best_passed} of {best_total} passed, "
+            f"{must} Must fix)."
+        )
         tx.audit(
             "system",
             "best_round_written",
-            {"build_number": number, "round_written": best, "last_round": last.round},
+            {"build_number": number, "round_written": best, "last_round": last.round, "line": line},
         )
-        tx.say(
-            "assistant",
-            f"Round {last.round} made it worse ({worse_passed} of {worse_total} passed). "
-            f"I wrote round {best}'s code instead ({best_passed} of {best_total} passed, "
-            f"{must} Must fix).",
-        )
+        tx.say("assistant", line)
 
     def _close(
         self,

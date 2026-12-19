@@ -62,6 +62,8 @@ def report_pdf(report: dict) -> bytes:
     pdf.paragraph(f"Requirement / approach / test set version: {h['requirement_version']} / "
                   f"{h['approach_version']} / {h['test_set_version']}. Ran: {h['ran_where']}.")
     pdf.paragraph(f"Label: {h['label']}", bold=True)
+    if h.get("worse_line"):  # G27
+        pdf.paragraph(h["worse_line"])
     if h.get("reason"):
         pdf.paragraph(h["reason"])
     shown = {s["key"] for s in report["sections"]}
