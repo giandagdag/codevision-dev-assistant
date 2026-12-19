@@ -427,6 +427,60 @@ def passing_check_with_a_must_fix(settings, monkeypatch):
     return request_id, folder
 
 
+def report_before_g26_without_code_tests(settings, monkeypatch) -> str:
+    """G26 R5: a build whose requirement tests passed, with no code tests and no saved reason,
+    the shape builds made before G26 left. Made through the flow with the code-tests reply
+    refused and the reason blanked, because the saved rows cannot be edited."""
+    from agents import da_build_flow as flow
+    from agents import da_build_loop as loop
+    from agents import da_code_tests as code_tests
+    from tests.da_build_play import ready_with_workspace
+
+    monkeypatch.setattr(code_tests, "scripted_code_tests_reply", lambda prompt, switches: "x = (")
+    monkeypatch.setattr(loop, "code_tests_reason", lambda problems: "")
+    request_id, _folder = ready_with_workspace(settings)
+    flow.start_build(settings, request_id, flow.get_revision(settings, request_id))
+    loop.run_build(settings, request_id)
+    return request_id
+
+
+def old_handoff_state(step: str) -> dict:
+    """G17 Z6 (G17-19): a Handoff state as G9 to G16 saved it, at one of the four steps G17 stops
+    writing or re-reads (`h_start`, `h_blocked_findings`, `h_checking`, `h_blocked_folder`). By
+    plain JSON; not part of the pack (its size is pinned)."""
+    state = {"request_id": "CVDA-2026-0001", "step": step, "revision": 2}
+    if step == "h_blocked_findings":
+        state["blockers"] = [
+            {"kind": "should_fix", "finding_id": "F-1", "text": "F-1 (Should fix) is still open."}
+        ]
+    if step == "h_blocked_folder":
+        state["checks"] = [{"path": "src/made_up.py", "result": "changed"}]
+    return state
+
+
+def old_choices_approach_state(request_id: str) -> dict:
+    """G17 Z6 (G17-19): an Approach state at `choices` with two pending design choices and none of
+    the G17 draft fields, as G16 and older wrote it. By plain JSON."""
+    first = {"question": "Where does it live?", "impact": "Changes the file list.",
+             "options": ["Put it in the existing module", "Make a new module"]}
+    second = {"question": "Which sheets are read?", "impact": "Decides hidden sheets.",
+              "options": ["Visible sheets only", "All sheets"]}  # fmt: skip
+    return {"request_id": request_id, "step": "choices", "pending_choices": [first, second]}
+
+
+def old_checkpoint_refine_state(request_id: str) -> dict:
+    """G24 (G24-10): a Refine state saved at the v2 checkpoint in the numbered-button days (G9 F5):
+    one conflict and one gap, none of the later fields (check_failed, check_advice). By plain JSON.
+    G24 added no field, so the card must read it as it stands."""
+    conflict = {"criterion": "AC-2", "rule": "CV-PY-003", "why": "Not plain", "fix": "Given x"}
+    gap = {"case": "empty file uploaded", "question": "What then?", "suggested_criterion": ""}
+    record = {"request_id": request_id, "rulebook_version": 1}
+    return {
+        "request_id": request_id, "step": "req_checkpoint", "pending_record": record,
+        "check_conflicts": [conflict], "check_gaps": [gap],
+    }  # fmt: skip
+
+
 def build_old_data_pack(settings) -> dict[str, str]:
     """Label -> request ID for every request in the pack (rulebook versions are added last)."""
     pack = _requests_of_the_pack(settings)

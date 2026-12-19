@@ -11,20 +11,35 @@ import json
 from dash import Input, Output, State, ctx, no_update
 from dash.exceptions import PreventUpdate
 
+from agents import da_approach_flow as approach_flow
+from agents import da_refine_lanes as lanes
 from agents.da_ai_lock import locked_call
-from agents.da_question_popup import find_question, popup_questions
+from agents.da_approach_questions import approach_questions
+from agents.da_question_popup import (
+    APPROACH_PREFIX,
+    REVISION_PREFIX,
+    find_question,
+    popup_questions,
+)
+from agents.da_refine_questions import answer_revision_question, revision_questions
 from agents.da_understand_answers import popup_back, popup_next
 from db_table_functions.da_db import DatabaseBusyError
-from db_table_functions.db_tbl_da_understand import UnderstandError, get_session
+from db_table_functions.db_tbl_da_understand import (
+    StaleRevisionError,
+    UnderstandError,
+    get_session,
+)
 from layouts.da_developer_assistant_page import BUSY_ID, MESSAGE_ID, REFRESH_ID, STATE_ID
 from layouts.da_question_popup_layout import (
     CARD_HIDDEN,
     CARD_SHOWN,
     COMPOSER_SLOT_ID,
     HIDDEN,
+    PICK_HINT,
     QUESTION_BACK_ID,
     QUESTION_DRAFT_ID,
     QUESTION_ERROR_ID,
+    QUESTION_HINT_ID,
     QUESTION_KEY_ID,
     QUESTION_LATER_ID,
     QUESTION_MODAL_ID,
@@ -118,6 +133,13 @@ function(option, text, key, draft) {
 }
 """.replace("CARD_ID", QUESTION_MODAL_ID).replace("KEY_ID", QUESTION_KEY_ID)
 
+PICK_BODY = f"""
+function(option, key) {{
+    const waiting = String(key || '').startsWith('{APPROACH_PREFIX}') && !option;
+    return [waiting, waiting ? '{PICK_HINT}' : ''];
+}}
+"""
+
 
 def handle_popup(next_clicks, back_clicks, option, text, state, refresh, settings, key=""):
     """Next, Finish or Back was pressed. Returns (refresh counter, message under the chat, the
@@ -140,6 +162,22 @@ def perform_popup(settings, trigger, option, text, state, refresh, key=""):
 def _perform_popup(settings, trigger, option, text, state, refresh, key=""):
     request_id, revision = state.get("request_id"), state.get("revision")
     try:
+        if (key or "").startswith(APPROACH_PREFIX):  # G17 A1: a design choice, saved as a draft
+            if trigger == QUESTION_BACK_ID:
+                approach_flow.card_back(settings, request_id, revision)
+            else:
+                approach_flow.card_next(
+                    settings, request_id, key, option or "", text or "", revision
+                )
+            return (refresh or 0) + 1, "", ""
+        if (key or "").startswith(REVISION_PREFIX):  # G24 V6: a conflict or gap of a revision
+            if trigger == QUESTION_NEXT_ID:  # Back is off: the card always shows the first one
+                rev, chosen, typed = state.get("refine_revision", 0), option or "", text or ""
+                try:
+                    answer_revision_question(settings, request_id, rev, key, chosen, typed)
+                except StaleRevisionError:  # G24 V4: redraw with the one chat line, no red text
+                    lanes.say_out_of_date(settings, request_id)
+            return (refresh or 0) + 1, "", ""
         session = get_session(settings.db_path, request_id) if request_id else None
         if session is not None and session.package_issues:
             # G13 K3: on the build screen the page revision is the build's, not the conversation's
@@ -156,9 +194,17 @@ def _perform_popup(settings, trigger, option, text, state, refresh, key=""):
 def box_for_option(settings, state, option, key=""):
     """The text box under the options: its label and whether it shows (an own answer or a
     reason needs it)."""
-    session = get_session(settings.db_path, (state or {}).get("request_id"))
-    questions = popup_questions(session) if session is not None else []
-    index = find_question(questions, key or "", session.popup_index) if questions else -1
+    request_id = (state or {}).get("request_id")
+    if (key or "").startswith(APPROACH_PREFIX):  # G17 A1: the questions come from Approach
+        questions = approach_questions(approach_flow.get_card_state(settings, request_id))
+        index = find_question(questions, key, 0) if questions else -1
+    elif (key or "").startswith(REVISION_PREFIX):  # G24 V6
+        questions = revision_questions(lanes.get_refine_state(settings, request_id))
+        index = find_question(questions, key, 0) if questions else -1
+    else:
+        session = get_session(settings.db_path, request_id)
+        questions = popup_questions(session) if session is not None else []
+        index = find_question(questions, key or "", session.popup_index) if questions else -1
     if index < 0:
         raise PreventUpdate
     question = questions[index]
@@ -193,6 +239,15 @@ def register_da_question_popup_callbacks(app, get_settings) -> None:
         State(STATE_ID, "data"),
         State(QUESTION_KEY_ID, "data"),
     )(lambda option, state, key: box_for_option(get_settings(), state, option, key))
+
+    # G17 A3: a design choice has no preselected answer, so Next waits for a pick
+    app.clientside_callback(
+        PICK_BODY,
+        Output(QUESTION_NEXT_ID, "disabled"),
+        Output(QUESTION_HINT_ID, "children"),
+        Input(QUESTION_OPTIONS_ID, "value"),
+        Input(QUESTION_KEY_ID, "data"),
+    )
 
     app.clientside_callback(
         DRAFT_BODY,

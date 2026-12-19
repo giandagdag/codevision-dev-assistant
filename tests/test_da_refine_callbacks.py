@@ -15,7 +15,7 @@ from db_table_functions.db_tbl_da_refine import RefineError
 from db_table_functions.db_tbl_da_understand import STALE_MESSAGE
 from layouts import da_build_panel as bp
 from layouts import da_developer_assistant_page as page
-from tests.da_build_play import MODIFY, request_status
+from tests.da_build_play import MODIFY, chat, request_status
 from tests.da_refine_play import written_request
 from tests.da_tree import by_id, components
 from tests.da_workspace_play import facts_of
@@ -96,7 +96,9 @@ def test_a_lane_button_runs_the_lane_and_the_next_screen_has_the_next_buttons(se
     assert by_id(tree, cb.TEXT_ID).disabled  # no typing at the repro confirmation
 
 
-def test_an_old_window_is_refused_with_the_stale_message_and_nothing_changes(settings):
+def test_an_old_window_is_redrawn_with_one_line_and_nothing_changes(settings):
+    # G24 V4 (was: the red STALE_MESSAGE "Reload to continue"): the click does nothing, the screen
+    # is redrawn and the chat says the screen was out of date.
     request_id, _ = written_request(settings)
     cb.perform_action(settings, cb.SEND_ID, "The upload is wrong", state_of(draw(request_id)), 0)
     old = draw(request_id)
@@ -104,8 +106,10 @@ def test_an_old_window_is_refused_with_the_stale_message_and_nothing_changes(set
 
     result = click(settings, old, "cancel")  # the same window clicks again
 
-    assert result == (no_update, STALE_MESSAGE)
+    assert result == (1, "")
     assert request_status(settings, request_id) == "REVISION_IN_PROGRESS"
+    assert chat(settings, request_id, "assistant")[-1] == lanes.OUT_OF_DATE_LINE
+    assert STALE_MESSAGE not in chat(settings, request_id, "assistant")
 
 
 def test_check_my_edits_starts_the_runner_and_the_page_polls(settings, submitted):

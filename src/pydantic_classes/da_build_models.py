@@ -346,6 +346,8 @@ class RoundRecord(_Shape):
     dropped_code_tests: list[str] = Field(default_factory=list)
     # Fix G9 T4: a Layer B re-run after the referee rewrote a test. It uses no round of the budget.
     referee_only: bool = False
+    # Fix G26: why no code tests exist for this round ("" = they ran, or an old row).
+    code_tests_note: str = ""
     created_at: AwareDatetime | None = None
 
 
@@ -415,6 +417,8 @@ class BuildView(BaseModel):
     tests_note: str = ""
     # True when a round ran but the tests never did, because the code checks (Layer A) failed.
     tests_not_run: bool = False
+    # G21 A5: when the checks stopped on code that exits Python, the sentence with file and line.
+    tests_not_run_note: str = ""
     test_code: str = ""
     rows: list[BuildFileRow] = Field(default_factory=list)
     label: str = ""

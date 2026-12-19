@@ -21,12 +21,14 @@ from agents import da_build_flow as build_flow
 from agents import da_build_runner as build_runner
 from agents import da_enhance_flow as enhance_flow
 from agents import da_enhance_help as enhance_help
+from agents import da_refine_lanes as lanes
 from agents import da_safety_net_flow as net_flow
 from agents import da_safety_net_runner as net_runner
 from agents import da_tester_flow as tester_flow
 from agents import da_workspace_flow as workspace_flow
 from agents.da_admin_index import storage_line
 from agents.da_ai_lock import is_busy, locked_call
+from agents.da_approach_questions import approach_questions, card_answers, card_index
 from agents.da_disabled_reasons import AI_WORKING, ANSWER_FIRST, off_line
 from agents.da_discover_flow import (
     add_hint_and_search,
@@ -42,6 +44,7 @@ from agents.da_inbox import pill_notes
 from agents.da_part_guard import guarded
 from agents.da_question_popup import popup_questions
 from agents.da_refine_actions import get_refine_bar
+from agents.da_refine_questions import revision_questions
 from agents.da_refine_screen import (
     get_history,
     get_refine_build_panel,
@@ -543,6 +546,44 @@ def _with_popup(page: list, settings: Settings, view) -> list:
     return place_question_card(page, card, view.open_questions)
 
 
+def _with_approach_card(page: list, settings: Settings, request_id: str, approach) -> list:
+    """G17 A1: at the `choices` step the design questions use the same card as Understand, in the
+    same place. Drafts picked earlier are shown again (A4)."""
+    if approach.step != "choices":
+        return page
+    state = approach_flow.get_card_state(settings, request_id)
+    questions = approach_questions(state)
+    if not questions:
+        return page
+    card = question_modal(questions, card_index(state), card_answers(state))
+    side = getattr(page[-1], "children", None) if page else None
+    if isinstance(side, list) and len(side) == 2:  # C9: grid = [chat, right panel]
+        block_step_buttons(side[1], ANSWER_FIRST)
+    chat = chat_box_of(page)
+    if chat is None:
+        return [*page, card]
+    block_step_buttons(chat.children[-1], ANSWER_FIRST)
+    return place_question_card(page, card, len(questions))
+
+
+def _with_revision_card(page: list, settings: Settings, request_id: str, status: str) -> list:
+    """G24 V6: at the v2 checkpoint the conflicts and gaps of the revision use the same card, in
+    the same place, also after F5. It is stateless: always the first open question. Only while the
+    request is in REVISION (the same test `get_refine_bar` makes): after Ask for an exception it
+    waits for a senior and nothing may change."""
+    state = lanes.get_refine_state(settings, request_id)
+    if state is None or state.step != lanes.STEP_REQ_CHECKPOINT or status != STATUS_REVISION:
+        return page
+    questions = revision_questions(state)
+    if not questions:
+        return page
+    card = question_modal(questions, 0, {})
+    chat = chat_box_of(page)
+    if chat is None:
+        return [*page, card]
+    return place_question_card(page, card, len(questions))
+
+
 def _draw_page(search: str | None, refresh: int | None):
     settings = get_settings()
     params = parse_qs((search or "").lstrip("?"))
@@ -557,11 +598,13 @@ def _draw_page(search: str | None, refresh: int | None):
             ):
                 return render_enhance_workspace(enhance)
             view = get_understand_view(settings, request_id)
+            written = workspace_flow.code_ever_written(settings, request_id)  # G23 S1: every view
             if view.request.status in UNDERSTAND_STATUSES:
                 page = render_workspace(
                     view,
                     switch_offer=enhance_flow.has_open_offer(settings, request_id),
                     enhance=understand_extras(settings, view, enhance),
+                    code_written=written,
                 )
                 return _with_popup(page, settings, view)
             try:
@@ -575,6 +618,7 @@ def _draw_page(search: str | None, refresh: int | None):
                     view,
                     switch_offer=enhance_flow.has_open_offer(settings, request_id),
                     enhance=understand_extras(settings, view, enhance),
+                    code_written=written,
                 )
             status = view.request.status
             if status in APPROACH_STATUSES or (
@@ -612,8 +656,12 @@ def _draw_page(search: str | None, refresh: int | None):
                     view, discovery, approach, workspace, build, refine, history, panel,
                     enhance=approach_extras(settings, request_id, enhance),
                     handoff=handoff,
+                    code_written=written,
                 )
                 page = [*(dmc.Text(text, c="red", mb="sm") for text in notices), *page]
+                if view.open_questions == 0:  # one card at a time: a package question comes first
+                    page = _with_approach_card(page, settings, request_id, approach)
+                    page = _with_revision_card(page, settings, request_id, status)
                 return _with_popup(page, settings, view)  # G13 K3: the package question
             # A requirement lane runs Discover again; the Refine bar replaces its buttons.
             lane_bar = get_refine_bar(settings, request_id)
@@ -621,9 +669,11 @@ def _draw_page(search: str | None, refresh: int | None):
             if status == STATUS_DISCOVERY_CONFIRMED:
                 approach = approach_flow.get_approach_view(settings, request_id)
                 return render_discover_workspace(
-                    view, discovery, approach, lane_bar, enhance=extras
+                    view, discovery, approach, lane_bar, enhance=extras, code_written=written
                 )
-            return render_discover_workspace(view, discovery, None, lane_bar, enhance=extras)
+            return render_discover_workspace(
+                view, discovery, None, lane_bar, enhance=extras, code_written=written
+            )
         except (UnderstandError, DatabaseBusyError) as error:
             return render_message_page(str(error))
     if params.get("new"):

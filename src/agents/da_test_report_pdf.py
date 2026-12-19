@@ -4,8 +4,9 @@ Pure code: report dict in, PDF bytes out. Same columns in every section, one row
 evidence line, so a reader can run an eye down the page like a 5250 list screen.
 """
 
-from agents.da_error_text import result_word
+from agents.da_error_text import COULD_NOT_TEST, result_word
 from agents.da_evidence_helper import hide_secret
+from agents.da_load_errors import EXITS, exit_sentence
 from agents.da_model_label import model_label
 from agents.da_pdf_writer import PdfReport
 
@@ -31,17 +32,22 @@ def _section_rows(rows: list[dict]) -> list:
     for row in rows:
         name = (row["id"] or row["name"]) + ("*" if row["negative"] else "")
         crit = _safe(row["criterion"])
+        # G21 A1 (a not_run row of a test file that exits at import has the type too)
+        exits = row["result"] in ("error", "not_run") and row.get("exception_type", "") in EXITS
+        result = COULD_NOT_TEST if exits else row["result"]
         if row["evidence"]:
             for i, e in enumerate(row["evidence"]):
                 out.append([name if i == 0 else "", crit if i == 0 else "",
                             _safe(e["given"]), _safe(e["expected"]), _safe(e["actual"]),
                             "yes" if e["match"] else "NO",
-                            row["result"] if i == 0 else ""])  # fmt: skip
+                            result if i == 0 else ""])  # fmt: skip
         else:
-            out.append([name, crit, row["evidence_note"], "", "", "", row["result"]])
-        if row["result"] == "error":  # G15 R4: type, message, traceback tail
+            out.append([name, crit, row["evidence_note"], "", "", "", result])
+        if exits:
+            out.append(row.get("exit_note") or exit_sentence())
+        elif row["result"] == "error":  # G15 R4: type, message, traceback tail
             out.append(result_word("error", row.get("exception_type", "")))
-        if row["message"]:
+        if row["message"] and not exits:
             out.append(f"Message: {_safe(row['message'])}")
         out += [f"  {_safe(line)}" for line in row.get("tail", [])]
     return out
@@ -72,14 +78,17 @@ def report_pdf(report: dict) -> bytes:
             pdf.paragraph(line)
     for section in report["sections"]:
         pdf.heading(section["title"])
-        pdf.table(SECTION_COLUMNS, _section_rows(section["rows"]))
+        if section["rows"] or not section.get("note"):
+            pdf.table(SECTION_COLUMNS, _section_rows(section["rows"]))
+        else:  # Fix G26: no empty table, the reason instead
+            pdf.paragraph(_safe(section["note"]))
     if report["dropped_code_tests"]:
         pdf.heading("Dropped code tests")
         for name in report["dropped_code_tests"]:
             pdf.paragraph(f"- {name}")
     pdf.heading("The Tester's checks")
     pdf.table([("#", 6), ("Check", 54), ("Result", 20), ("Findings", 20)],
-              [[str(c["number"]), c["name"], c["state"], str(c["findings"])]
+              [[str(c["number"]), c["name"], c.get("text", c["state"]), str(c["findings"])]
                for c in report["checks"]])  # fmt: skip
     if report["findings"]:
         pdf.heading("Findings")

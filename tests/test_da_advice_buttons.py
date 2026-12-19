@@ -87,7 +87,8 @@ def test_a_failed_reword_call_keeps_the_advice_open_and_changes_nothing(settings
 
     assert failed.record.expected_behaviour == TEXT
     assert failed.record.advice_notes == []
-    assert advice.SWITCH_FAILED in [m.text for m in failed.messages]
+    line = advice.SWITCH_FAILED.format(suggest="json", about="SUMMARY")
+    assert line in [m.text for m in failed.messages]
     assert failed.open_questions == 1  # G13 Q3: still asked in the popup, not as a chat button
     assert "advice_switched" not in _events(settings, failed)
 

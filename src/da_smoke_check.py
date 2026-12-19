@@ -17,6 +17,7 @@ from agents import da_build_flow as build
 from agents import da_build_loop as build_loop
 from agents import da_enhance_flow as enhance_flow
 from agents import da_handoff_flow as handoff
+from agents import da_refine_actions as refine_actions
 from agents import da_refine_bug as refine_bug
 from agents import da_refine_lanes as refine_lanes
 from agents import da_refine_revision as refine_revision
@@ -43,7 +44,6 @@ from agents.da_understand_flow import (
     set_functions_in_scope,
     submit_form,
 )
-from agents.da_workspace_checks import fingerprint
 from configs.da_config import DEFAULT_ENV_FILE, ConfigError, Settings, load_settings
 from da_llm_ping import ping
 from da_load_starter_rulebook import load_starter_rulebook
@@ -742,15 +742,27 @@ def _run_handoff_step(settings: Settings, request_id: str, folder: FakeBrowserFo
                 "Made-up reason: the team agreed to leave this as it is for now.",
             )
     revision = handoff.get_handoff_view(settings, request_id).state.revision
-    state = handoff.ready_for_handoff(settings, request_id, revision)
-    if state.step != "h_checking":
-        raise UnderstandError(f"Ready for handoff ended at {state.step}: {state.blockers}")
-    seen = {
-        path: fingerprint(folder.files[path])
-        for path in workspace.get_workspace_view(settings, request_id).planned_paths
-        if path in folder.files
-    }
-    state = handoff.final_check(settings, request_id, state.revision, seen)
+    view = workspace.get_workspace_view(settings, request_id)
+    # G17: a harmless edit -> Ready finds it (C-S3) -> Run tests (fake, clean) -> Ready hands off.
+    edited = next(path for path in view.planned_paths if path in folder.files)
+    folder.edit(edited, "# my note\n" + folder.files[edited])
+    facts = folder.facts(view.planned_paths, view.markers, request_id, view.max_file_kb)
+    state = handoff.ready_for_handoff(
+        settings, request_id, revision, facts, build.get_revision(settings, request_id)
+    )
+    if state.step == "h_done":
+        raise UnderstandError("Ready for handoff handed off although the folder was edited.")
+    refine_actions.perform_refine(
+        settings, "check_edits", request_id, 0,
+        build_revision=build.get_revision(settings, request_id),
+    )  # fmt: skip
+    if build_loop.run_build(settings, request_id) != "done":
+        raise UnderstandError("Run tests on my changes did not finish clean.")
+    revision = handoff.get_handoff_view(settings, request_id).state.revision
+    facts = folder.facts(view.planned_paths, view.markers, request_id, view.max_file_kb)
+    state = handoff.ready_for_handoff(
+        settings, request_id, revision, facts, build.get_revision(settings, request_id)
+    )
     view = handoff.get_handoff_view(settings, request_id)
     text = view.handoff.summary_text if view.handoff else ""
     if state.step != "h_done" or not view.locked or not 0 < len(text) < 4000 or "tests/" in text:

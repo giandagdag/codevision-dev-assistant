@@ -25,6 +25,13 @@ Gian is an experienced bank programmer (hostcentric background) but new to Pytho
 6. When done, run the tests, ruff and the smoke check, then ask the `code-reviewer` subagent.
 7. Fix findings. Maximum 3 review rounds, then stop and report to Gian.
 8. Commit and push to the phase branch. Gian signs off by merging into `main` himself.
+9. Current phase holds the fix in progress and at most the 2 most recently merged fixes, one short line each. Older history lives in STATUS.md, the specs and the PRs; delete it from here.
+
+## Quick fix lane
+Only when Gian's own words say "quick fix". Allowed: screen only (layout, style, label, button
+place); no callbacks, saved data, logic, prompts or agents; at most 3 files. Skip the spec and
+plan review; still run tests, ruff, the smoke check and one code-review round, on a branch with
+a PR. Goes beyond that, or unsure? Tell Gian why and use the full steps above.
 
 ## Stop rules (never loop)
 Stop, push the work so far to the phase branch, and tell Gian what you need when:
@@ -47,20 +54,11 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-Fix G16 (question card in place of the chat box): built, in code review, spec `specs/fix-g-16.md`, plan `specs/fix-g-16-plan.md`, branch `phase-g-fix-16`, PR into `auto/phases-7-10`. Upgrade I (PR #142) is merged. Fix G15 (PR #140), G14 (PR #136) and G13 are merged. Fix G12 (PR #132) and Fix CI-1 (PR #128) are merged. Upgrade H (PR #126) and Fix G11 (PR #125) and G10 (PR #124) and G9 (PR #118) and G8 (PR #117), G7 (PR #116), G6 and G5 are merged. Fix G4 (merged), Fix G3 (PR #110), Fix G2 (PR #109), Fix G1 (PR #106), Upgrade G (PR #105) and Fix NP are merged. Phase 11 fix 3 (admin polish, one index job, work embedder): PR #98, spec `specs/phase-11-fix-3.md`. Fix batches C, D1 and B2 are merged there. Phase 11 (with fixes 1 and 2) and fix batch B1 are merged. Phase 11 (a to c) is built; "Review my code" (called 10b in the spec) comes later.
-(Phases 0 to 6 and Phase A are merged into `main`; Phases 7 to 9 and Phase A fixes 1 to 4 are in `auto/phases-7-10`; their specs stay in `specs/`.)
-
-Phases 4 onwards were redesigned on 31 Oct 2026 (LLM writes 100% of the code, built-in testing,
-laptop workspace). Source of truth: `specs/redesign-2026-10-31.md`.
-
-| # | Phase | # | Phase |
-|---|---|---|---|
-| 0 | Foundations | 6 | Build + test loop |
-| 1 | Rulebook core | 7 | Independent Tester |
-| 2 | Understand | 8 | Refine (3 lanes, edit protection) |
-| 3 | Discover | 9 | Enhance existing program |
-| 4 | Approach | 10 | Review my code, Handoff, Escalations inbox |
-| 5 | Workspace | 11 | Admin console and health metrics |
+- Fix G26 (code tests "Against the code" missing, never silent): in progress, spec `specs/fix-g-26.md`, plan `specs/fix-g-26-plan.md`, branch `phase-g-fix-26`, PR #184 into `auto/phases-7-10`.
+- Fix G25 (design advice Switch works, never suggests what is out of scope): built, in code review, spec `specs/fix-g-25.md`, plan `specs/fix-g-25-plan.md`, branch `phase-g-fix-25`, PR #181 into `auto/phases-7-10`.
+- Fix G24 (the revision checkpoint after "My edit is right"): in progress, spec `specs/fix-g-24.md`, plan `specs/fix-g-24-plan.md`, branch `phase-g-fix-24`, PR into `auto/phases-7-10`.
+"Review my code" (10b in the spec) comes later.
+Phases 10 (Handoff, Escalations inbox) and 11 (Admin console) are in `specs/redesign-2026-10-31.md`.
 
 ## Technical rules
 - Python 3.14 only, inside `.venv`. Never use Python 3.15 features.

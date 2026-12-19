@@ -1107,7 +1107,8 @@ def _switch_advice(
     with _turn(settings.db_path, session.request_id, base_revision, now) as turn:
         turn.say("developer", option)
         if checked is None:
-            turn.say("assistant", advice.SWITCH_FAILED)
+            shown = (item.suggest, item.about) if item else ("that wording", "the text")
+            turn.say("assistant", advice.SWITCH_FAILED.format(suggest=shown[0], about=shown[1]))
         else:
             turn.session.record = record
             turn.session.last_changed_fields = [field]

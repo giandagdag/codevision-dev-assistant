@@ -10,7 +10,7 @@ import dash_mantine_components as dmc
 from dash import html
 
 from agents.da_model_label import model_label
-from agents.da_tester_review import ARCH_HEADING, ARCH_PREFIX
+from agents.da_tester_review import ARCH_HEADING, ARCH_PREFIX, check_result_text
 from pydantic_classes.da_tester_models import (
     ACCEPT_MAX_CHARS,
     ACCEPT_MIN_CHARS,
@@ -41,12 +41,6 @@ LABEL_COLOURS = {
     "Unable to assess": "gray",
 }
 SEVERITY_COLOUR = {"must_fix": "red", "should_fix": "orange", "fyi": "gray"}
-CHECK_STATE_TEXT = {
-    "passed": "Passed",
-    "failed": "Failed",
-    "warning": "Warning",
-    "not_run": "Not run",
-}
 # G9 F3: the name a finding's check shows (check 4 is "Matches the agreement").
 FINDING_CHECK_NAMES = {4: "Matches the agreement", 5: "Nothing extra", 6: "Follows the rulebook"}
 CITE_STYLE = {"textDecoration": "underline dotted", "cursor": "help"}
@@ -166,10 +160,9 @@ def _architecture(warnings: list[str]) -> list:
 def _checks_table(report: TesterView) -> dmc.Table:
     head = dmc.TableThead(dmc.TableTr([dmc.TableTh(t) for t in ("#", "Check", "Result")]))
     body = []
-    for check in report.review.checks:
-        text = CHECK_STATE_TEXT[check.state]
-        if check.state in ("failed", "warning") and check.findings:
-            text += f" ({check.findings})"
+    review = report.review
+    for check in review.checks:
+        text = check_result_text(check, review.findings)
         body.append(
             dmc.TableTr(
                 [

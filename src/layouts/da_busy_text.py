@@ -27,7 +27,7 @@ BUSY_LINES = {
     "reconnect": "⏳ Reconnecting to your folder…",
     "build": "⏳ Starting the build…",
     "re-scan and build again": "⏳ Re-scanning your folder, then building again…",
-    "check my edits": "⏳ Checking your edits…",
+    "run tests on my changes": "⏳ Running the tests on your changes…",
     "send to my senior": "⏳ Sending this to your senior…",
     "accept, with reason": "⏳ Saving your reason…",
     "keep mine": "⏳ Keeping your lines…",

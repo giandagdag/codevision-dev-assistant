@@ -114,6 +114,7 @@ CREATE TABLE IF NOT EXISTS da_build_rounds (
     code_tests     TEXT,
     dropped_code_tests TEXT NOT NULL DEFAULT '[]',
     referee_only   INTEGER NOT NULL DEFAULT 0,
+    code_tests_note TEXT NOT NULL DEFAULT '',
     created_at     TEXT NOT NULL,
     PRIMARY KEY (request_id, build_number, round)
 );
@@ -185,6 +186,10 @@ def _add_code_test_columns(conn: sqlite3.Connection) -> None:
     if "referee_only" not in columns:  # Fix G9 T4: old rows read as a normal round
         add_column_if_missing(
             conn, "da_build_rounds", "referee_only", "INTEGER NOT NULL DEFAULT 0"
+        )
+    if "code_tests_note" not in columns:  # Fix G26: old rows read ""
+        add_column_if_missing(
+            conn, "da_build_rounds", "code_tests_note", "TEXT NOT NULL DEFAULT ''"
         )
 
 
@@ -393,7 +398,8 @@ def insert_round(conn: sqlite3.Connection, item: RoundRecord, now: datetime) -> 
     conn.execute(
         "INSERT INTO da_build_rounds (request_id, build_number, round, layer_a, layer_b,"
         " failure_report, timed_out, files_to_fix, code_tests, dropped_code_tests,"
-        " referee_only, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " referee_only, code_tests_note, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             item.request_id,
             item.build_number,
@@ -406,6 +412,7 @@ def insert_round(conn: sqlite3.Connection, item: RoundRecord, now: datetime) -> 
             item.code_tests.model_dump_json() if item.code_tests else None,
             json.dumps(item.dropped_code_tests),
             1 if item.referee_only else 0,
+            item.code_tests_note,
             to_db_time(now),
         ),
     )
@@ -505,6 +512,7 @@ def _to_round(row: sqlite3.Row) -> RoundRecord:
         ),
         dropped_code_tests=json.loads(row["dropped_code_tests"]),
         referee_only=bool(row["referee_only"]),
+        code_tests_note=row["code_tests_note"],
         created_at=datetime.fromisoformat(row["created_at"]),
     )
 

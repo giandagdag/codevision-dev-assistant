@@ -15,7 +15,8 @@ from agents.da_understand_agent import get_understand_client
 from configs.da_config import ConfigError, Settings
 from da_logging import get_logger
 from pydantic_classes.da_advice_models import AdviceItem
-from pydantic_classes.da_request_record_models import RequestRecord
+from pydantic_classes.da_approach_text import cut_text
+from pydantic_classes.da_request_record_models import LIST_ITEM_LIMIT, RequestRecord
 
 logger = get_logger(__name__)
 
@@ -65,4 +66,8 @@ def new_wording(
         )  # fmt: skip
         return ""
     wording = str(data.get("wording", "")).strip() or _swap(text, item)
+    if wording == text and item.about.startswith("DD-"):
+        # G25 A2: a decision is the developer's own words, so the advisor's phrase is often not in
+        # it. Put the suggestion first and keep the old choice, so details such as "10 MB" stay.
+        wording = cut_text(f"{item.suggest} (was: {text})", LIST_ITEM_LIMIT)
     return "" if wording == text else wording

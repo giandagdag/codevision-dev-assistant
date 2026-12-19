@@ -27,6 +27,7 @@ NOTE = ROOT / "ops" / "state" / "worker_note.md"
 STATUS_FILE = ROOT / "STATUS.md"
 STATUS_EDITORS = ("chief", "status-digest")
 NO_PUSH_TO = {"main", "master", "auto/phases-7-10"}
+MV_DIRS = (ROOT / "src", ROOT / "tests", ROOT / "specs")  # 16 Dec (#150): git mv only here
 DELETERS = {"rm", "rmdir", "del", "erase", "unlink", "shred", "truncate", "dd"}
 WRITERS = {"sed", "tee", "mv", "cp", "install", "chmod", "ln", "perl", "patch"} | DELETERS
 SHELLS = {"bash", "sh", "zsh", "dash", "eval", "exec", "xargs"}
@@ -178,10 +179,30 @@ def _add_problem(args: list[str], cwd: Path) -> str | None:
     return None
 
 
+def _mv_problem(args: list[str], cwd: Path) -> str | None:
+    """16 Dec (#150): a worker may rename files with git mv, but only inside src/, tests/, specs/.
+
+    Every path (old and new) must sit inside one of those folders. `-f`/`--force` is refused
+    because it overwrites the target, which is a delete.
+    """
+    paths = [a for a in args if not a.startswith("-")]
+    if any(a in ("-f", "--force") or (a.startswith("-") and not a.startswith("--") and "f" in a[1:])
+           for a in args):
+        return "git mv --force is not allowed (it overwrites a file)"
+    if len(paths) < 2:
+        return "git mv needs an old and a new path"
+    for path in paths:
+        if not any(_inside(_resolve(path, cwd), d.resolve()) for d in MV_DIRS):
+            return f"git mv of {path} is not allowed (only inside src/, tests/ and specs/)"
+    return None
+
+
 def _git_problem(words: list[str], cwd: Path) -> str | None:
     sub, args = _git_sub(words)
     if sub == "add":
         return _add_problem(args, cwd)
+    if sub == "mv":
+        return _mv_problem(args, cwd)
     if sub in ("rm", "clean"):
         return f"git {sub} deletes files, which is not allowed"
     if sub == "reset" and "--hard" in args:
