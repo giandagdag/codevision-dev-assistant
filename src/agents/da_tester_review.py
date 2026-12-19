@@ -591,7 +591,10 @@ def format_results(layer_b: LayerBResult) -> str:
 def build_review_prompt(data: ReviewInput, only_file: str | None = None) -> str:
     """The Tester prompt. With `only_file`, only that file's code goes in (the per-file split)."""
     approach = data.approach
-    rules = [f"{rule.rule_id}: {rule.title}. {rule.why}" for rule in judgement_rules(data.rules)]
+    rules = [
+        f"{rule.rule_id}: {rule.title}. {rule.why} (severity: {rule.severity})"
+        for rule in judgement_rules(data.rules)
+    ]
     decisions = [
         f"DD-{n}: {item.question} -> {item.choice}" for n, item in enumerate(approach.decisions, 1)
     ]

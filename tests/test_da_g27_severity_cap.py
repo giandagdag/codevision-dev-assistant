@@ -40,5 +40,15 @@ def test_a_cite_that_is_not_a_rule_stays_must_fix(seed_rulebook):
     assert capped == []
 
 
+def test_the_prompt_shows_each_rule_severity_and_the_never_higher_line(seed_rulebook):
+    from tests.test_da_tester_review import make_input
+
+    rules = _with_rule_severity(seed_rulebook.rules, "fyi")
+    prompt = review.build_review_prompt(make_input(seed_rulebook, rules=rules))
+    line = next(x for x in prompt.splitlines() if x.startswith("- CV-PY-001:"))
+    assert line.endswith("(severity: fyi)")
+    assert "Never give a finding a higher severity than the rule it cites" in prompt
+
+
 def test_a_fyi_finding_is_never_raised(seed_rulebook):
     assert _run(seed_rulebook.rules, severity="fyi")[0].severity == "fyi"

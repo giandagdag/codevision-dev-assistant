@@ -20,6 +20,8 @@ Constraints:
 
 {{rules}}
 
+Never give a finding a higher severity than the rule it cites. A rule marked fyi is at most an fyi; a rule marked should_fix is at most a should_fix.
+
 ## The confirmed request
 
 {{record}}
