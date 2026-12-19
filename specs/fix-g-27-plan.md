@@ -163,5 +163,9 @@ Plan review round 5: APPROVED (0 Must fix, 3 Should fix). Built-in answers: ties
   GAP: no end-to-end loop test of the copy (the fake provider has no switch for a 6/10/6 script); the
   rebuild test and a no-copy-on-stall test: the stall path is covered by the existing always_fail test
   (3 rounds, no event). Next run: add an end-to-end test in step 4 if a switch can be made cheaply.
-- Remaining: 4a (filter in read_rounds/read_reviews + written_round_limit), 4b (worse_round_line on
+- Step 4a done: red first = ImportError `written_round_limit` (test_da_g27_filter.py, 3 tests), then 3
+  passed. `written_round_limit` in db_tbl_da_audit.py; `read_rounds` and `read_reviews` drop rounds after
+  it. 31 passed in the 4 nearest test files, ruff clean. Caller groups (handoff, refine, escalation)
+  read through the same two functions; per-group screen tests are left for 4b.
+- Remaining: 4b (worse_round_line on
   Tests tab, Build tab, report; old-data pack row; full 5 batches, ruff, smoke check).

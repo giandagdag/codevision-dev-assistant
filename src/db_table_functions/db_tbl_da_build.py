@@ -20,6 +20,7 @@ from datetime import datetime
 
 from db_table_functions.da_db import add_column_if_missing, to_db_time
 from db_table_functions.db_tbl_da_approach import ensure_approach_tables
+from db_table_functions.db_tbl_da_audit import written_round_limit
 from db_table_functions.db_tbl_da_enhance import ensure_enhance_tables
 from db_table_functions.db_tbl_da_escalation import ensure_escalation_tables
 from db_table_functions.db_tbl_da_handoff import ensure_handoff_tables
@@ -423,7 +424,8 @@ def read_rounds(conn: sqlite3.Connection, request_id: str, build_number: int) ->
         "SELECT * FROM da_build_rounds WHERE request_id = ? AND build_number = ? ORDER BY round",
         (request_id, build_number),
     ).fetchall()
-    return [_to_round(row) for row in rows]
+    limit = written_round_limit(conn, request_id, build_number)
+    return [_to_round(row) for row in rows if limit is None or row["round"] <= limit]
 
 
 # --- progress ---

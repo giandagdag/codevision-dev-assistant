@@ -128,6 +128,28 @@ def list_audit_events(db_path: Path, request_id: str) -> list[AuditEvent]:
     ]
 
 
+def written_round_limit(conn: sqlite3.Connection, request_id: str, build_number: int) -> int | None:
+    """The round a budget-end close wrote for this build (G27), or None when it wrote the last.
+
+    Readers of rounds and reviews drop later rounds, so every screen shows the written round
+    as the last one. A database with no audit table yet (a fresh one) has no such event."""
+    table = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'da_audit_events'"
+    ).fetchone()
+    if not table:
+        return None
+    rows = conn.execute(
+        "SELECT details FROM da_audit_events WHERE request_id = ?"
+        " AND event_type = 'best_round_written' ORDER BY event_id DESC",
+        (request_id,),
+    ).fetchall()
+    for row in rows:
+        details = json.loads(row["details"])
+        if details.get("build_number") == build_number:
+            return details.get("round_written")
+    return None
+
+
 def ensure_audit_table(conn: sqlite3.Connection) -> None:
     # The audit table points at da_requests, so that table must exist first.
     ensure_request_tables(conn)
