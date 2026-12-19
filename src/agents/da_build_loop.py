@@ -288,6 +288,7 @@ class _Run:
         self.now_fn = now_fn or (lambda: datetime.now(UTC))
         self.expected_build: int | None = None
         self.rerun = False
+        self._capped: list = []  # G27: severity caps of the review being saved, for the audit
         # Phase 8: the kind of this build (build, rebuild or check). A check run (Check my edits)
         # is one pass of Layers A, B and C on his files: no Generator, no fix rounds, no budget.
         self.kind = "build"
@@ -1608,6 +1609,7 @@ class _Run:
                     else "the AI did not answer."
                 )
                 raise _Paused("interrupted", f"{TESTER_PAUSE}: {reason}")
+        capped: list = []
         ai_findings = (
             []
             if outcome.kind
@@ -1619,9 +1621,15 @@ class _Run:
                 self.inp.rules,
                 data.planned_paths,
                 self.inp.policy.tester_quote_window,
+                capped,
             )
         )
         findings = tester.number_findings(plain + ai_findings)
+        # G27 S4: positions count AI findings only; the plain ones come first in the numbering.
+        self._capped = [
+            (findings[len(plain) + pos].finding_id, rule, old, new)
+            for pos, rule, old, new in capped
+        ]
         seconds = int((self.now_fn() - started).total_seconds())
         return self._save_review(last, findings, outcome, check_one_failed, line, seconds)
 
@@ -1770,6 +1778,13 @@ class _Run:
             )
             saved = insert_review(tx.conn, record, tx.now)
             self.inp.reviews.append(saved)
+            for finding_id, rule, old, new in self._capped:
+                tx.audit(
+                    "system",
+                    "tester_severity_capped",
+                    {"finding": finding_id, "rule": rule, "from": old, "to": new},
+                )
+            self._capped = []
             self._audit_review(tx, saved, outcome)
             self._note_review(tx, saved, line, seconds)
             if self.rerun:

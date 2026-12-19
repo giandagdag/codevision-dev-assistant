@@ -36,7 +36,8 @@ def test_a_finding_on_the_excepted_rule_for_that_criterion_becomes_fyi(seed_rule
 def test_a_finding_for_another_criterion_stays_a_must_fix(seed_rulebook):
     result = _run(_with_exception("AC-2"), "AC-1 should return a message.", seed_rulebook.rules)
 
-    assert result[0].kept and result[0].severity == "must_fix"
+    # G27: not lowered to FYI by the exception; capped only to the seed rule's own severity.
+    assert result[0].kept and result[0].severity == "should_fix"
 
 
 def test_the_tester_prompt_carries_the_rx_line(seed_rulebook):

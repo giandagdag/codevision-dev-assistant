@@ -329,6 +329,18 @@ def says_complies(message: str) -> bool:
     return bool(_SAYS_COMPLIES.search(message)) and not _SAYS_PROBLEM.search(message)
 
 
+_SEVERITY_ORDER = ("fyi", "should_fix", "must_fix")
+
+
+def cap_severity(severity: str, cites: str, rules: list[Rule]) -> str:
+    """Fix G27 S1: a finding is never stricter than the rule it cites. A cite that is not a
+    rulebook rule (AC-n, DD-n, PLAN:path) is left as it is."""
+    rule = next((r for r in rules if r.rule_id == cites), None)
+    if rule is None:
+        return severity
+    return min(severity, rule.severity, key=_SEVERITY_ORDER.index)
+
+
 def split_findings(
     items: list[ReplyFinding],
     files: dict[str, str],
@@ -337,8 +349,10 @@ def split_findings(
     rules: list[Rule],
     planned: list[str],
     window: int,
+    capped: list | None = None,
 ) -> list[Finding]:
-    """Every AI finding as a saved Finding, kept or rejected with its reason."""
+    """Every AI finding as a saved Finding, kept or rejected with its reason. Fix G27: when a
+    finding is lowered to its rule's severity, (position, rule, from, to) is added to `capped`."""
     result = []
     for item in items:
         cites = allowed_cites(item.check, approach, record, rules, planned)
@@ -360,6 +374,10 @@ def split_findings(
             elif av := kept_by(base.cites, message, record):  # G10 A7
                 severity = "fyi"
                 message = f"Developer kept this ({av}). {message}"[:MESSAGE_LIMIT]
+            lowered = cap_severity(severity, base.cites, rules)
+            if lowered != severity and capped is not None:
+                capped.append((len(result), base.cites, severity, lowered))
+            severity = lowered
         result.append(
             Finding(
                 finding_id="T",
