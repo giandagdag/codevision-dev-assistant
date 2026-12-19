@@ -69,4 +69,10 @@ all its findings are FYI, while the table says "Passed, 4 FYI". Ask Gian in the 
 - Step 5 (B4) built early because steps 2 to 4 wait on #182: red was ImportError on `check_result_text`; now `tests/test_da_g26_check_word.py` 4 pass, plus g5_b3_b4, tests_tab_report, test_report, d1_review_fixes, load_errors_report green. Helper `check_result_text` in `da_tester_review.py`; tab, report view ("text" key) and PDF use it.
 - Steps 2 to 4 remain, WAITING #182. Full pytest batches run before code review.
 
-## Test results (to fill)
+- Steps 2 to 4 built with option A (no answer on #182): `code_tests_note` field, column, body include, `code_tests_reason`, chat note, summary line, report section note, PDF paragraph. Tests in `tests/test_da_g26_code_note.py`.
+- Batch 5 split: the `[!d]` glob is refused by pytest, so it ran as `tests/test_da_[r-z]*.py` plus the 8 `tests/test_db_tbl_da_*.py` files (no other file matches).
+
+## Test results
+1. tests/ops: 687 pass. 2. test_da_a*: 867 pass, 1 skip. 3. test_da_[b-f]*: 1036 pass, 2 xpass.
+4. test_da_[g-q]*: 940 pass. 5. test_da_[r-z]*: 1703 pass, plus test_db_tbl_da_*: 120 pass.
+Ruff clean. Smoke check passed (42 items).
