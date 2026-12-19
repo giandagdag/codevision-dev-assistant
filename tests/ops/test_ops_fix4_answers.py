@@ -21,6 +21,7 @@ class FakeGh:
     def __init__(self, issues=((33, "Question"),), comments=None, fail=False):
         self.issues, self.comments, self.fail = list(issues), comments or {}, fail
         self.calls, self.created_titles = [], []
+        self.comment_calls, self.closed = [], []
 
     def __call__(self, args):
         self.calls.append(args)
@@ -37,6 +38,13 @@ class FakeGh:
         if args[:2] == ["issue", "create"]:
             self.created_titles.append(args[args.index("--title") + 1])
             return "https://example.invalid/issues/9\n"
+        if args[:2] == ["issue", "comment"]:  # A15 P6: the tick closes an answered question
+            self.comment_calls.append(args)
+            return ""
+        if args[:2] == ["issue", "close"]:
+            self.closed.append(int(args[2]))
+            self.issues = [i for i in self.issues if i[0] != int(args[2])]
+            return ""
         raise AssertionError(args)
 
     def stall_issues(self):

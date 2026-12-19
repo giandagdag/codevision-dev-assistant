@@ -45,6 +45,8 @@ class LabelGh:
         if args[:2] == ["issue", "create"]:
             self.created.append((args[args.index("--title") + 1], args[args.index("--label") + 1]))
             return "https://x.invalid/issues/9\n"
+        if args[:2] in (["issue", "comment"], ["issue", "close"]):  # A15 P6
+            return ""
         raise AssertionError(args)
 
 
