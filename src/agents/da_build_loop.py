@@ -28,6 +28,7 @@ from agents.da_admin_modules import modules_by_capability
 from agents.da_approach_checks import normalise_path
 from agents.da_approach_placement import resolved_placements
 from agents.da_arch_scan import architecture_warnings, scan_key
+from agents.da_best_round import better_round, open_must_fix, passed_requirement_tests
 from agents.da_build_checks import (
     LayerAContext,
     apply_edits,
@@ -112,6 +113,7 @@ from db_table_functions.db_tbl_da_build import (
     ensure_build_tables,
     insert_build_file,
     insert_round,
+    read_build_files,
     read_build_run,
     read_build_state,
     read_frozen_files,
@@ -135,7 +137,7 @@ from db_table_functions.db_tbl_da_refine import (
     set_last_tested,
 )
 from db_table_functions.db_tbl_da_requests import get_rulebook_for_request
-from db_table_functions.db_tbl_da_test_report import insert_test_report
+from db_table_functions.db_tbl_da_test_report import insert_test_report, read_test_reports
 from db_table_functions.db_tbl_da_tester import (
     insert_review,
     next_review_number,
@@ -1430,12 +1432,65 @@ class _Run:
             text = _finish_text(False, rounds_used, LABEL_NOT_PASSING, self.inp.rounds, self._cases)
             if stalled:
                 text = f"{stalled} Result: {LABEL_NOT_PASSING}. I will still write the code files."
-            self._close(tx, False, rounds_used, LABEL_NOT_PASSING, text)
+            self._close(tx, False, rounds_used, LABEL_NOT_PASSING, text, keep_best=not stalled)
         return "done"
 
-    def _close(self, tx: BuildTx, passed: bool, rounds_used: int, label: str, text: str) -> None:
+    def _keep_best_round(self, tx: BuildTx) -> None:
+        """Fix G27 S3: the budget ended Not passing and an earlier round was better. The best
+        round's code (and its test report) are saved again as the newest rows, so everything that
+        writes or shows "the latest code" gets the best round. Runs before the conflict check."""
+        number = tx.state.build_number
+        rounds = read_rounds(tx.conn, self.request_id, number)
+        reviews = read_reviews(tx.conn, self.request_id, number)
+        best = better_round(rounds, reviews)
+        if best is None:
+            return
+        last = next(r for r in reversed(rounds) if not r.referee_only)
+        latest = {}  # per path: the newest code row of round <= best
+        for item in read_build_files(tx.conn, self.request_id, number, "code"):
+            if item.round <= best:
+                latest[item.path] = item
+        for path, item in latest.items():
+            current = self.inp.code.get(path)
+            if current is None or current.fingerprint != item.fingerprint:
+                self.inp.code[path] = insert_build_file(
+                    tx.conn, item.model_copy(update={"created_at": None}), tx.now
+                )
+        saved_reports = read_test_reports(tx.conn, self.request_id, number)
+        report = [r for r in saved_reports if r["round"] == best]
+        if report:
+            insert_test_report(tx.conn, self.request_id, number, best, report[-1]["body"], tx.now)
+        by_number = {r.round: r for r in rounds}
+        worse_passed, worse_total = passed_requirement_tests(last)
+        best_passed, best_total = passed_requirement_tests(by_number[best])
+        must = open_must_fix(best, reviews)
+        tx.audit(
+            "system",
+            "best_round_written",
+            {"build_number": number, "round_written": best, "last_round": last.round},
+        )
+        tx.say(
+            "assistant",
+            f"Round {last.round} made it worse ({worse_passed} of {worse_total} passed). "
+            f"I wrote round {best}'s code instead ({best_passed} of {best_total} passed, "
+            f"{must} Must fix).",
+        )
+
+    def _close(
+        self,
+        tx: BuildTx,
+        passed: bool,
+        rounds_used: int,
+        label: str,
+        text: str,
+        keep_best: bool = False,
+    ) -> None:
         """Close the build inside the caller's transaction: run row, status, step, audit, chat.
-        Used by the failed finish and by the review that ends the build (rule T2: one write)."""
+        Used by the failed finish and by the review that ends the build (rule T2: one write).
+        `keep_best` (G27): only a budget-end close may write an earlier, better round."""
+        if keep_best and not passed and self.kind in ("build", "rebuild"):
+            if not (self.merge or self.check):
+                self._keep_best_round(tx)
         status, label = result_for(passed, label)
         tx.close_run(status, label, "", rounds_used)
         tx.move_to(status)
@@ -1811,7 +1866,7 @@ class _Run:
                     f"I used all {used} rounds and the Tester's Must fix is still open. "
                     f"Result: {LABEL_NOT_PASSING}. I will still write the code files."
                 )
-                self._close(tx, False, used, LABEL_NOT_PASSING, text)
+                self._close(tx, False, used, LABEL_NOT_PASSING, text, keep_best=True)
             elif must:
                 self._start_fix_round(tx, last.round, findings)
                 return False

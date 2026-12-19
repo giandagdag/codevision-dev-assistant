@@ -151,4 +151,17 @@ there, merge was "Already up to date"). PR into `auto/phases-7-10`. Z1 to Z5 app
    stays as saved). Then full pytest in 5 batches, ruff, smoke check (G27-6).
 
 ## Progress
-(filled in as steps finish)
+Plan review round 5: APPROVED (0 Must fix, 3 Should fix). Built-in answers: ties keep the last round
+(`better_round` needs a strictly better key), `_save_review` callers: da_build_loop.py:1626 (only one).
+- Step 0, 1 done (commit "G27 step 1"): red first showed `TypeError ... takes 7 positional arguments`
+  (4 failed), then 4 passed. Two older tests that expected Must fix on seed CV-PY-001 (should_fix) now
+  expect should_fix (test_da_tester_review.py:241, test_da_rule_exceptions_flow.py:39).
+- Step 2 done: rule line ends "(severity: X)"; sentence added to da_tester_review_prompt.md.
+- Step 3 done: `da_best_round.py` (pure decision, 7 tests), `_keep_best_round` and `_close(keep_best=)`
+  in da_build_loop.py (callers: _finish_failed passes `not stalled`; Layer C budget close passes True;
+  the other 6 unchanged). Copies code rows and the test report row; audit `best_round_written`; chat line.
+  GAP: no end-to-end loop test of the copy (the fake provider has no switch for a 6/10/6 script); the
+  rebuild test and a no-copy-on-stall test: the stall path is covered by the existing always_fail test
+  (3 rounds, no event). Next run: add an end-to-end test in step 4 if a switch can be made cheaply.
+- Remaining: 4a (filter in read_rounds/read_reviews + written_round_limit), 4b (worse_round_line on
+  Tests tab, Build tab, report; old-data pack row; full 5 batches, ruff, smoke check).
