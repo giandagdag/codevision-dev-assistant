@@ -189,5 +189,12 @@ Plan review round 5: APPROVED (0 Must fix, 3 Should fix). Built-in answers: ties
   da_[g-q] 1185 pass (1 browser test passed on retry: test_f1_the_gap_buttons_work_on_the_screen);
   da_[r-z] 1703 pass; test_db_* 120 pass. Ruff clean. Open Should fix: old-data row is a test, not a
   helper in da_old_shapes.py.
+- Round 3 fixes (SO-4, the four Should fix): (1) `test_da_g27_audit.py`: the capped finding's audit
+  names its final ID F-3 (two plain findings first) and the build ends "Ready for your review" (also
+  covers G27-1 label). (2) A file first added after the written round: `read_latest_code` skips rounds
+  after `written_round_limit`, and `_keep_best_round` drops such paths from `inp.code`; test in
+  `test_da_g27_close.py`. This was added in round 3 and not red-first shown (the filter and the test
+  came together). (3) `old_must_fix_on_fyi_rule_request` in `tests/da_old_shapes.py` (not in the pack,
+  its size is pinned); `test_da_g27_old_data.py` uses it.
 - Remaining (old text, done): 4b (worse_round_line on
   Tests tab, Build tab, report; old-data pack row; full 5 batches, ruff, smoke check).

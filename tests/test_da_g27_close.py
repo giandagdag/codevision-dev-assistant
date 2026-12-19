@@ -1,5 +1,7 @@
 """Fix G27 step 3 and 4 end to end: a budget-end close that keeps round 2 (G27-4)."""
 
+from datetime import UTC, datetime
+
 import pytest
 
 from agents import da_build_agent as agent
@@ -8,7 +10,7 @@ from agents import da_build_loop as loop
 from agents.da_test_report_view import get_report
 from agents.da_tester_flow import get_build_view, get_tester_view
 from db_table_functions.da_db import open_db
-from db_table_functions.db_tbl_da_build import read_latest_code
+from db_table_functions.db_tbl_da_build import insert_build_file, read_latest_code
 from layouts.da_build_panel import build_tab
 from tests.da_build_play import chat, event_types, files_of, ready_with_workspace, rounds_of
 
@@ -66,6 +68,19 @@ def test_g27_4_a_budget_end_close_writes_the_best_round_and_every_screen_shows_i
     round_2 = {f.path: f.fingerprint for f in files_of(settings, request_id, kind="code")
                if f.round == 2}  # fmt: skip
     assert {p: i.fingerprint for p, i in latest.items() if p in round_2} == round_2
+
+
+def test_g27_a_file_first_added_in_round_3_is_not_in_the_written_code(
+    settings, request_id, monkeypatch
+):
+    _budget_end(settings, request_id, monkeypatch, best=2)
+    code = [f for f in files_of(settings, request_id, kind="code") if f.round == 2]
+    extra = code[0].model_copy(update={"round": 3, "path": "src/only_in_round_3.py"})
+    with open_db(settings.db_path) as conn:
+        insert_build_file(conn, extra, datetime(2026, 12, 20, tzinfo=UTC))
+        latest = read_latest_code(conn, request_id, 1)
+    assert "src/only_in_round_3.py" not in latest
+    assert {f.path for f in code} <= set(latest)
 
 
 def test_g27_5_when_the_last_round_is_the_best_nothing_is_kept_back(

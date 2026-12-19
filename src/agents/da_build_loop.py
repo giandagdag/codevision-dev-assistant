@@ -1450,6 +1450,8 @@ class _Run:
         for item in read_build_files(tx.conn, self.request_id, number, "code"):
             if item.round <= best:
                 latest[item.path] = item
+        for path in [p for p in self.inp.code if p not in latest]:
+            del self.inp.code[path]  # first added after the best round: not part of its code
         for path, item in latest.items():
             current = self.inp.code.get(path)
             if current is None or current.fingerprint != item.fingerprint:

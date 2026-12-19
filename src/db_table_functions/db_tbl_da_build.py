@@ -370,8 +370,12 @@ def read_build_files(
 def read_latest_code(
     conn: sqlite3.Connection, request_id: str, build_number: int
 ) -> dict[str, BuildFile]:
-    """For each code path of a build, its newest saved version (the latest round wins)."""
-    return {item.path: item for item in read_build_files(conn, request_id, build_number, "code")}
+    """For each code path of a build, its newest saved version (the latest round wins). Rounds
+    after the one a budget-end close wrote (G27) are skipped: a file first added there is not
+    written."""
+    limit = written_round_limit(conn, request_id, build_number)
+    files = read_build_files(conn, request_id, build_number, "code")
+    return {item.path: item for item in files if limit is None or item.round <= limit}
 
 
 def read_frozen_files(
