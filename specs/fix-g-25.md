@@ -24,10 +24,10 @@ G10-1 to G10-17 must stay green).
 |---|---|
 | Advice line "You asked for X. I suggest Y ..." | changes: cites the ADV rule when one matches, instead of "(AI suggestion, no rule)" (A4) |
 | Advice items that go against the request's out of scope | goes: dropped before the card (A1) |
-| Switch to <suggestion> (Recommended) | changes: works on SUMMARY, AC-n and DD-n (A2); after a failure it comes back once with no Recommended tag, and is not offered after a second failure (A3) |
+| Switch to <suggestion> (Recommended) | changes: works on SUMMARY, AC-n and DD-n (A2); after a failure it is not offered again, and the retry question has no Recommended tag (A3, issue #180) |
 | Keep <asked> | stays (reason rule only checked, A5) |
 | I need help | stays, on the first question and on the A3 retry question (Gian, 16 Dec) |
-| My own answer | new in the A3 retry question |
+| My own answer | new in the A3 retry question; typed text replaces the DD-n or sentence, AV-n recorded as switched, rule check runs again (issue #180) |
 | Line "The wording could not be changed: Try Switch again, or keep your choice." | goes (replaced by the A3 line) |
 | Chat line "I could not apply '<suggestion>' to DD-n: <reason>." | new (A3) |
 
