@@ -109,6 +109,7 @@ prints each `FAILED <test id>: <message>` from the public CI annotations, or `no
   (agents: spec-writer, builder, status-digest; it checks the usage guard and hooks first.
   If it prints `stopped` or `hooks-broken`, stop. If it prints `busy <agent>`, a worker is
   already running: stop.)
+- Open a PR only with `.venv/Scripts/python ops/chief_tick.py pr --head <branch> --title "<title>" --body-file logs/pr-body-<branch>.md` (Phase A fix 15; never `gh pr create`). A branch that is built and pushed with code review passed but has no PR: write a short body file and open it with `pr` before you think about `needs-gian`. A refused `pr` goes to `needs-gian` with the refusal text.
 - Merge only with `.venv/Scripts/python ops/chief_tick.py merge --pr N`.
 - Regression gate (Fix G12 R4, 4 Dec): never merge a PR whose CI has a failing old-data or
   click-path test (`tests/test_da_g12_*`), and never accept one marked xfail or skipped without a
@@ -147,6 +148,6 @@ Merge a PR yourself: only `.venv/Scripts/python ops/chief_tick.py merge --pr N` 
 ## Pipeline per phase (spec section 7)
 1. Spec (spec-writer, Opus). 2. Plan (builder), plan review (0 Must fix = approved, 1 fix round).
 3. Build on `auto/phase-N`, code review (max 3 rounds). 4. pytest, ruff, smoke check via
-`.venv/Scripts/python ops/quiet.py`; all green or stop. 5. PR into `auto/phases-7-10`, merge helper.
+`.venv/Scripts/python ops/quiet.py`; all green or stop. 5. PR into `auto/phases-7-10` with `chief_tick.py pr`, then `chief_tick.py merge`.
 6. Update STATUS.md (including the `Usage:` line) and the ledger. Next phase.
 End every reply with what you skipped, and the risks.
