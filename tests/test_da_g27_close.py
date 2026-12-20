@@ -83,6 +83,25 @@ def test_g27_a_file_first_added_in_round_3_is_not_in_the_written_code(
     assert {f.path for f in code} <= set(latest)
 
 
+def test_g27_a_round_3_only_file_leaves_the_loops_code_at_the_close(
+    settings, request_id, monkeypatch
+):
+    """The line in `_keep_best_round` that drops paths first added after the best round."""
+    original = loop._Run._keep_best_round
+    seen = {}
+
+    def with_extra(self, tx):
+        code = next(f for f in self.inp.code.values())
+        extra = code.model_copy(update={"round": 3, "path": "src/only_in_round_3.py"})
+        self.inp.code[extra.path] = insert_build_file(tx.conn, extra, tx.now)
+        original(self, tx)
+        seen["paths"] = set(self.inp.code)
+
+    monkeypatch.setattr(loop._Run, "_keep_best_round", with_extra)
+    _budget_end(settings, request_id, monkeypatch, best=2)
+    assert seen["paths"] and "src/only_in_round_3.py" not in seen["paths"]
+
+
 def test_g27_5_when_the_last_round_is_the_best_nothing_is_kept_back(
     settings, request_id, monkeypatch
 ):

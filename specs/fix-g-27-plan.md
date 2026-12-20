@@ -204,5 +204,10 @@ Plan review round 5: APPROVED (0 Must fix, 3 Should fix). Built-in answers: ties
   Known gaps for the PR body: (a) no test where a round-3-only file is saved before the close and
   `inp.code` / the rebuild conflict check leave it out (the line in `_keep_best_round` is untested);
   (b) the old-data row is a helper outside the pack because the pack size is pinned; Gian to accept.
+- Issue 191 (Gian chose B): both known gaps closed. The old-data row `must_fix_on_fyi_rule` is now in
+  the pack (`_requests_of_the_pack`; the pin is `len(pack) >= 14`, so it fits). New test
+  `test_g27_a_round_3_only_file_leaves_the_loops_code_at_the_close` covers the dropped-path line in
+  `_keep_best_round`. Passed: g27 close and old-data, g12 every-page, g15 colours (15), the three
+  pack browser files (15). Ruff clean.
 - Remaining (old text, done): 4b (worse_round_line on
   Tests tab, Build tab, report; old-data pack row; full 5 batches, ruff, smoke check).
