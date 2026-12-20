@@ -9,8 +9,11 @@ analyst's queue with the old design notes attached.
 from datetime import UTC, datetime
 
 from agents import da_approach_flow as flow
+from agents import da_refine_lanes as lanes
 from agents.da_refine_lanes import STEP_REQ_REVISE, STEP_START, criterion_words
 from configs.da_config import Settings
+from db_table_functions.db_tbl_da_approach import read_approach_state, save_approach_state
+from db_table_functions.db_tbl_da_audit import insert_audit_event
 from db_table_functions.db_tbl_da_refine import (
     RefineError,
     read_refine_revision,
@@ -18,6 +21,7 @@ from db_table_functions.db_tbl_da_refine import (
     save_refine_state,
 )
 from db_table_functions.db_tbl_da_requests import update_request
+from db_table_functions.db_tbl_da_understand import add_message
 from pydantic_classes.da_models import STATUS_CLARIFICATION
 from pydantic_classes.da_refine_models import CriterionChangeMark, RefineState
 
@@ -89,3 +93,55 @@ def start_criterion_change(
             }
         )
         return save_refine_state(turn.conn, saved, refine_revision, now)
+
+
+def cancel_criterion_change(
+    settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
+) -> RefineState:
+    """Cancel the change (C6): back to the status it came from. The agreement (v1) and the
+    Approach were never touched, so nothing is undone; only the status, the Refine marker and the
+    Approach step move back. `base_revision` is the Refine revision of the window."""
+    now = now or datetime.now(UTC)
+    with lanes._write(settings.db_path) as conn:
+        request = lanes._require_request(conn, request_id)
+        state = lanes._load_state(conn, request_id, base_revision)
+        mark = state.criterion_change
+        if mark is None or request.status != STATUS_CLARIFICATION:
+            raise RefineError("There is no criterion change to cancel.")
+        if state.step not in lanes.CANCEL_STEPS:  # only before Confirm v2 saves anything
+            raise RefineError("That is not possible at this step of the Refine.")
+        update_request(
+            conn, request_id, now=now, status=mark.from_status, criterion_change=True
+        )
+        insert_audit_event(
+            conn, request_id, "system", "status_changed",
+            {"from": STATUS_CLARIFICATION, "to": mark.from_status}, now,
+        )  # fmt: skip
+        insert_audit_event(
+            conn, request_id, "developer", "criterion_change_cancelled",
+            {"criterion": mark.criterion_id, "decision": mark.decision_label}, now,
+        )  # fmt: skip
+        add_message(conn, request_id, "developer", "Cancel the change", now)
+        add_message(conn, request_id, "assistant", "Change cancelled. Back to your approach.", now)
+        approach_state = read_approach_state(conn, request_id)
+        if approach_state is not None:  # the confirm question is answered: back to the review
+            save_approach_state(
+                conn, approach_state.model_copy(update={"step": "review"}),
+                approach_state.revision, now,
+            )  # fmt: skip
+        cleared = state.model_copy(
+            update={
+                "step": STEP_START,
+                "chosen_lane": "",
+                "from_status": "",
+                "pending_feedback": "",
+                "pending_record": None,
+                "revise_unclear": False,
+                "check_conflicts": [],
+                "check_gaps": [],
+                "check_failed": False,
+                "check_advice": [],
+                "criterion_change": None,
+            }
+        )
+        return save_refine_state(conn, cleared, base_revision, now)

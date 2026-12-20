@@ -148,6 +148,8 @@ CRITERION_CHANGE_MOVES: dict[str, tuple[str, ...]] = {
     STATUS_APPROACH_PROPOSED: (STATUS_CLARIFICATION,),
     STATUS_READY_TO_BUILD: (STATUS_CLARIFICATION,),
     STATUS_CONFIRMED: (STATUS_DISCOVERY_CONFIRMED,),
+    # the way back of "Cancel the change" (#192 item 1)
+    STATUS_CLARIFICATION: (STATUS_APPROACH_PROPOSED, STATUS_READY_TO_BUILD),
 }
 
 Actor = Literal["developer", "system", "llm", "senior"]

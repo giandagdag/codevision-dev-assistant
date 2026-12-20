@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from agents import da_build_flow as build_flow
+from agents import da_criterion_change as criterion_change
 from agents import da_refine_approach as approach
 from agents import da_refine_bug as bug
 from agents import da_refine_edit as edit
@@ -606,6 +607,7 @@ HANDLERS: dict[str, Callable[[_Call], Outcome]] = {
     "edit_right": _edit_right,
     "fix_myself": _with_build_revision(rflow.fix_myself),
     "cancel": _plain(lanes.cancel),
+    CANCEL_CHANGE_KEY: _plain(criterion_change.cancel_criterion_change),
     "revise": _plain(lanes.revise),
     "confirm_v2": _confirm_v2,
     "rule": _rule,

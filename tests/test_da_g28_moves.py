@@ -1,5 +1,6 @@
-"""Fix G28 C2 (G28-9): the three "Change the criterion" moves exist only behind one keyword,
-and no code path but agents/da_criterion_change.py may pass it."""
+"""Fix G28 C2 (G28-9): the "Change the criterion" moves (the three of the spec and the two
+back) exist only behind one keyword, and no code path but agents/da_criterion_change.py
+may pass it."""
 
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,6 +22,9 @@ THREE = [
     ("APPROACH_PROPOSED", "CLARIFICATION_IN_PROGRESS"),
     ("READY_TO_BUILD", "CLARIFICATION_IN_PROGRESS"),
     ("CONFIRMED_FOR_DISCOVERY", "DISCOVERY_CONFIRMED"),
+    # #192 item 1 (Gian, Option A): the two ways back, used only by Cancel the change
+    ("CLARIFICATION_IN_PROGRESS", "APPROACH_PROPOSED"),
+    ("CLARIFICATION_IN_PROGRESS", "READY_TO_BUILD"),
 ]
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
@@ -38,7 +42,7 @@ def _move(db_path, request_id, status, **flags):
         return update_request(conn, request_id, now=NOW, status=status, **flags)
 
 
-def test_the_table_holds_exactly_the_three_moves():
+def test_the_table_holds_exactly_the_five_moves():
     pairs = {(old, new) for old, targets in CRITERION_CHANGE_MOVES.items() for new in targets}
 
     assert pairs == set(THREE)

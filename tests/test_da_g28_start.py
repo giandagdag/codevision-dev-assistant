@@ -91,6 +91,44 @@ def test_the_button_is_refused_when_not_at_the_confirm_step(asked):
         change.start_criterion_change(settings, request_id, view.revision + 1)
 
 
+def test_cancel_the_change_goes_back_to_the_same_approach_unchanged(asked):
+    settings, request_id, view = asked
+    state = change.start_criterion_change(settings, request_id, view.revision)
+    before = flow.get_approach_view(settings, request_id)
+
+    after = actions.perform_refine(settings, actions.CANCEL_CHANGE_KEY, request_id, state.revision)
+
+    assert after.message == ""
+    back = flow.get_approach_view(settings, request_id)
+    assert back.request.status == "APPROACH_PROPOSED"
+    assert back.request.version == before.request.version == 1
+    assert back.step == "review"
+    assert back.approach == before.approach
+    assert "Change cancelled. Back to your approach." in [m.text for m in back.messages]
+    assert len(events_of(settings, request_id, "criterion_change_cancelled")) == 1
+    cleared = lanes.get_refine_state(settings, request_id)
+    assert (cleared.step, cleared.criterion_change) == ("start", None)
+    assert actions.get_refine_bar(settings, request_id).offered is False
+
+
+def test_cancel_goes_back_to_ready_to_build_when_it_came_from_there(asked):
+    settings, request_id, view = asked
+    with open_db(settings.db_path) as conn:
+        conn.execute("UPDATE da_requests SET status = 'READY_TO_BUILD'")
+    state = change.start_criterion_change(settings, request_id, view.revision)
+
+    change.cancel_criterion_change(settings, request_id, state.revision)
+
+    assert flow.get_approach_view(settings, request_id).request.status == "READY_TO_BUILD"
+
+
+def test_cancel_is_refused_when_no_change_is_open(asked):
+    settings, request_id, _ = asked
+
+    with pytest.raises(lanes.RefineError, match="no criterion change"):
+        change.cancel_criterion_change(settings, request_id, 0)
+
+
 def test_only_the_criterion_change_file_passes_the_move_keyword():
     src = Path(__file__).resolve().parents[1] / "src"
     users = {
