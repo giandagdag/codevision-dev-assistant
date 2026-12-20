@@ -581,3 +581,22 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   re-run since step 8 (no `ops/` or admin file touched in steps 9 and 10).
   Limit: a viewer who is an Admin sees the same read-only page (R-6); the Home list and the
   "Open read only" search card come in step 11.
+- Step 11 (21 Dec): built. New `agents/da_request_search.py` (`search_requests`, `everyone_rows`,
+  `assignable_accounts`, `assign_owner`) and `layouts/da_home_search.py`. Search is a plain GET
+  form (`?q=`, Enter reloads Home) and Mine / Everyone are links (`?view=everyone`), so they need
+  no callback; the only new callback is Assign owner (`assign_owner_click`, registered after the
+  Enter script so the old callback-order test holds). `_draw_home` builds the page; a Developer who
+  types `?view=everyone` gets Mine. Everyone reads all rows with plain SQL (the `Request` model
+  refuses a blank owner). Words search reads the request title plus the latest confirmed record's
+  title, objective and criteria text; a draft with no record matches on its title only (spec
+  words). Assign owner saves only while the owner is blank (first click wins), audit
+  `owner_assigned` through `add_admin_event` with the LAN ID. `home.assign_owner_by` and
+  `home.everyone_rows` joined the step 8 refusal list. `tests/test_da_g29_home_search.py` 9 pass,
+  `test_da_g29_admin_gates.py` joined; old Home test files 134 pass with them; ruff clean. Full
+  batches are not re-run in this run (steps 12 to 16 follow).
+  Banner: `_assign_in_banner` puts Assign owner in the read-only banner for an Admin when the
+  owner is blank. **WAITING #201:** a request with a blank owner cannot be opened at all today
+  (the `Request` model needs `developer_id` of 1 or more characters, so `read_request` fails and
+  the page says it could not be drawn). Option A (allow a blank owner on read) needs Gian's yes;
+  nothing in the model changed. The Everyone list works (plain SQL); the banner piece is tested
+  on its own. `tests/test_da_g29_home_search.py` is 10 pass.

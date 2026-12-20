@@ -13,13 +13,14 @@ from functools import lru_cache, partial
 from urllib.parse import parse_qs
 
 import dash_mantine_components as dmc
-from dash import ALL, Input, Output, State, ctx, dcc, no_update
+from dash import ALL, MATCH, Input, Output, State, ctx, dcc, no_update
 from dash.exceptions import PreventUpdate
 
 from agents import da_approach_flow as approach_flow
 from agents import da_build_flow as build_flow
 from agents import da_build_runner as build_runner
 from agents import da_criterion_change as criterion_change
+from agents import da_current_user
 from agents import da_enhance_flow as enhance_flow
 from agents import da_enhance_help as enhance_help
 from agents import da_refine_lanes as lanes
@@ -27,6 +28,7 @@ from agents import da_safety_net_flow as net_flow
 from agents import da_safety_net_runner as net_runner
 from agents import da_tester_flow as tester_flow
 from agents import da_workspace_flow as workspace_flow
+from agents.da_access_denied import record_access_denied
 from agents.da_admin_index import storage_line
 from agents.da_ai_lock import is_busy, locked_call
 from agents.da_approach_questions import approach_questions, card_answers, card_index
@@ -52,6 +54,12 @@ from agents.da_refine_screen import (
     get_tagged_build,
 )
 from agents.da_request_owner import may_change, owner_label, owner_or_refuse
+from agents.da_request_search import (
+    assign_owner,
+    assignable_accounts,
+    everyone_rows,
+    search_requests,
+)
 from agents.da_rule_update_line import rules_updated_line
 from agents.da_senior_actions import get_chat_lock
 from agents.da_understand_flow import (
@@ -96,6 +104,7 @@ from db_table_functions.db_tbl_da_understand import (
     UnderstandError,
     get_session,
 )
+from layouts import da_home_search as home_search
 from layouts.da_admin_page import ADMIN_PATH
 from layouts.da_approach_panel import WHERE_TYPE
 from layouts.da_build_panel import POLL_ID, POLL_MS
@@ -537,6 +546,7 @@ def _read_only_page(page, settings: Settings, request_id: str):
             dmc.Text(f"Viewing {name}'s request. Read only." if name
                      else "Viewing a request with no known owner. Read only.", fw=600),
             dmc.Text(VIEWER_NOTE, size="sm"),
+            *_assign_in_banner(settings, request_id, name),
         ],
         color="gray", variant="light", id=VIEWER_BANNER_ID,
     )  # fmt: skip
@@ -546,6 +556,15 @@ def _read_only_page(page, settings: Settings, request_id: str):
         page.insert(0, banner)
     who = f"Only {name}" if name else "Nobody"
     return replace_composer(page, f"{who} can chat on this request.")
+
+
+def _assign_in_banner(settings: Settings, request_id: str, name: str) -> list:
+    """R-7: an Admin who opens an Owner unknown request gets Assign owner in the banner."""
+    user = da_current_user.current_user(settings)
+    if name or not user or user["role"] != "Admin":
+        return []
+    controls = home_search.assign_controls(request_id, assignable_accounts(settings))
+    return [dmc.Group(controls, gap="xs", mt="xs")]
 
 
 VIEWER_BANNER_ID = "da-viewer-banner"
@@ -738,11 +757,27 @@ def _draw_page(search: str | None, refresh: int | None):
     if params.get("new"):
         return render_new_workspace(demo_mode=settings.llm_provider == "fake")
     try:
-        requests = list_my_requests(settings)
-        notes = pill_notes(settings, [request.request_id for request in requests])
-        return render_home(requests, notes)
+        return _draw_home(settings, params)
     except DatabaseBusyError as error:
         return render_message_page(str(error))
+
+
+def _draw_home(settings: Settings, params: dict):
+    """Home with the G29 pieces: search box and result; for Admins the Mine / Everyone switch."""
+    text = (params.get("q") or [""])[0]
+    everyone = (params.get("view") or [""])[0] == "everyone"
+    is_admin_user = da_current_user.require_user(settings)["role"] == "Admin"
+    above = [home_search.search_box(text)]
+    if is_admin_user:
+        above.append(home_search.view_switch(everyone))
+    if text.strip():
+        above += home_search.search_results(search_requests(settings, text), text)
+    if everyone and is_admin_user:
+        table = home_search.everyone_table(everyone_rows(settings), assignable_accounts(settings))
+        return render_home([], above_list=above, list_title="All requests", list_body=table)
+    requests = list_my_requests(settings)
+    notes = pill_notes(settings, [request.request_id for request in requests])
+    return render_home(requests, notes, above_list=above)
 
 
 def start_enhance(clicks):
@@ -754,6 +789,25 @@ def start_enhance(clicks):
     except DatabaseBusyError:
         raise PreventUpdate from None
     return f"?request={view.request_id}"
+
+
+def assign_owner_click(clicks, lan_id):
+    """Home, Everyone view: Assign owner on one Owner unknown row (R-7). Returns the row's message
+    ("" when saved: the row then redraws on the next open). A non-Admin is refused and audited."""
+    if not clicks:
+        raise PreventUpdate
+    settings = get_settings()
+    request_id = ctx.triggered_id["request"]
+    try:
+        return assign_owner_by(settings, request_id, lan_id)
+    except (da_current_user.NotAdmin, da_current_user.NotSignedIn):
+        record_access_denied(settings, f"assign_owner on {request_id}")
+        raise PreventUpdate from None
+
+
+def assign_owner_by(settings: Settings, request_id: str, lan_id: str | None) -> str:
+    """The saved answer for the row: "Saved." or the reason it was not."""
+    return assign_owner(settings, request_id, lan_id or "") or "Saved."
 
 
 def answer_switch_offer(switch_clicks, decline_clicks, state, refresh):
@@ -1284,6 +1338,15 @@ def register_da_developer_assistant_page_callbacks(app) -> None:
         Output(KEYS_ID, "data"),
         Input(PAGE_CONTENT_ID, "children"),
     )
+
+    # Fix G29 R-7: Assign owner on one row of the Everyone list (after the Enter script, so the
+    # older tests that count callbacks by place still hold).
+    app.callback(
+        Output({"type": home_search.ASSIGN_MESSAGE, "request": MATCH}, "children"),
+        Input({"type": home_search.ASSIGN_BUTTON, "request": MATCH}, "n_clicks"),
+        State({"type": home_search.ASSIGN_SELECT, "request": MATCH}, "value"),
+        prevent_initial_call=True,
+    )(assign_owner_click)
 
     # Phase 6: while a build runs the page redraws itself every 3 seconds (spec section 10).
     app.callback(

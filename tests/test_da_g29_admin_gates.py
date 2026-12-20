@@ -9,6 +9,7 @@ from dash.exceptions import PreventUpdate
 from agents import da_current_user
 from agents.da_admin_audit import read_admin_events
 from agents.da_current_user import NotAdmin
+from agents.da_request_search import everyone_rows
 from agents.da_senior_actions import SeniorActionError
 from callbacks.screen_callbacks import (
     da_admin_arch_callbacks as arch,
@@ -24,6 +25,9 @@ from callbacks.screen_callbacks import (
 )
 from callbacks.screen_callbacks import (
     da_admin_tag_history_callbacks as tags,
+)
+from callbacks.screen_callbacks import (
+    da_developer_assistant_page_callbacks as home,
 )
 from callbacks.screen_callbacks.da_inbox_page_callbacks import MODE_TAKE_OVER, run_senior_action
 
@@ -73,6 +77,8 @@ def calls(s):
         "draft._publish_now": lambda: draft._publish_now(s, "t", "x", {}, "", 1, None, None),
         "draft.impact_download": lambda: draft.impact_download(s, "r"),
         "draft.open_draft_for": lambda: draft.open_draft_for(s, "t"),
+        "home.assign_owner_by": lambda: home.assign_owner_by(s, "CVDA-2026-0001", "DEV002"),
+        "home.everyone_rows": lambda: everyone_rows(s),
         "inbox.run_senior_action": lambda: run_senior_action(
             s, MODE_TAKE_OVER, {"escalation_id": 1, "revision": 1, "request_id": "R"}, "DEV002"
         ),
