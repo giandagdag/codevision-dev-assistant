@@ -9,6 +9,7 @@ from agents import da_approach_flow as flow
 from agents import da_criterion_change as change
 from agents import da_refine_actions as actions
 from agents import da_refine_lanes as lanes
+from agents.da_approach_checks import compute_gate
 from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_understand import read_messages
 from pydantic_classes.da_refine_models import RefineState
@@ -127,6 +128,67 @@ def test_cancel_is_refused_when_no_change_is_open(asked):
 
     with pytest.raises(lanes.RefineError, match="no criterion change"):
         change.cancel_criterion_change(settings, request_id, 0)
+
+
+EDIT = (
+    "Change AC-1 to: Given a valid file, when it is uploaded, then print 'INVALID USERNAME'."
+)
+
+
+def _at_checkpoint(settings, request_id, view):
+    state = change.start_criterion_change(settings, request_id, view.revision)
+    return lanes.revise(settings, request_id, state.revision, correction=EDIT)
+
+
+def _count_rounds(settings, request_id):
+    with open_db(settings.db_path) as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM da_discovery_results WHERE request_id = ?", (request_id,)
+        ).fetchone()[0]
+
+
+def test_only_criteria_changed_keeps_the_discover_results_and_the_gate_accepts_them(asked):
+    settings, request_id, view = asked
+    checkpoint = _at_checkpoint(settings, request_id, view)
+    rounds = _count_rounds(settings, request_id)
+
+    outcome = actions.perform_refine(settings, "confirm_v2", request_id, checkpoint.revision)
+
+    assert outcome.message == ""
+    after = flow.get_approach_view(settings, request_id)
+    assert (after.request.status, after.request.version) == ("DISCOVERY_CONFIRMED", 2)
+    assert _count_rounds(settings, request_id) == rounds
+    [event] = events_of(settings, request_id, "discover_skipped")
+    assert event.details == {"from_version": 1, "to_version": 2}
+    assert change.SKIPPED_LINE in _chat(settings, request_id)
+    discover_check = next(c for c in after.gate if c.name == "Discover done")
+    assert discover_check.passed  # the round of v1 is kept, an audit row links it to v2
+    # the same facts without the audit row: the kept round reads as built from an older version
+    old = compute_gate(
+        after.record, 2, after.approach, rounds, after.approach.discovery_round, None, None, 1
+    )
+    assert old[1].passed is False
+
+
+def test_a_changed_summary_does_not_skip_discover(asked, monkeypatch):
+    settings, request_id, view = asked
+    checkpoint = _at_checkpoint(settings, request_id, view)
+    real = change.flow.read_confirmed_record
+
+    def record(conn, rid, version):
+        found = real(conn, rid, version)
+        return found.model_copy(update={"title": "An older title"}) if version == 1 else found
+
+    monkeypatch.setattr(change.flow, "read_confirmed_record", record)
+    confirmed = lanes.confirm_revision(settings, request_id, checkpoint.revision)
+    assert confirmed.step == lanes.STEP_REQ_DISCOVER
+
+    skipped = change.skip_discover_if_unchanged(settings, request_id, confirmed.revision)
+
+    assert skipped is False
+    assert flow.get_approach_view(settings, request_id).request.status == "CONFIRMED_FOR_DISCOVERY"
+    assert events_of(settings, request_id, "discover_skipped") == []
+    assert change.SEARCH_AGAIN_LINE in _chat(settings, request_id)
 
 
 def test_only_the_criterion_change_file_passes_the_move_keyword():

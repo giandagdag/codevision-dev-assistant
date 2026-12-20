@@ -508,6 +508,8 @@ def _confirm_v2(call: _Call) -> Outcome:
     state = lanes.confirm_revision(s, r, call.refine_revision)
     if state.step != lanes.STEP_REQ_DISCOVER:  # G24 V4/V5: blocked or repeated, nothing to chain
         return Outcome()
+    if state.criterion_change and criterion_change.skip_discover_if_unchanged(s, r, call.rr()):
+        return Outcome()  # G28 C4: only criteria changed, the Discover results are kept
     return _chain(call, lambda: revision.run_discover(s, r, call.rr()))
 
 

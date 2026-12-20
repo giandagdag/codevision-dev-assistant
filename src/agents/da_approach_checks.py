@@ -519,6 +519,7 @@ def compute_gate(
     plan: TestPlanVersion | None,
     confirmed_round_record_version: int | None = None,
     net_accepted: bool = False,
+    kept_round_covers_request: bool = False,
 ) -> list[GateCheck]:
     """The 4 checks. A false check carries a plain sentence saying why.
 
@@ -527,7 +528,11 @@ def compute_gate(
 
     `confirmed_round_record_version` is the request version the confirmed Discover round was
     built from (N2). None means the caller has no such round to compare, so only the round
-    numbers are checked."""
+    numbers are checked.
+
+    `kept_round_covers_request` (Fix G28, #192 item 2): a `discover_skipped` audit row links the
+    version of that round to this request version (only criteria changed), so the kept round is
+    not "built from an older version"."""
     checks = []
     ok = approach is not None and approach.record_version == request_version
     checks.append(
@@ -545,6 +550,7 @@ def compute_gate(
     stale_record = (
         confirmed_round_record_version is not None
         and confirmed_round_record_version != request_version
+        and not kept_round_covers_request
     )
     checks.append(
         GateCheck(

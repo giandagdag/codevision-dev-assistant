@@ -231,6 +231,28 @@ Unlisted items count as stays. Listed items that do not exist: the clash card an
   4 tests (6 cases) pass with status, requests and enhance-model tests: 399 pass. The test that only
   `da_criterion_change.py` may pass the keyword needs that file to exist; it is checked from step 4.
   The two reverse moves wait on #192 item 1. Ruff clean.
+- Step 4 (C3 start), as built: `start_criterion_change` (da_criterion_change.py; reads the clash with
+  `_clash_offer`, moves to CLARIFICATION with the flag, audit `criterion_change_started`, chat line).
+  Marker class is `CriterionChangeMark` (the name `CriterionChange` was already a diff item) on
+  `RefineState.criterion_change`. The page: `_draw_page` draws the Discover workspace with the Refine
+  bar when status is CLARIFICATION and the marker is set (`_changing_criterion`); `get_refine_bar`
+  has `_criterion_change_bar` (no build needed); `RefineBox.prefill` and the Discover composer show
+  the pre-filled "Change AC-n to: ..." text and Send. `_context(latest_approach=True)` from `revise`.
+  The marker holds the prefill; `pending_feedback` stays empty so the edited text is the only input
+  (a small change from the plan's "saved as pending_feedback"). "Go back to Understand" button added.
+  Tests `tests/test_da_g28_start.py`.
+- Step 5 (C6 cancel): `cancel_criterion_change`, button `cancel_change` "Cancel the change", the two
+  reverse moves in `CRITERION_CHANGE_MOVES` (five moves in all, `test_da_g28_moves.py` updated).
+- Step 6 (C4): `confirm_revision` is reused for the v2 save and its checks (U1/U2, rule check, gap
+  check inside `_rule_problems`); its chat line promises no search when `criterion_change` is set.
+  `skip_discover_if_unchanged` compares the six fields; none changed: DISCOVERY_CONFIRMED (the one
+  use of that move), audit `discover_skipped` (from_version, to_version), refine step
+  `req_approach`. Any changed: chat line, the existing Discover chain runs. Gate: `compute_gate(...,
+  kept_round_covers_request)`, read by `_gate` through `discover_skip_covers` (db_tbl_da_audit.py).
+  Plan change: no separate `confirm_criterion_change` function (reuse is smaller). Known gap until
+  step 7: after the skip, Proceed to Approach refuses (an approach state exists); step 7 calls
+  `start_criterion_approach` from the `req_approach` step. Tests in `test_da_g28_start.py` 11 pass;
+  approach, gate, refine tests 156 pass. Ruff clean.
 - Step 1 characterisation `tests/test_da_g28_baseline.py`: 5 pass (three moves refused, DD-2 vs
   AC-2 text, review step buttons). The "confirm_revision always hands to Discover" pin was left
   out: it needs a whole Refine run and step 6 tests it from the other side.

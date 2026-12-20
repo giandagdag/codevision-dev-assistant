@@ -10,7 +10,8 @@ from datetime import UTC, datetime
 
 from agents import da_approach_flow as flow
 from agents import da_refine_lanes as lanes
-from agents.da_refine_lanes import STEP_REQ_REVISE, STEP_START, criterion_words
+from agents.da_refine_hooks import STEP_REQ_APPROACH
+from agents.da_refine_lanes import STEP_REQ_DISCOVER, STEP_REQ_REVISE, STEP_START, criterion_words
 from configs.da_config import Settings
 from db_table_functions.db_tbl_da_approach import read_approach_state, save_approach_state
 from db_table_functions.db_tbl_da_audit import insert_audit_event
@@ -22,7 +23,7 @@ from db_table_functions.db_tbl_da_refine import (
 )
 from db_table_functions.db_tbl_da_requests import update_request
 from db_table_functions.db_tbl_da_understand import add_message
-from pydantic_classes.da_models import STATUS_CLARIFICATION
+from pydantic_classes.da_models import STATUS_CLARIFICATION, STATUS_DISCOVERY_CONFIRMED
 from pydantic_classes.da_refine_models import CriterionChangeMark, RefineState
 
 
@@ -93,6 +94,52 @@ def start_criterion_change(
             }
         )
         return save_refine_state(turn.conn, saved, refine_revision, now)
+
+
+SEARCH_FIELDS = (
+    "title", "objective", "expected_behaviour", "references", "targets", "functions_in_scope"
+)
+SKIPPED_LINE = (
+    "Similar code is unchanged: only criteria changed, so I kept the earlier search results."
+)
+SEARCH_AGAIN_LINE = "The summary changed, so I searched for similar code again."
+
+
+def skip_discover_if_unchanged(
+    settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
+) -> bool:
+    """C4, after Confirm v2 saved the new version: compare it with the one the change started
+    from on the six fields Discover searches with. None changed: keep the Discover results and
+    move CONFIRMED_FOR_DISCOVERY to DISCOVERY_CONFIRMED (the one use of that move), audit
+    `discover_skipped`; returns True. Any changed: say so and return False, the caller then runs
+    Discover as today."""
+    now = now or datetime.now(UTC)
+    with lanes._write(settings.db_path) as conn:
+        request = lanes._require_request(conn, request_id)
+        state = lanes._load_state(conn, request_id, base_revision)
+        mark = state.criterion_change
+        if mark is None or state.step != STEP_REQ_DISCOVER:
+            raise RefineError("That is not possible at this step of the Refine.")
+        old = flow.read_confirmed_record(conn, request_id, mark.from_record_version)
+        new = flow.read_confirmed_record(conn, request_id, request.version)
+        if any(getattr(old, f) != getattr(new, f) for f in SEARCH_FIELDS):
+            add_message(conn, request_id, "assistant", SEARCH_AGAIN_LINE, now)
+            return False
+        update_request(
+            conn, request_id, now=now, status=STATUS_DISCOVERY_CONFIRMED, criterion_change=True
+        )
+        insert_audit_event(
+            conn, request_id, "system", "status_changed",
+            {"from": request.status, "to": STATUS_DISCOVERY_CONFIRMED}, now,
+        )  # fmt: skip
+        insert_audit_event(
+            conn, request_id, "system", "discover_skipped",
+            {"from_version": old.version, "to_version": new.version}, now,
+        )  # fmt: skip
+        add_message(conn, request_id, "assistant", SKIPPED_LINE, now)
+        moved = state.model_copy(update={"step": STEP_REQ_APPROACH})
+        save_refine_state(conn, moved, base_revision, now)
+        return True
 
 
 def cancel_criterion_change(

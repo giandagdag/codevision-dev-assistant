@@ -84,7 +84,11 @@ from db_table_functions.db_tbl_da_approach import (
     read_latest_plan,
     save_approach_state,
 )
-from db_table_functions.db_tbl_da_audit import ensure_audit_table, insert_audit_event
+from db_table_functions.db_tbl_da_audit import (
+    discover_skip_covers,
+    ensure_audit_table,
+    insert_audit_event,
+)
 from db_table_functions.db_tbl_da_build import (
     ensure_build_tables,
     read_build_state,
@@ -1470,6 +1474,7 @@ def _version_details(version: ApproachVersion) -> dict:
 def _gate(conn: sqlite3.Connection, request: Request, state: ApproachState | None):
     request_id = request.request_id
     confirmed_round = confirmed_discovery_round(conn, request_id)
+    round_version = confirmed_round_record_version(conn, request_id, confirmed_round)
     return compute_gate(
         read_confirmed_record(conn, request_id, request.version),
         request.version,
@@ -1478,9 +1483,12 @@ def _gate(conn: sqlite3.Connection, request: Request, state: ApproachState | Non
         confirmed_round,
         state,
         read_latest_plan(conn, request_id),
-        confirmed_round_record_version(conn, request_id, confirmed_round),
+        round_version,
         # Phase 9: read for every request; compute_gate only asks for it when the kind is not new.
         net_accepted=read_accepted_net(conn, request_id, request.version) is not None,
+        kept_round_covers_request=discover_skip_covers(
+            conn, request_id, round_version, request.version
+        ),
     )
 
 

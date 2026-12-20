@@ -591,10 +591,9 @@ def confirm_revision(
         tx.request = update_request(conn, request_id, now=now, version=record.version)
         # An enhance request: the safety net goes along to the new version (Phase 9, test 9-44).
         carry_net_forward(conn, old, record, diff, now)
-        tx.say(
-            "assistant",
-            f"Version {record.version} is saved. I will search for reusable code again.",
-        )
+        # G28 C4: a criterion change decides next whether Discover runs, so it promises nothing
+        again = "" if state.criterion_change else " I will search for reusable code again."
+        tx.say("assistant", f"Version {record.version} is saved.{again}")
         tx.set(step=STEP_REQ_DISCOVER, pending_record=None)
         return _save(tx, base_revision)
 
