@@ -37,7 +37,14 @@ Gian's rule: do not break anything; when unsure, stop and ask.
 - **D3b. Role is not read from the file on every click** (Z-1, W-2). Admin checks in callbacks use
   `require_admin()`, which reads the session role. `da_admin_list.load_admin_list` is read only:
   at sign-in, when the catalog senior dropdown opens, when the Users tab draws, and in
-  `route_for` when an escalation is made. `is_admin(settings, user_id)` is kept for the old tests and
+  `route_for` when an escalation is made. **Two more read points the spec needs but Z-1 does not
+  list (plan review; asked as a `needs-gian` issue, work continues):** the A-8 "Not an Admin" pill
+  when the catalog table draws, and the A-10 senior row when the Overview draws or refreshes. Both
+  are page-draw reads, not per click, and are built that way until Gian answers.
+  **Refusals (S-2):** an action whose gate today returns quietly (`no_update` at
+  `da_admin_page_callbacks.py:1328,1335,1665`) keeps returning quietly when `require_admin()`
+  raises `NotAdmin` (the function catches it, audits `access_denied`, returns the same value);
+  the others let it raise. Each is named in step 8. `is_admin(settings, user_id)` is kept for the old tests and
   the `DA_ADMIN_IDS` fallback: it reads the file only when it is asked about a user that is not
   the session user (the routing path and the Users tab), never on a page click.
 - **D3c. Header and menu are per user.** `app.layout` becomes a function (Dash calls it on each page
@@ -75,8 +82,9 @@ Gian's rule: do not break anything; when unsure, stop and ask.
   one. Accepted, written as a risk in the PR body.
   **Effect on the spec, flagged for the code review:** "audit" in L-3, L-4, L-6, L-7, L-8, A-2, R-5,
   R-7, W-7 and G29-3, G29-9, G29-12, G29-18 means this admin audit. Request History and the PDFs
-  read the request audit table, which holds no LAN ID, so they keep today's words; W-8 applies to
-  the admin audit lines (Audit tab) only. This is Gian's decision (#196), not a plan guess.
+  read the request audit table, which holds no LAN ID, so they keep today's words. W-8 is parked
+  (Gian, #198 option A): no screen shows "Full name (LAN ID)" in G29. This is Gian's decision
+  (#196, #198), not a plan guess.
 - **D4. Plain Flask pages** for sign-in: Python string templates with `html.escape`, in
   `src/web/da_sign_in_pages.py`. No Jinja files, no Dash.
 - **D5. Passwords** only through `werkzeug.security`. No password, hash or setup code reaches a log
@@ -194,7 +202,9 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   password or hash, form token required, `//evil` and `https://x` refused as next; with the switch
   on (the test fixture) old behaviour; `current_user()` outside a request raises `NotSignedIn`
   and returns `system` with `background=True` (D2); a plain `create_app()` with the fixture
-  undone is guarded.
+  undone is guarded. Page-open account check (W-4, assumption 1, G29-8): a disabled account, and
+  an account whose `session_version` no longer matches the session's, each go to `/login` with
+  the matching message at the next page open.
 - Passes if: green.
 
 ### Step 5. Sign-in pages and the before_request guard (L-2, L-3, L-5, L-7, L-8, S-1)
@@ -375,9 +385,8 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   rows in `agents/da_admin_overview*.py` and its layout.
   Callers (grep, 20 Dec): `da_inbox.py::inbox_rows` (line 112): `da_inbox_page_callbacks.py:25`
   (import), `:164`; `da_smoke_check.py:35,802` (step 8 and 15: `smoke-senior` becomes an Admin);
-  tests `test_da_inbox.py:17,202-232`, `test_da_g13_package.py:10,74-75` (user `boss-01`, a
-  senior-only user: add `admin_ids` to that test's settings once step 8 makes the Inbox
-  Admin-only, named here under Z4, A-7). `get_inbox_row` (line 135): `da_inbox_page_callbacks.py:24`
+  tests `test_da_inbox.py:17,202-232`, `test_da_g13_package.py:10,74-75` (user `boss-01`: that
+  test already passes `admin_ids=("boss-01",)` at lines 65, 92, 105, 129, so it needs no edit). `get_inbox_row` (line 135): `da_inbox_page_callbacks.py:24`
   (import), `:167`; `da_senior_reopen.py:7,39` (unchanged); test `test_da_rule_exceptions.py:172,180`
   (unchanged: the function takes no user). `banner_text` (line 87):
   `da_inbox_page_callbacks.py:23` (import), `:283`; `tests/test_da_inbox.py:16,140-142`
@@ -385,6 +394,24 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   above keeps working. Other `banner_text` hits (`da_build_*`, `da_smoke_check.py:649` and the
   others) are an unrelated field of the build view and are left alone. Also
   `da_admin_overview.py:84` (`build_overview(settings, now=None)`, the builder of the Overview).
+  **Where the two rows are built (plan review Must fix):** only inside `build_overview`, appended
+  to its `attention` list. `attention_items` (`da_admin_overview.py:142`) is NOT touched, so its
+  13 test call lines (`test_da_admin_overview.py:94,113,123,167,175,179,270-272`,
+  `test_da_admin_overview_rows.py:61-63`) keep their exact-list asserts. The row "N account
+  requests to approve" is at info level and appears only above 0. The row "N capabilities need an
+  Admin senior" is also info level (never red, so `test_da_admin_overview.py:272` holds). It is NOT
+  true that it stays hidden in old tests: the seed catalog (`da_rulebook_seed.json:154-156`) names
+  seniors as plain text, so every test that builds a real overview from the seed gets this row.
+  So the 5 tests (and the two `test_da_admin_overview*` files that call `build_overview`) are each
+  run in step 13; a test that compares the whole `attention` text list (`test_da_admin_starter.py:140`
+  is the likely one) is edited to ignore this row, named here at build time (Z4: A-10 changes the
+  list on purpose). The new rows are built from `is_on_admin_list` (D3b read point, below).
+  **Pending filter button (A-10):** the jump goes through `_tab_of_area`
+  (`da_admin_overview_tab.py:37`); its goto callback reads only the tab (`:148`). Step 13 makes
+  the button open Users with the Pending chip by adding a `status` key to the Users tab address
+  (`da_admin_address.py`, step 12 owns the key `users`; the filter input is the chip value).
+  If that cannot be done without changing the goto callback's shape, the button opens Users
+  unfiltered and the PR body says so.
   **Callers of `build_overview` (grep, 21 Dec; Gian #198 option A: the builder fixes these in this
   step, nothing waits):**
   - `src` (4): `da_admin_page_callbacks.py:411` (`admin_content`), `:425` (second draw of the
