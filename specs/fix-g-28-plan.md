@@ -253,6 +253,17 @@ Unlisted items count as stays. Listed items that do not exist: the clash card an
   step 7: after the skip, Proceed to Approach refuses (an approach state exists); step 7 calls
   `start_criterion_approach` from the `req_approach` step. Tests in `test_da_g28_start.py` 11 pass;
   approach, gate, refine tests 156 pass. Ruff clean.
+- Step 7 (C5), as built: no separate `start_criterion_approach`; `start_revision_approach`
+  (da_refine_revision.py) gets one branch on `refine.criterion_change`, which both Discover paths
+  already reach (skip: `rev_approach`; Discover again: `_findings_ok`). With the marker it drops the
+  clashing DD from the kept decisions (state and Generator context), adds one "open design decision"
+  line to the change text (no prompt file change), sets `accepted_approach_version = 0`, and clears the
+  marker. Found by the test: `start_criterion_change` never opened a refines row, so the revision
+  plan could not be read ("no changed record to plan from"). It now inserts the row (not counting
+  against `refine_count`), and `cancel_criterion_change` closes it as `cancelled`. Test
+  `test_the_new_approach_needs_a_new_accept_and_clears_the_marker` (G28-5); G28, card, moves and
+  revision tests 46 pass; ruff clean. The full path test and the Discover-again path through
+  `_findings_ok` are not yet tested end to end (step 8).
 - Step 1 characterisation `tests/test_da_g28_baseline.py`: 5 pass (three moves refused, DD-2 vs
   AC-2 text, review step buttons). The "confirm_revision always hands to Discover" pin was left
   out: it needs a whole Refine run and step 6 tests it from the other side.

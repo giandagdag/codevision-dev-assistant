@@ -17,6 +17,8 @@ from db_table_functions.db_tbl_da_approach import read_approach_state, save_appr
 from db_table_functions.db_tbl_da_audit import insert_audit_event
 from db_table_functions.db_tbl_da_refine import (
     RefineError,
+    close_refine,
+    insert_refine,
     read_refine_revision,
     read_refine_state,
     save_refine_state,
@@ -24,7 +26,7 @@ from db_table_functions.db_tbl_da_refine import (
 from db_table_functions.db_tbl_da_requests import update_request
 from db_table_functions.db_tbl_da_understand import add_message
 from pydantic_classes.da_models import STATUS_CLARIFICATION, STATUS_DISCOVERY_CONFIRMED
-from pydantic_classes.da_refine_models import CriterionChangeMark, RefineState
+from pydantic_classes.da_refine_models import CriterionChangeMark, RefineRow, RefineState
 
 
 def start_criterion_change(
@@ -82,8 +84,26 @@ def start_criterion_change(
             f"Back in Understand to change {mark.criterion_id}. "
             f"Decision {mark.decision_label} says {mark.decision_text}.",
         )
+        # The requirement lane reads its Refine row (version before, approach before) for the diff
+        # and the revision plan. The refine_count is not raised: a cancelled change costs no Refine.
+        number = state.refine_number + 1
+        insert_refine(
+            turn.conn,
+            RefineRow(
+                request_id=request_id,
+                refine_number=number,
+                source="feedback",
+                feedback=mark.prefill,
+                chosen_lane="requirement",
+                from_status=mark.from_status,
+                record_version_before=turn.request.version,
+                approach_version_before=mark.approach_version,
+            ),
+            now,
+        )
         saved = state.model_copy(
             update={
+                "refine_number": number,
                 "step": STEP_REQ_REVISE,
                 "chosen_lane": "requirement",
                 "from_status": mark.from_status,
@@ -167,6 +187,11 @@ def cancel_criterion_change(
         insert_audit_event(
             conn, request_id, "developer", "criterion_change_cancelled",
             {"criterion": mark.criterion_id, "decision": mark.decision_label}, now,
+        )  # fmt: skip
+        close_refine(
+            conn, request_id, state.refine_number, result="cancelled",
+            record_version_after=request.version, approach_version_after=0,
+            build_number=0, repro_passed_today=0, now=now,
         )  # fmt: skip
         add_message(conn, request_id, "developer", "Cancel the change", now)
         add_message(conn, request_id, "assistant", "Change cancelled. Back to your approach.", now)

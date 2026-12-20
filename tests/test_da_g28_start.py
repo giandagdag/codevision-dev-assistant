@@ -1,6 +1,7 @@
 """Fix G28 C3 (G28-2): "Go back to Understand" starts the criterion change. Built on the clash
 world of test_da_g28_card (a record and approach made by hand)."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -11,10 +12,12 @@ from agents import da_refine_actions as actions
 from agents import da_refine_lanes as lanes
 from agents.da_approach_checks import compute_gate
 from db_table_functions.da_db import open_db
+from db_table_functions.db_tbl_da_approach import read_approach_state, save_approach_state
+from db_table_functions.db_tbl_da_refine import read_refine_state
 from db_table_functions.db_tbl_da_understand import read_messages
 from pydantic_classes.da_refine_models import RefineState
 from tests.da_approach_play import at_review, discovery_confirmed_id, events_of
-from tests.test_da_g28_card import _clash_world
+from tests.test_da_g28_card import _clash_world, _decision
 
 
 @pytest.fixture
@@ -200,6 +203,38 @@ def test_only_the_criterion_change_file_passes_the_move_keyword():
     }
 
     assert users == {"da_criterion_change.py"}
+
+
+def test_the_new_approach_needs_a_new_accept_and_clears_the_marker(asked):
+    """G28-5 (C5): after the skip, the Generator runs again, the accept is open again and the
+    Refine marker is gone."""
+    settings, request_id, view = asked
+    with open_db(settings.db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        saved = read_approach_state(conn, request_id)
+        saved.accepted_approach_version = 1
+        saved.decisions = [
+            _decision("Use a regex"), _decision("Print INVALID USERNAME for all failures")
+        ]
+        save_approach_state(conn, saved, saved.revision, datetime.now(UTC))
+        conn.commit()
+    view = flow.get_approach_view(settings, request_id)  # the save moved the revision
+    checkpoint = _at_checkpoint(settings, request_id, view)
+    actions.perform_refine(settings, "confirm_v2", request_id, checkpoint.revision)
+    with open_db(settings.db_path) as conn:
+        refine = read_refine_state(conn, request_id)
+    assert refine.step == "req_approach"
+
+    actions.perform_refine(settings, "rev_approach", request_id, refine.revision)
+
+    with open_db(settings.db_path) as conn:
+        approach_state = read_approach_state(conn, request_id)
+        after = read_refine_state(conn, request_id)
+    assert approach_state.accepted_approach_version == 0
+    assert [d.choice for d in approach_state.decisions] == ["Use a regex"]  # DD-2 asked again
+    assert after.criterion_change is None
+    assert after.step == "req_plan"
+    assert flow.get_approach_view(settings, request_id).request.status == "APPROACH_PROPOSED"
 
 
 def test_a_state_saved_before_g28_reads_none():
