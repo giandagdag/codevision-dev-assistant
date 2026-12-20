@@ -104,7 +104,7 @@ def test_overview_has_the_line_and_only_admin_can_act(settings, stopped, monkeyp
     assert [(i.text, i.request_id) for i in items] == [(TITLE, stopped)]
 
     monkeypatch.setattr(
-        "callbacks.screen_callbacks.da_admin_page_callbacks.is_admin", lambda s, u: False
+        "callbacks.screen_callbacks.da_admin_page_callbacks.admin_or_refuse", lambda s, a: False
     )
     with pytest.raises(PreventUpdate):
         stopped_action(settings, {"action": "release", "rid": stopped}, {stopped: "x"})
@@ -113,7 +113,7 @@ def test_overview_has_the_line_and_only_admin_can_act(settings, stopped, monkeyp
 
 def test_stopped_action_release_without_note_shows_the_reason(settings, stopped, monkeypatch):
     monkeypatch.setattr(
-        "callbacks.screen_callbacks.da_admin_page_callbacks.is_admin", lambda s, u: True
+        "callbacks.screen_callbacks.da_admin_page_callbacks.admin_or_refuse", lambda s, a: True
     )
     out = stopped_action(settings, {"action": "release", "rid": stopped}, {})
 

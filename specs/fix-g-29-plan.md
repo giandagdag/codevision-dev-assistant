@@ -458,8 +458,8 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
 ### Step 16. Full batches, ruff, smoke check, code review (max 3 rounds), PR.
 
 ## Open points
-- Issue #199 (needs-gian): two extra reads of the Admin list file (A-8 pill, A-10 senior row).
-  Option A (read at page draw) used meanwhile.
+- Issue #199 ANSWERED (Claude chat for Gian, 21 Dec 01:52): option A. Read the Admin list file at
+  page draw only (catalog table and Overview), never per click. Gian may change it in the morning.
 - Plan review: round 1 one Must fix (fixed), round 2 approved, 0 Must fix.
 - Issue #198 answered (Gian, option A, 21 Dec): W-8 is parked (`specs/parked-items.md`, row W-8);
   G29 writes `lan_id` into the admin audit but adds no new screen; the builder fixes the 3 missing
@@ -522,3 +522,44 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   batch 5 `[r-z]` 1703 passed, plus `tests/test_db_*.py` 120 passed (the shell would not expand
   `test_[!d]*`, so the non-`test_da_` files were run by name). Batch 1 `tests/ops` untouched by G29
   code in steps 5 to 7 (last run: step 1). No red.
+- Step 8 (21 Dec): built. New `admin_or_refuse(settings, action)` in `da_access_denied.py` replaces
+  every `is_admin(settings, acting_id(settings))` gate (27 places in the 4 admin callback files):
+  an Admin passes, else the refusal is audited (`access_denied`, LAN ID and function name) and the
+  caller returns quietly (`PreventUpdate`) as before. Functions that had no gate (`run_action`,
+  `run_queue_action`, `run_history_action`, `pattern_hint`, the 5 in `da_admin_draft_callbacks.py`)
+  now start with `require_admin(settings)` and raise `NotAdmin`. `can_open_inbox` is `is_admin`
+  (Admin only); `run_senior_action` uses `admin_or_refuse` (any Inbox action by a non-Admin is
+  refused with `NOT_SENIOR_MESSAGE`). Inbox filter labels "Assigned to me" / "All Admins". The
+  audit line is skipped while the test switch is on (the old single-user tests refuse on purpose
+  and must not write into the real index folder). `tests/test_da_g29_admin_gates.py` 35 pass.
+  Z4 test edits, named: `test_da_inbox.py` (fixture `admin_ids`; the `codevision` source test now
+  checks the no-access card only, the log line it pinned is gone with `is_senior`; `test_a_non_senior_cannot_act`
+  uses `dataclasses.replace(settings, developer_id="dev-0099")`), `test_da_rule_exceptions.py:176`,
+  `test_da_g9_inbox_browser.py:70`, `test_da_g12_every_page_opens.py:46,69` (`admin_ids` added),
+  `test_da_advice_decisions.py` fixture and `test_da_g14_find_answers.py` (3 calls: the session
+  user must be the Admin, as `run_queue_action` now checks), `test_da_admin_rebuild.py:150` and
+  `test_da_safety_release.py:107,116` (they patched `is_admin` on the module: now `admin_or_refuse`).
+  Smoke check: `inbox_rows` called with the smoke settings plus `smoke-senior` as Admin; the run
+  gets past 28a and 28b and then stops in `_run_enhance_steps` with `NotSignedIn`
+  (`start_enhance_request` outside a session): that is the step 7 change and is fixed in step 15
+  (smoke check signs a test account in); not touched now.
+  Batches after step 8: 2 `test_da_a*` 923 passed + 2 fixed (green re-run), 3 `[b-f]` 1036 passed
+  2 xpassed, 4 `[g-q]` 1332 passed + 3 fixed (green re-run). Admin audit by non-test run: 0 files.
+- Step 9 (21 Dec): built. New `src/agents/da_request_owner.py` (`owner_of`, `may_change`,
+  `owner_or_refuse`): the owner (case ignored) may change; a request with no owner is nobody's;
+  a request that does not exist passes (the engine answers "no such request"); a new request (no
+  ID) passes. The owner is read with plain SQL (a blank owner cannot be built by `get_request`'s
+  model). The gate is the first check of: `perform_action` (covers `_build_action`,
+  `_workspace_action`, `_approach_action`, `_enhance_action`: grep shows they are called only from
+  `_perform_action`), `perform_form`, `perform_finding_action`, `perform_mark`,
+  `perform_pick_confirm`, `perform_scope_save`, `perform_switch_answer`, `handle_where`,
+  `run_refine` (covers `handle_refine_button` and `handle_add_case`), `handle_conflict_pick`,
+  `handle_describe`, `handle_handoff_button`, `perform_popup`, `handle_workspace_event`,
+  `finish_workspace_write` (covers the two `_finish_*_write`). Refusal: `PreventUpdate`, nothing
+  changes, audit `access_denied` text "<function> on <request id>". `start_enhance` is a new
+  request: no check. `tests/test_da_g29_request_owner.py` 21 pass. Z4 edit: none besides
+  `test_da_g14_find_answers.py` (step 8 gate). Batches after step 9: 3 `[b-f]` 1036 passed 2
+  xpassed; 4 `[g-q]` 1332 passed (+3 fixed, green); 5 `[r-z]` and `test_db_*` 1821 passed + 2
+  fixed (`test_da_safety_release.py`, green re-run 7 passed). Batch 2 and `tests/ops` not re-run
+  after step 9 (the step touched no admin or ops file).
+  Note for step 10: a refused click does not redraw; the read-only page draw is step 10.
