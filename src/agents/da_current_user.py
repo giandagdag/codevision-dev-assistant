@@ -54,6 +54,13 @@ def require_user(settings: Settings | None = None, background: bool = False) -> 
     return user
 
 
+def acting_id(settings: Settings | None = None, background: bool = False) -> str:
+    """The LAN ID of whoever is acting now: what `settings.developer_id` used to answer (W-1)."""
+    if SIGN_IN_OFF_FOR_TESTS and settings is not None:
+        return settings.developer_id  # no role lookup: old tests pass bare settings objects
+    return require_user(settings, background)["lan_id"]
+
+
 def require_admin(settings: Settings | None = None, background: bool = False) -> dict:
     user = require_user(settings, background)
     if user["role"] != "Admin":

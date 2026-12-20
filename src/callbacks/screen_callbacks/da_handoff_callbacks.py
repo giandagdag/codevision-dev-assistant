@@ -13,6 +13,7 @@ from dash import ALL, Input, Output, State, ctx, no_update
 from dash.exceptions import PreventUpdate
 
 from agents import da_handoff_flow as flow
+from agents.da_current_user import acting_id
 from agents.da_handoff_screen import FOLLOW_UP_KEY
 from db_table_functions.da_db import DatabaseBusyError
 from db_table_functions.db_tbl_da_understand import UnderstandError
@@ -62,7 +63,7 @@ def handle_handoff_button(settings, trigger, clicks_value, state, refresh):
     key = trigger["index"]
     try:
         if key == FOLLOW_UP_KEY:
-            new = flow.start_follow_up(settings, request_id, settings.developer_id)
+            new = flow.start_follow_up(settings, request_id, acting_id(settings))
             return no_update, f"?request={new.request_id}", ""
         else:
             raise PreventUpdate

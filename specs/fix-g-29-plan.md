@@ -507,3 +507,13 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   `?as=` shell test now asserts `as_user` and `keep_as` are gone (S-5). The Inbox gate itself
   (`can_open_inbox`) is unchanged until step 8. `NOT_ADMIN_MESSAGE` / `NOT_SENIOR_MESSAGE` stay in
   `agents/` (the Inbox action error still uses the second) but no screen draws them.
+- Step 7 (21 Dec): built. New `acting_id(settings)` in `da_current_user.py` replaces every acting
+  use of `settings.developer_id` in the 6 Admin and handoff callback files and the 3 flows
+  (`create_understand_request`, `list_my_requests`, `start_enhance_request`); with the test switch
+  it answers `settings.developer_id` straight (no role lookup, because old tests pass bare settings
+  objects: found by `test_da_admin_rebuild.py`, fixed in the code, not the test). The owner uses
+  (`request.developer_id`) are untouched. `list_my_requests` SQL now `COLLATE NOCASE` (R-1).
+  The `is_admin(settings, ...)` gates in those files now ask about the session LAN ID; step 8
+  turns them into `require_admin()`. `tests/test_da_g29_who_acts.py` 4 pass. Batch 2: 924 passed,
+  1 skipped (after the fix one failing test passes: 25 in the three nearby files). Batches 3 to 5:
+  see the next line.

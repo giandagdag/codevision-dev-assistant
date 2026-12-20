@@ -16,6 +16,7 @@ from agents.da_admin_forms import (
     RESULT_STALE,
     check_impact_from_form,
 )
+from agents.da_current_user import acting_id
 from agents.da_rule_draft import STATE_OPEN, discard_draft, draft_report_state, read_draft
 from agents.da_rule_impact_job import check_stall, pdf_download_data, start_report
 from agents.da_rule_publish import (
@@ -54,10 +55,10 @@ def check_impact(settings, tab, form, note, base_version, active, content, repla
     """Check impact: the Save checks, then a draft. Returns (tab content, still editing)."""
     base_number = base_version or active.version_number
     result = check_impact_from_form(
-        settings.db_path, tab, form, base_number, settings.developer_id, note, replace=replace
+        settings.db_path, tab, form, base_number, acting_id(settings), note, replace=replace
     )
     if result.kind == RESULT_DRAFTED:
-        start_report(settings, settings.developer_id)  # H-16: waits, with a reason, if a job runs
+        start_report(settings, acting_id(settings))  # H-16: waits, with a reason, if a job runs
         notice = message_notice(DRAFT_SAVED.format(base=base_number), color="green")
         return content(settings, tab, active, notice=[notice]), False
     if result.kind == RESULT_ASK_REPLACE:
@@ -82,16 +83,16 @@ def draft_action(settings, tab, name, form, note, base_version, active, content)
     if name == ACTION_REPLACE:
         return check_impact(settings, tab, form, note, base_version, active, content, True)
     if name == ACTION_RUN_REPORT:  # H-16: the report that waited, or one that failed or stopped
-        start_report(settings, settings.developer_id)
+        start_report(settings, acting_id(settings))
         return content(settings, tab, active), False
     if name == ACTION_DISCARD:
-        discard_draft(settings.db_path, settings.developer_id)
+        discard_draft(settings.db_path, acting_id(settings))
         return content(settings, tab, active, notice=[message_notice(DISCARDED)]), False
     check_stall(settings.db_path)  # I5: a dead job must not read as "still running"
     draft = read_draft(settings.db_path)
     report = draft_report_state(draft)
     result = publish_draft(
-        settings.db_path, settings.developer_id, report, name == ACTION_PUBLISH_ANYWAY
+        settings.db_path, acting_id(settings), report, name == ACTION_PUBLISH_ANYWAY
     )
     if result.kind == KIND_PUBLISHED:
         saved = get_active_version(settings.db_path)
@@ -110,7 +111,7 @@ def _publish_now(settings, tab, name, form, note, base_version, active, content)
     """Publish now (G14 I1 to I3): ask first, then save one version with no draft or report."""
     base_number = base_version or active.version_number
     result = publish_now(
-        settings.db_path, tab, form, base_number, settings.developer_id, note,
+        settings.db_path, tab, form, base_number, acting_id(settings), note,
         confirmed=name == ACTION_PUBLISH_NOW_YES,
     )
     if result.kind == RESULT_SAVED:

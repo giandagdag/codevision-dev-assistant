@@ -95,7 +95,7 @@ from agents.da_advice_suggestions import suggested_rules
 from agents.da_capability_suggest_job import offer_for, start_suggest
 from agents.da_code_graph import load_graph
 from agents.da_code_impact_graph import with_catalog_tags
-from agents.da_current_user import current_user
+from agents.da_current_user import acting_id, current_user
 from agents.da_find_related import evidence_lines, write_find_cards
 from agents.da_group_cards import (
     assign_card,
@@ -560,7 +560,7 @@ def run_action(
                 settings, tab, {**form, "arch_map_remove": True}, note, base_version, active
             )
         if name == ACTION_ALL or name.startswith(ACTION_ONE):
-            text = remove_starter(settings, settings.developer_id, name)
+            text = remove_starter(settings, acting_id(settings), name)
             saved = get_active_version(settings.db_path)
             notice = [message_notice(text, color="green")]
             return _content(settings, tab, saved, notice=notice), False
@@ -690,7 +690,7 @@ def _suggest_action(
     state: str = "",
 ):
     """Create and assign, Assign to, Reject and Remove on a new-capability suggestion card (S4)."""
-    admin = settings.developer_id
+    admin = acting_id(settings)
     links = {s.name: s for s in group_suggestions()}  # Fix G6: "Suggested from code links" cards
     if name == Q_SG_REMOVE:  # `key` is the program's path; state says which kind of card
         owner = next((n for n, s in links.items() if key in s.modules), None)
@@ -755,12 +755,12 @@ def _advice_action(settings: Settings, name: str, uid: str, notes: dict, base_ve
     typed = {f: notes.get(f"{uid}|{f}", "") for f in ("when", "suggest", "why", "trade_off")}
     if name == Q_ADV_DISMISS:
         reason = notes.get(f"{uid}|reason", "")
-        done = dismiss_suggestion(settings, key, reason, settings.developer_id)
+        done = dismiss_suggestion(settings, key, reason, acting_id(settings))
         text = "Dismissed. This suggestion stays hidden for 90 days." if done else (
             "That suggestion is not open any more."
         )
         return _queue_tab(settings, notice=[message_notice(text, color="green" if done else "red")])
-    result = accept_suggestion(settings, key, typed, settings.developer_id, base_version)
+    result = accept_suggestion(settings, key, typed, acting_id(settings), base_version)
     if result.kind == RESULT_SAVED:
         text = f"Accepted as {result.message}. The rulebook is now v{result.version_number}."
         return _queue_tab(settings, notice=[message_notice(text, color="green")])
@@ -776,20 +776,20 @@ def _ai_action(
     if name == Q_AI_ALL:
         return _queue_tab(settings, ai_confirm=True)
     if name == Q_AI_REJECT:
-        reject_card(path, who=settings.developer_id)
+        reject_card(path, who=acting_id(settings))
         return _queue_tab(settings, notice=[message_notice("Rejected.", color="green")])
     if name == Q_AI_RETRY:
         policy = get_active_version(settings.db_path).rulebook.policy
-        done, text = retry_one(policy, settings, path, settings.developer_id)
+        done, text = retry_one(policy, settings, path, acting_id(settings))
         notice = message_notice(text, color="green") if done else message_notice(text)
         return _queue_tab(settings, notice=[notice])
     if name == Q_AI_ALL_DO:
-        result = approve_all_high(settings, settings.developer_id, base_version)
+        result = approve_all_high(settings, acting_id(settings), base_version)
     else:
         target = cap if name == Q_AI_APPROVE else (picks.get(path) or "")
         if not target:
             return _queue_tab(settings, notice=[message_notice("Choose a capability first.")])
-        result = approve_card(settings, path, target, settings.developer_id, base_version)
+        result = approve_card(settings, path, target, acting_id(settings), base_version)
     return _ai_result(settings, result)
 
 
@@ -845,7 +845,7 @@ def _bulk_action(settings: Settings, name: str, action: dict, picks: dict, base_
         return _queue_tab(settings, notice=[message_notice(text)])
     if name == Q_BULK_ASK:
         return _queue_tab(settings, review={**review, "bulk": {"kind": kind, "target": target}})
-    admin = settings.developer_id  # Q_BULK_DO
+    admin = acting_id(settings)  # Q_BULK_DO
     cleared = {**review, "selected": [], "bulk": None}
     if kind == BULK_REJECT:
         reject_cards(open_selected, who=admin)
@@ -893,13 +893,13 @@ def _run_queue_action(settings, action, picks, notes, base_version, review):
         reject_also(uid)
         return _queue_tab(settings, notice=[message_notice("Rejected.", color="green")])
     if name == Q_ALSO_ADD:
-        result = approve_also(settings, uid, action["cap"], settings.developer_id, base_version)
+        result = approve_also(settings, uid, action["cap"], acting_id(settings), base_version)
         return _ai_result(settings, result)
     if name in (Q_SG_OPEN, Q_SG_SAVE, Q_SG_ASSIGN, Q_SG_REJECT, Q_SG_REMOVE):
         return _suggest_action(settings, name, uid, picks, notes, base_version, action["state"])
     if name == Q_SUGGEST:
         policy = get_active_version(settings.db_path).rulebook.policy
-        started, text = start_suggest(policy, settings, settings.developer_id)
+        started, text = start_suggest(policy, settings, acting_id(settings))
         notice = message_notice(text, color="green") if started else message_notice(text)
         return _queue_tab(settings, notice=[notice])
     if name == Q_FIND:
@@ -917,7 +917,7 @@ def _run_queue_action(settings, action, picks, notes, base_version, review):
             FIND_RESULT.reset(token)
     if name == Q_RECHECK:
         policy = get_active_version(settings.db_path).rulebook.policy
-        started, text = start_recheck(policy, settings, settings.developer_id)
+        started, text = start_recheck(policy, settings, acting_id(settings))
         notice = message_notice(text, color="green") if started else message_notice(text)
         return _queue_tab(settings, notice=[notice])
     if name == Q_SHOW_RESOLVED:
@@ -942,13 +942,13 @@ def _find_related(settings: Settings, capability: str) -> dict:
         return {"line": find_job_text(), "cards": 0}
     capabilities = get_active_version(settings.db_path).rulebook.policy.capabilities
     result = write_find_cards(
-        load_graph(index_dir()), capability, list(capabilities), settings.developer_id)
+        load_graph(index_dir()), capability, list(capabilities), acting_id(settings))
     return {"line": result["line"], "cards": result["cards"]}
 
 
 def _reject(settings: Settings, uid: int):
     """Reject: the file belongs in no capability. Closes the row; a later change reopens it."""
-    result = resolve_row(settings, uid, "rejected", "", settings.developer_id)
+    result = resolve_row(settings, uid, "rejected", "", acting_id(settings))
     if result.kind == "resolved":
         return _queue_tab(settings, notice=[message_notice("Rejected.", color="green")])
     return _queue_tab(settings, notice=[problem_notice(result.problems or [result.message])])
@@ -1004,7 +1004,7 @@ def _apply_resolve(settings: Settings, action: dict, note: str, base_version: in
         action["uid"],
         action["state"],
         action["cap"],
-        settings.developer_id,
+        acting_id(settings),
         add_pattern=action["action"] == Q_APPLY_PATTERN,
         note=note,
         base_version=base_version,
@@ -1045,7 +1045,7 @@ def _index_source_changed(before, after) -> bool:
 
 def rebuild_action(settings: Settings, button: str | None):
     """Rebuild index clicks. Returns (modal opened, status line). Only Rebuild starts a job."""
-    if not is_admin(settings, settings.developer_id):
+    if not is_admin(settings, acting_id(settings)):
         raise PreventUpdate
     if button == REBUILD_STOP:
         job.request_stop()  # checked between pieces; the old index and tags stay
@@ -1053,7 +1053,7 @@ def rebuild_action(settings: Settings, button: str | None):
         policy = get_active_version(settings.db_path).rulebook.policy
         started, message = start_rebuild(
             policy,
-            settings.developer_id,
+            acting_id(settings),
             provider=settings.llm_provider,
             settings=settings,
             mode="full" if button == REBUILD_FULL_CONFIRM else "delta",
@@ -1124,7 +1124,7 @@ def _save(settings, tab, form, note, base_version, active):
     if tab in (TAB_UI, TAB_CODING):  # Upgrade H D1: these two tabs make a draft, not a version
         return check_impact(settings, tab, form, note, base_version, active, _content)
     base_number = base_version or active.version_number
-    result = save_from_form(settings.db_path, tab, form, base_number, settings.developer_id, note)
+    result = save_from_form(settings.db_path, tab, form, base_number, acting_id(settings), note)
     if result.kind == RESULT_SAVED:
         saved = get_active_version(settings.db_path)
         open_lines = open_request_lines(settings.db_path, saved.version_number)
@@ -1205,13 +1205,13 @@ def _undo(settings: Settings, number: int, note: str | None):
         return history_content(settings, notice=[notice], selected=number)
     try:
         version = restore_version(
-            settings.db_path, number - 1, settings.developer_id, note or f"Undo v{number}"
+            settings.db_path, number - 1, acting_id(settings), note or f"Undo v{number}"
         )
     except RulebookError as error:
         notice = message_notice(str(error), color="red")
         return history_content(settings, notice=[notice], selected=number)
     add_admin_event(
-        "version_undone", settings.developer_id,
+        "version_undone", acting_id(settings),
         f"undo_of: {number}, saved as v{version.version_number}",
     )  # fmt: skip
     return history_content(settings, notice=[saved_notice(version.version_number, [])])
@@ -1219,7 +1219,7 @@ def _undo(settings: Settings, number: int, note: str | None):
 
 def _restore(settings: Settings, number: int, note: str | None):
     try:
-        version = restore_version(settings.db_path, number, settings.developer_id, note or "")
+        version = restore_version(settings.db_path, number, acting_id(settings), note or "")
     except RulebookError as error:
         # The Phase 1 refusal text, shown as it is.
         notice = message_notice(str(error), color="red")
@@ -1309,7 +1309,7 @@ def installed_list_action(settings: Settings, query, again: bool):
     from agents.da_installed_packages import check_again, installed_packages
     from layouts.da_admin_coding_tab import installed_view
 
-    if not is_admin(settings, settings.developer_id):
+    if not is_admin(settings, acting_id(settings)):
         raise PreventUpdate
     found = check_again(settings) if again else installed_packages(settings)
     return installed_view(found, query or "")
@@ -1338,14 +1338,14 @@ def _register_installed(app) -> None:
 
 def sonar_refresh_action(settings: Settings, clicks):
     """Admin only. The message says saved, or why not; the old list stays on any error."""
-    if not clicks or not is_admin(settings, settings.developer_id):
+    if not clicks or not is_admin(settings, acting_id(settings)):
         raise PreventUpdate
     return refresh_snapshot(settings)
 
 
 def refresh_overview(settings: Settings, tab: str | None):
     """A save on another tab changes the areas and the list, so redraw when the tab opens."""
-    if tab != TAB_OVERVIEW or not is_admin(settings, settings.developer_id):
+    if tab != TAB_OVERVIEW or not is_admin(settings, acting_id(settings)):
         raise PreventUpdate
     content = overview_content(settings)
     if content is None:
@@ -1354,7 +1354,7 @@ def refresh_overview(settings: Settings, tab: str | None):
 
 
 def change_window(settings: Settings, window: str):
-    if not is_admin(settings, settings.developer_id):
+    if not is_admin(settings, acting_id(settings)):
         raise PreventUpdate
     return health_content(settings, window)
 
@@ -1362,14 +1362,14 @@ def change_window(settings: Settings, window: str):
 def stopped_action(settings: Settings, triggered: dict, notes: dict[str, str]):
     """Fix G5: Release or Keep stopped, then the Needs attention list again (with the reason if
     the release was refused). Admin only."""
-    if not is_admin(settings, settings.developer_id):
+    if not is_admin(settings, acting_id(settings)):
         raise PreventUpdate
     rid, message = triggered["rid"], ""
     try:
         if triggered["action"] == "release":
-            release(settings, rid, settings.developer_id, notes.get(rid, ""))
+            release(settings, rid, acting_id(settings), notes.get(rid, ""))
         else:
-            keep_stopped(settings, rid, settings.developer_id, notes.get(rid, ""))
+            keep_stopped(settings, rid, acting_id(settings), notes.get(rid, ""))
     except ReleaseError as error:
         message = str(error)
     return _attention_list(build_overview(settings).attention, message)
@@ -1414,14 +1414,14 @@ def _register_overview(app) -> None:
         triggered = ctx.triggered_id
         if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
             raise PreventUpdate
-        if not is_admin(settings, settings.developer_id):
+        if not is_admin(settings, acting_id(settings)):
             raise PreventUpdate
         return triggered["tab"]
 
 
 def filtered_catalog(settings: Settings, search: str | None, missing_backup: bool | None):
     """The read-only catalog list for the search box and the Missing backup chip."""
-    if not is_admin(settings, settings.developer_id):
+    if not is_admin(settings, acting_id(settings)):
         raise PreventUpdate
     policy = get_active_version(settings.db_path).rulebook.policy
     paths = module_paths(policy.index_folder_scope)
@@ -1443,7 +1443,7 @@ def catalog_search(settings: Settings, search: str | None, missing_backup: bool 
 
 def catalog_for_module(settings: Settings, path: str):
     """A clicked result: the table shows only the capability that holds this module."""
-    if not is_admin(settings, settings.developer_id):
+    if not is_admin(settings, acting_id(settings)):
         raise PreventUpdate
     policy = get_active_version(settings.db_path).rulebook.policy
     paths = module_paths(policy.index_folder_scope)
@@ -1452,7 +1452,7 @@ def catalog_for_module(settings: Settings, path: str):
 
 def pick_rule(settings: Settings, rule_id: str):
     """The Coding standards rule list and card with `rule_id` selected (L3, read view only)."""
-    if not is_admin(settings, settings.developer_id):
+    if not is_admin(settings, acting_id(settings)):
         raise PreventUpdate
     rules = get_active_version(settings.db_path).rulebook.rules
     cited = cited_counts(settings.db_path)
@@ -1466,7 +1466,7 @@ def pick_rule(settings: Settings, rule_id: str):
 
 def open_coding_edit(settings: Settings):
     """The golden card's Change button: the same as Edit on the Coding standards tab."""
-    if not is_admin(settings, settings.developer_id):
+    if not is_admin(settings, acting_id(settings)):
         raise PreventUpdate
     action = {"type": "adm-act", "action": ACTION_EDIT}
     content, _editing = run_action(settings, TAB_CODING, action, {}, "", None)
@@ -1476,7 +1476,7 @@ def open_coding_edit(settings: Settings):
 def codes_for_modules(settings: Settings, modules: list, codes: list) -> list:
     """The code box of each golden row after a module pick: a blank box gets the module's first
     lines; a box with code in it is left alone (also when the form is just drawn)."""
-    if not is_admin(settings, settings.developer_id):
+    if not is_admin(settings, acting_id(settings)):
         raise PreventUpdate
     scope = get_active_version(settings.db_path).rulebook.policy.index_folder_scope
     return [
@@ -1526,7 +1526,7 @@ def modules_table_for(
     settings: Settings, target, search, unassigned, show_summary, picked, select_all=False
 ):
     """The Add modules table for the pop-up's filters (Fix G4 L3)."""
-    if not is_admin(settings, settings.developer_id):
+    if not is_admin(settings, acting_id(settings)):
         raise PreventUpdate
     policy = get_active_version(settings.db_path).rulebook.policy
     paths = module_paths(policy.index_folder_scope)
@@ -1643,7 +1643,7 @@ def _register_history(app) -> None:
         triggered = ctx.triggered_id
         if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
             raise PreventUpdate
-        if not is_admin(settings, settings.developer_id):
+        if not is_admin(settings, acting_id(settings)):
             raise PreventUpdate
         data = impact_download(settings, triggered["report"])
         if data is None:
@@ -1660,7 +1660,7 @@ def _register_history(app) -> None:
         triggered = ctx.triggered_id
         if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
             raise PreventUpdate
-        if not is_admin(settings, settings.developer_id):
+        if not is_admin(settings, acting_id(settings)):
             raise PreventUpdate
         found = summary_pdf(settings.db_path, triggered["version"])
         if found is None:
@@ -1675,7 +1675,7 @@ def _register_history(app) -> None:
     def refresh_on_open(tab):
         # A save on another tab adds a version, so rebuild the timeline whenever the tab opens.
         settings = get_admin_settings()
-        if tab != TAB_HISTORY or not is_admin(settings, settings.developer_id):
+        if tab != TAB_HISTORY or not is_admin(settings, acting_id(settings)):
             raise PreventUpdate
         return history_content(settings)
 
@@ -1690,7 +1690,7 @@ def _register_history(app) -> None:
         triggered = ctx.triggered_id
         if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
             raise PreventUpdate
-        if not is_admin(settings, settings.developer_id):
+        if not is_admin(settings, acting_id(settings)):
             raise PreventUpdate
         picks = {item["id"]["name"]: item.get("value") for item in ctx.states_list[0]}
         return run_history_action(settings, triggered, picks.get("note"))
@@ -1844,7 +1844,7 @@ def locks_now(own: tuple) -> list:
 
 def stop_from_bar(settings: Settings):
     """Stop on the bar asks the job to end (checked between items); admin only."""
-    if not is_admin(settings, settings.developer_id):
+    if not is_admin(settings, acting_id(settings)):
         raise PreventUpdate
     job.request_stop()
     return bars_now()[0]
@@ -1856,7 +1856,7 @@ def redraw_after_job(settings: Settings, data: dict | None, search, missing_back
     only list contents are replaced, so the scroll box stays where it is."""
     if not data or data.get("running") or not data.get("n"):
         raise PreventUpdate
-    if not is_admin(settings, settings.developer_id):
+    if not is_admin(settings, acting_id(settings)):
         raise PreventUpdate
     overview = refresh_overview(settings, TAB_OVERVIEW)
     caps = filtered_catalog(settings, search, missing_backup)
@@ -1978,7 +1978,7 @@ def _register_queue(app) -> None:
         triggered = ctx.triggered_id
         if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
             raise PreventUpdate
-        if not is_admin(settings, settings.developer_id):
+        if not is_admin(settings, acting_id(settings)):
             raise PreventUpdate
         picks, notes = queue_inputs_from_states(ctx.states_list)
         review = review_from_states(ctx.states_list)
@@ -2032,7 +2032,7 @@ def _register_tab(app, tab: str) -> None:
         # Buttons that were just drawn also "trigger"; a real click has a click count.
         if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
             raise PreventUpdate
-        if not is_admin(settings, settings.developer_id):
+        if not is_admin(settings, acting_id(settings)):
             raise PreventUpdate
         # ctx.states_list holds, per State, a list of {"id", "property", "value"} entries.
         cell_states, field_states, switch_states, _base, mod_states, *upload_states = (
@@ -2044,7 +2044,7 @@ def _register_tab(app, tab: str) -> None:
             for c, f in zip(*upload_states, strict=True)
         ]
         when = format_singapore_time(sgt())
-        form = with_map_upload(form, uploads, settings.developer_id, when)
+        form = with_map_upload(form, uploads, acting_id(settings), when)
         inputs = {item["id"]["name"]: item.get("value") for item in mod_states}
         content, editing = run_action(settings, tab, triggered, form, note, base_version, inputs)
         return (content, *tabs_disabled(tab if editing else None))
