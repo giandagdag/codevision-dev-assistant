@@ -213,6 +213,19 @@ Unlisted items count as stays. Listed items that do not exist: the clash card an
   `test_da_[g-q]*` 1188 pass; batch 5 `test_da_[r-z]*` + `test_d[!a]*` 1823 pass (the patterns
   `test_[!d]*` and `test_da[!_]*` match no files, so pytest refused them; left out). Ruff clean.
   Smoke check passed (42 items).
+- #192 ANSWERED Option A on all four (Gian, 20 Dec 12:17): the two reverse moves are built in step
+  5, the gate input in step 6, the new card and the Refine box as editor in steps 3 and 4, and
+  an Understand-decision clash shows only Change the decision (built in step 3).
+- Step 3 (C1, the clash card), as built: the "card" is the Approach button bar (note + buttons), the
+  place every Approach button already lives; no new layout file. `Clash` model and
+  `ApproachView.clash` / `can_change_criterion` (da_approach_models.py), `decision_clashes` (da_approach_checks.py;
+  `decision_conflicts` is built on it, same text), `_clash_offer`, `request_change_decision`,
+  `ask_criterion_change`, `cancel_criterion_question` and the new step `criterion_confirm`
+  (da_approach_flow.py), three keys in `_approach_action` (callbacks) and one note line
+  (da_developer_assistant_page.py). The confirm is a step with a Cancel button now; "Go back to
+  Understand" is added in step 4 with its action. `tests/test_da_g28_card.py` 12 pass (G28-1,
+  G28-7, G28-8, Understand-decision clash, status limits, Cancel). Approach, G23, G28 and page
+  tests: 439 pass. Ruff clean.
 - Step 2 (C2, the three moves): `CRITERION_CHANGE_MOVES` (da_models.py), `check_status_move(...,
   criterion_change=False)`, `update_request(..., criterion_change=False)`. `tests/test_da_g28_moves.py`
   4 tests (6 cases) pass with status, requests and enhance-model tests: 399 pass. The test that only

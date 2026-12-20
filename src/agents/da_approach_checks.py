@@ -29,6 +29,7 @@ from pydantic_classes.da_approach_models import (
     ApproachReply,
     ApproachState,
     ApproachVersion,
+    Clash,
     GateCheck,
     TestCaseReply,
     TestPlanReply,
@@ -421,8 +422,13 @@ def _decision_result(text: str) -> str:
 
 
 def decision_conflicts(record: RequestRecord, approach: ApproachVersion | None) -> list[str]:
-    """One plain sentence per accepted failure criterion whose quoted result differs from the
-    result a "for all failures" style decision names. Plain code, no AI. Decisions are numbered
+    """One plain sentence per clash: see `decision_clashes`."""
+    return [clash.sentence for clash in decision_clashes(record, approach)]
+
+
+def decision_clashes(record: RequestRecord, approach: ApproachVersion | None) -> list[Clash]:
+    """One clash per accepted failure criterion whose quoted result differs from the result a
+    "for all failures" style decision names. Plain code, no AI. Decisions are numbered
     DD-1.. over the Understand decisions first, then the Approach ones.
     Approved by Gian on #175 (Option B): a request whose approach version was saved before G23
     went live (or has no saved date) is never checked, so an old request is not blocked."""
@@ -432,6 +438,7 @@ def decision_conflicts(record: RequestRecord, approach: ApproachVersion | None) 
     # Approach decisions are DD-1.. on every other screen; the Understand ones get their own label
     labelled = [(f"Understand decision {n}", d) for n, d in enumerate(record.decisions, 1)]
     labelled += [(f"DD-{n}", d) for n, d in enumerate(approach.decisions if approach else [], 1)]
+    approach_labels = {label for label, _d in labelled if label.startswith("DD-")}
     found = []
     for label, d in labelled:
         # the trigger words may sit in the question; the result is read from the choice only
@@ -446,8 +453,16 @@ def decision_conflicts(record: RequestRecord, approach: ApproachVersion | None) 
             expected = (quoted.group(1) or quoted.group(2)).strip()
             if expected.lower().rstrip(".") != result.lower().rstrip("."):
                 found.append(
-                    f"{label} says every failure prints {result}, but "
-                    f"{criterion.id} expects '{expected}'."
+                    Clash(
+                        decision_label=label,
+                        decision_text=d.choice,
+                        criterion_id=criterion.id,
+                        from_approach=label in approach_labels,
+                        sentence=(
+                            f"{label} says every failure prints {result}, but "
+                            f"{criterion.id} expects '{expected}'."
+                        ),
+                    )
                 )
     return found
 

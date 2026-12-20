@@ -189,6 +189,7 @@ APPROACH_NOTES: dict[str, str] = {
     "choices": "Choose an option to continue, or type your own answer",
     "review": "Review the Approach tab, then choose how to continue",
     "limit_reason": "Type a reason to accept this many files, or choose another option",
+    "criterion_confirm": "Go back to Understand to change the criterion, or cancel",
     "tests_pending": "The Tester has not written the test plan yet",
     "tests": "Review the test plan, then choose how to continue",
     "case_check": "Keep this test case or discard it",
