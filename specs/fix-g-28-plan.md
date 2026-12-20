@@ -264,6 +264,12 @@ Unlisted items count as stays. Listed items that do not exist: the clash card an
   `test_the_new_approach_needs_a_new_accept_and_clears_the_marker` (G28-5); G28, card, moves and
   revision tests 46 pass; ruff clean. The full path test and the Discover-again path through
   `_findings_ok` are not yet tested end to end (step 8).
+- Step 8 (old data, G28-10): `tests/test_da_g28_old_data.py` 1 pass (a pre-G28 refine state row
+  without `criterion_change` reads back as None; the card shows; the change starts). Not added to
+  the shared pack (its row needs a hand-made clash world, which the pack cannot build).
+  Full batches after step 8, 20 Dec: batch 1 727 pass; batch 2 925 pass, 1 skip; batch 3 hit the
+  time limit at 97% (all passing so far); it must be split `[b-d]` and `[e-f]` and re-run.
+  Batches 4 and 5, ruff and smoke: not yet run. Code review: not yet started.
 - Step 1 characterisation `tests/test_da_g28_baseline.py`: 5 pass (three moves refused, DD-2 vs
   AC-2 text, review step buttons). The "confirm_revision always hands to Discover" pin was left
   out: it needs a whole Refine run and step 6 tests it from the other side.
