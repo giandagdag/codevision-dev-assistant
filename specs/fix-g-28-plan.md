@@ -207,4 +207,12 @@ Unlisted items count as stays. Listed items that do not exist: the clash card an
   (checked in step 6).
 
 ## Results
-(filled in as steps finish)
+- Plan review: round 1 six Must fix (answered, issue #192 opened), round 2 approved (0 Must fix).
+- Step 1 baseline on the untouched branch, 20 Dec: batch 1 `tests/ops` 727 pass; batch 2
+  `test_da_a*` 925 pass, 1 skip; batch 3 `test_da_[b-f]*` 1036 pass, 2 xpass; batch 4
+  `test_da_[g-q]*` 1188 pass; batch 5 `test_da_[r-z]*` + `test_d[!a]*` 1823 pass (the patterns
+  `test_[!d]*` and `test_da[!_]*` match no files, so pytest refused them; left out). Ruff clean.
+  Smoke check passed (42 items).
+- Step 1 characterisation `tests/test_da_g28_baseline.py`: 5 pass (three moves refused, DD-2 vs
+  AC-2 text, review step buttons). The "confirm_revision always hands to Discover" pin was left
+  out: it needs a whole Refine run and step 6 tests it from the other side.
