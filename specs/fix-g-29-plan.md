@@ -487,3 +487,8 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   Dash app); `/change-password` needs a session on GET and POST (stricter than S-1); the test
   "a plain `create_app()` with the fixture undone is guarded" moves to step 6, where `create_app`
   is wired.
+- Step 5 (21 Dec): built. `tests/test_da_g29_sign_in_pages.py` 8 pass (with the 10 session tests: 18);
+  ruff clean. Pages are registered by `register_sign_in_pages(server, settings)` (called next to
+  `install_sign_in` in step 6, not from inside it). The rule-list test mounts a real Dash app on
+  the server and checks every rule. Request-sent and forced-change messages are draft wording
+  (issue #194 Q2). Sign out refuses a forged token quietly (no sign-out, back to `/`).
