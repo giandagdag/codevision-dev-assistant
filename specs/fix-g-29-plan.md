@@ -16,6 +16,11 @@ Gian's rule: do not break anything; when unsure, stop and ask.
   `main()` calls it with the default. README work wiring (`README.md:755-758`,
   `docs/build-work-test.md:141-151`) registers callbacks into CodeVision's own app: those callbacks
   call `current_user()`, which is strict by default, so they refuse with no session.
+- **Switch wording, once:** the conftest fixture sets `SIGN_IN_OFF_FOR_TESTS = True`, and the
+  `before_request` guard, the layout function (D3c) and `current_user()` all read that switch
+  when a request arrives. With it True, a test client call to `/` is served as today (no
+  redirect); `install_sign_in` still registers the guard, so a test that sets it False gets the
+  real guard. Where D1 says "turns the guard off", it means this.
 - **D2. A module switch `SIGN_IN_OFF_FOR_TESTS` in `da_current_user.py`, default False (strict).**
   The autouse conftest fixture sets it True and resets it after each test. True: `current_user()`
   returns `{"lan_id": settings.developer_id, "name": settings.developer_id, "role":
@@ -131,8 +136,11 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   still green.
 
 ### Step 3. Accounts table and account rules (L-1, L-3 rules, L-4, L-6, S-4, S-6)
-- Touch: new `src/db_table_functions/db_tbl_da_accounts.py` (CREATE TABLE IF NOT EXISTS, called
-  where the other tables are created in `da_db.py`: one added call), new `src/agents/da_accounts.py`
+- Touch: new `src/db_table_functions/db_tbl_da_accounts.py` (CREATE TABLE IF NOT EXISTS in its own
+  `ensure_accounts_table(conn)`, the same pattern as `ensure_audit_table`
+  (`db_tbl_da_audit.py:186`); `da_db.py` has no table list, so no existing function changes and
+  the new ensure call is made by `da_accounts.py` before each read or write), new
+  `src/agents/da_accounts.py`
   (validate fields, request account, sign-in check with lock and same message, approve, reject,
   unlock, disable, enable, reset password, change password, edit; first-click-wins A-6).
 - Audit through `add_audit_event` with the new event names; no password anywhere (D5).
@@ -179,7 +187,8 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   use) and `src/layouts/da_inbox_page.py` (line 165, `NOT_SENIOR_MESSAGE` use): both draw the
   no-access card and audit `access_denied`.
 - Callers: `create_app`: `da_home_web_server.py:231` (`main`, uses the default, now guarded) and
-  tests (`tests/conftest.py:1`, 30 test files, they run with the fixture switch). `as_user`,
+  tests (30 test files, the `*_browser.py` files and `test_da_home_web_server.py`; `tests/conftest.py:49`
+  only mentions it in a docstring; they run with the fixture switch). `as_user`,
   `keep_as`: `da_home_web_server.py:135` only in `src/`; tests `tests/test_da_home_web_server.py`
   and `tests/test_da_inbox.py` assert the `?as=` behaviour; Z4 allows editing them only where the
   spec changes that exact behaviour: S-5 "The `?as=` switch is gone" and Z-4. Each edited
@@ -234,7 +243,8 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
     `da_admin_draft_callbacks`: `check_impact` (53), `draft_action` (78), `_publish_now` (109),
     `impact_download` (136), `open_draft_for` (142).
   - `da_inbox_page_callbacks.run_senior_action` (223), and the inbox draw function at line 154.
-  - Build at step 8 starts with a grep of `is_admin(settings, settings.developer_id)`: the 31 hits
+  - Build at step 8 starts with a grep of `is_admin(settings, settings.developer_id)`: the 27 hits
+    at df769cf (plus the routing call `da_escalation_routing.py:40`, a different form, left alone)
     are the list; a name found that is not in this list is added here before it is edited.
   - `agents/da_senior_access.py::can_open_inbox` becomes: Admin only. Inbox filter labels become
     "Assigned to me" / "All Admins" (value only, `da_inbox_page.py:111-112`).
@@ -253,7 +263,12 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   (line 770, calls `choose_placement`), `_build_action`,
   `_workspace_action`, `_approach_action`, `start_enhance` (a new request, no check), plus
   `run_refine`, `handle_refine_button`, `handle_conflict_pick`, `handle_add_case`,
-  `handle_describe`, `handle_handoff_button`, `perform_popup`, `handle_workspace_event`.
+  `handle_describe`, `handle_handoff_button`, `perform_popup`, `handle_workspace_event`,
+  `finish_workspace_write` (`da_workspace_callbacks.py:268`, its own callback at 367-378, saves to
+  the request through `save_check`, `save_restore`, `save_write`) and its helpers
+  `_finish_restore_write` (:291) and `_finish_build_write` (:308). A grep of
+  `callbacks/screen_callbacks` for functions that call a `save_*`, `insert_*` or `update_*`
+  request writer runs at the start of step 9; any hit not named here is added here first.
   Refused: nothing changes, audit `access_denied` with the action name.
 - Callers: each function is registered as a Dash callback in its own file and called by tests
   (`test_da_build_callbacks.py`, `test_da_enhance_screen_actions.py`, `test_da_g13_popup_*`); none
@@ -267,6 +282,13 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
 - Touch: `src/layouts/da_lock_buttons.py` (new `lock_for_viewer`, `lock_buttons` untouched), the
   page layout where the request is drawn (banner, chat line "Only <name> can chat on this
   request."), `da_question_popup` draw.
+- Callers: `_draw_page` (`da_developer_assistant_page_callbacks.py:597`, the one place the
+  request page is drawn; it gets the viewer check and calls `lock_for_viewer`, banner and chat
+  line when the viewer is not the owner; owner path unchanged), `_with_popup` (same file:530,
+  popup draw; for a viewer it is drawn disabled), `lock_buttons` (`da_lock_buttons.py`, called
+  from `_draw_page` and the build panel; untouched). Tests that call `_draw_page`
+  (`test_da_g16_blocked_buttons.py`, `test_da_g17_screens.py`, `test_da_question_popup.py`) run as
+  the owner and stay green.
 - Tests: G29-11 walker test: no enabled control except tabs, PDF downloads, view toggles, links.
 - Passes if: green; the owner's page draw is byte-equal to today in a test.
 
@@ -311,8 +333,14 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
 - Touch: audit display helper used by the Audit tab, History, Inbox, PDFs; old-data pack (G12 R1)
   rows; `src/da_smoke_check.py` (signs a test account in; `ops/` untouched); `.env.example`;
   docs line in `README` only if it names `DA_DEVELOPER_ID`.
-  Callers of the audit display: the Audit tab, History, Inbox rows and the PDFs that list audit
-  lines, found by grep of `add_audit_event` readers at build time and listed here.
+  Callers of the audit display (grep of the readers, 20 Dec): `audit_blocks`
+  (`layouts/da_developer_assistant_page.py:1014`, drawn at :856, the locked request's audit
+  lines), `list_audit_events` (`db_tbl_da_audit.py:117`) read in `da_build_flow.py:669`,
+  `da_understand_flow.py:447`, `da_enhance_flow.py:866,887`, `da_safety_release.py:70`,
+  `da_refine_screen.py:298`, `da_smoke_check.py:180,974`. Only display code gets the name
+  (`audit_blocks` and the Admin Audit and History tabs plus the Inbox rows and the PDF writers
+  found by grepping `event_type` / `created_by` in `layouts/` and the PDF files at build time);
+  the logic readers (event_type lookups) are left alone and need no change.
 - Tests: G29-20; W-8 `tests/test_da_g29_audit_names.py`: a LAN ID with an account shows
   "Full name (LAN ID)", `system` and unknown values show as saved.
 
