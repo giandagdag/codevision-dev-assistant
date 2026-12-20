@@ -128,6 +128,75 @@ Unlisted items count as stays. Listed items that do not exist: the clash card an
    before G28 (G28-10). Full 5 batches, ruff, smoke. Then code review (max 3 rounds), PR body in
    `logs/pr-body-phase-g-fix-28.md`, PR with `chief_tick.py pr`.
 
+## Plan review round 1: answers (6 Must fix, 4 Should fix). Questions to Gian: issue #192
+- **M1, two extra moves (WAITING #192 item 1).** The two reverse moves are only built when Gian
+  answers A. Steps 2 and 5 wait; step 2 builds the three spec moves now, and the reverse ones
+  join `CRITERION_CHANGE_MOVES` after the answer. Answer B changes C6 (spec change by Gian).
+- **M5, no card, no editor (WAITING #192 items 3 and 4).** Steps 3 and 4 wait on the answer.
+  Step 1 (baseline) and step 2 (the three moves) do not.
+- **M3, the build gate (WAITING #192 item 2).** Planned change if A: `compute_gate`
+  (da_approach_checks.py:497) gets one more input, `kept_round_covers_request` (bool), read
+  by da_approach_flow.py:1377-1385 from the audit `discover_skipped` (v1, v2) of this request and
+  round. Check 2 then does not fail on `stale_record` when it is True. Callers of `compute_gate`:
+  da_approach_flow.py:765 (passes the default False, no round), :1377 (passes the new value),
+  tests that call it directly (grep in step 6, each keeps the default). Test: skip path, then the
+  gate shows check 2 passed; a v2 with Discover run again needs no audit.
+- **M2, `_context` needs an accepted approach.** `da_refine_lanes._context` (:727) raises when
+  `accepted_approach_version` is 0, which is the case at a clash. Change: a new keyword
+  `latest_approach=False`; when True it uses the newest saved approach version. Only `revise`
+  (:356) passes it, and only when the Refine state has `criterion_change`. Callers of `_context`
+  (all keep the default): da_refine_lanes.py:356 (changed), :724 (via `_read_context`, :220 and
+  da_refine_explain.py:77), da_refine_bug.py:291, da_refine_describe.py:44. The check
+  `check_record` (:489) does not use `_context`. Test: `revise` with no accepted approach and
+  `criterion_change` set works; without the marker it still raises.
+- **M4, one C5 function for both C4 branches.** `start_revision_approach`
+  (da_refine_revision.py:140) makes `version + 1` with `decisions` passed in and `source="revision"`,
+  and moves to APPROACH_PROPOSED. C5 reuses that pattern in one function
+  `start_criterion_approach` (da_criterion_change.py). Both branches end at it: the skip path
+  calls it from DISCOVERY_CONFIRMED; the Discover-again path calls it after Discover's own
+  confirm (the Refine steps `req_findings` then `req_approach` call `start_revision_approach`
+  today, so for a criterion change the Refine step `req_approach` calls the new function instead,
+  chosen by `criterion_change` being set). It passes `decisions = old state decisions minus the
+  clashing DD`, keeps `approach_version + 1`, resets `ApproachState` the way
+  `start_revision_approach` does (`step`, `pending_choices`, `limit_reason`, `open_item`, and
+  `accepted_approach_version = 0` so a new Accept and a new test plan are needed). The clashing
+  decision is asked again because it is missing from `decisions`, so the Generator must raise it
+  as a design choice; the Generator prompt gets one line telling it that decision is open. A
+  test plan row is written by the existing Accept step, so the old test plan stays as the older
+  `plan_version` (nothing deleted). `start_approach` (:248) is not used and not changed.
+  Callers: da_refine_revision.py:177-179 pattern (untouched), the Refine screen step
+  `req_approach` (da_refine_actions.py, found in step 7, one branch added).
+- **M6, callers named.** Step 3: the Approach panel is `da_approach_panel.approach_panel`
+  (da_approach_panel.py:58) fed by `get_approach_view` (da_approach_flow.py:737, view built at
+  :776 from `_screen_for`, :1462). New field `ApproachView.clash` (default None); callers of
+  `get_approach_view` read other fields and are unchanged (da_developer_assistant_page_callbacks.py
+  :627, :670, :767, :908, :1069; da_inbox_page_callbacks.py:198; da_smoke_check.py:911). The two
+  buttons route through `_approach_action` (callbacks :1062). Step 4 (panel picker): found by
+  reading `_approach_bar` (da_developer_assistant_page.py:1201) and the callbacks at :627 and
+  :670, written in the plan before code. `RefineState` field: its own step, below.
+  `RefineState` callers that read or save it: db_tbl_da_refine.py:162 and :173,
+  da_build_loop.py:444, :1600, :1637, da_refine_actions.py:188, da_refine_approach.py:93-144,
+  da_refine_flow.py:154-156, da_refine_hooks.py:70, :90, :115, :190. A new field with a default
+  changes none of them; step 4a proves it with a test that loads a saved state without the
+  field.
+- **S, `update_request` callers (Should fix).** The default keyword leaves all 19 call sites
+  unchanged; a grep test in step 2 lists the files that pass `criterion_change=True` (only
+  da_criterion_change.py) and fails when another appears.
+- **S, state reset (Should fix).** Both cancel (step 5) and the end of C5 (step 7) set the
+  Refine step back to `start` and `criterion_change` to None. A test runs a normal Refine after
+  a build once the change was cancelled, and after it was confirmed.
+- **S, box text (Should fix).** The pre-filled "Change AC-2 to: <text>" is saved as
+  `pending_feedback`; the developer's edited text replaces it (the box is the only input, as in
+  Refine's req_revise). `revise` reads `pending_feedback` plus a correction as today, so the
+  editing rule stays the lane's own.
+- **S, Understand decision (Should fix).** Now question 4 in #192.
+- **Step 4a (new).** `RefineState.criterion_change` field and `CriterionChange` model in
+  da_refine_models.py; test: a state saved without the field loads with None; nothing else.
+  Commit "G28 step 4" together with step 4 (same commit, tests in the same file) to keep the
+  count of steps at 8.
+- FYI: READY_TO_BUILD with a clash is almost unreachable (the accept block stops it); the status
+  check stays, and the test for it builds the state by hand.
+
 ## Known risks (said now)
 - Step 4 depends on how the page picks the Refine panel. If it cannot show the lane under
   CLARIFICATION without a change to the Understand screen beyond the spec's list, I stop and write
