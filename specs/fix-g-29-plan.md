@@ -59,9 +59,18 @@ Gian's rule: do not break anything; when unsure, stop and ask.
   `who` keeps the display words, `lan_id` holds the acting LAN ID (or `system`, or the LAN ID that
   tried a sign-in), and `text` carries the target (for example the LAN ID approved, the request
   ID, the action name or address for `access_denied`). No password, hash or setup code in any of
-  them (D5). Callers of `add_admin_event`: `agents/da_admin_index.py`-side rollback and tag
-  restore callers (grep at build time; none changes, the new argument is optional); tests
-  `tests/test_da_admin_audit*.py` (grep at build time) stay green. Limit: the file is
+  them (D5). Callers of `add_admin_event` (grep, 20 Dec; none changes, the new argument is last
+  and optional, and two callers pass `directory` and `now` by position, which stays valid):
+  `da_advice_decisions.py:52,94`, `da_find_related.py:283`, `da_index_rollback.py:51`,
+  `da_rule_publish_now.py:70`, `da_rule_draft.py:146`, `da_rule_publish.py:75`,
+  `da_rule_impact_job.py:266,295`, `da_safety_release.py:101,114`, `da_tag_versions.py:132`,
+  `da_admin_page_callbacks.py:1204`; test caller `tests/test_da_g_review_fixes.py:67`. Readers of
+  the file (`read_admin_events`, unchanged) are in 27 files, among them `da_advice_suggestions.py`
+  and the tests `test_da_g14_*`, `test_da_admin_undo_screen.py`, `test_da_tag_versions.py`,
+  `test_da_safety_release.py`, `test_da_rule_publish.py`, `test_da_rule_impact_job.py`,
+  `test_da_rule_draft.py`, `test_da_index_rollback.py`, `test_da_advice_decisions.py`,
+  `test_da_admin_draft_screen.py`, `test_da_admin_builds_panel.py`, `test_da_g11_find_cards.py`;
+  they read old-shape rows and stay green. There is no `tests/test_da_admin_audit*.py`. Limit: the file is
   read-then-rewritten with no lock, the same as today; two events in the same instant could lose
   one. Accepted, written as a risk in the PR body.
   **Effect on the spec, flagged for the code review:** "audit" in L-3, L-4, L-6, L-7, L-8, A-2, R-5,
@@ -325,17 +334,21 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
 - Touch: `src/layouts/da_lock_buttons.py` (new `lock_for_viewer`, `lock_buttons` untouched), the
   page layout where the request is drawn (banner, chat line "Only <name> can chat on this
   request."), `da_question_popup` draw.
-- Callers: `lock_buttons` is called from `_show_page`
-  (`da_developer_assistant_page_callbacks.py:511-517`, the place the request page is drawn when
-  the AI is still working; the call is at line 517) and from the build panel; `lock_buttons` stays
-  untouched. The viewer check and `lock_for_viewer`, the banner and the chat line are added where
-  the request page is drawn: `_show_page` (line 511) and `_draw_page` (line 597) are both read at
-  build time and the viewer check goes into each place that returns a request page (a grep of
-  `lock_buttons(` and of the page builders in that file runs first and the result is written
-  here). `_with_popup` (same file:530, popup draw; for a viewer it is drawn disabled). Owner path
-  unchanged. Tests that call `_show_page` or `_draw_page`
-  (`test_da_g16_blocked_buttons.py`, `test_da_g17_screens.py`, `test_da_question_popup.py`) run as
-  the owner and stay green.
+- Callers (grep, 20 Dec). `lock_buttons` (`da_lock_buttons.py:22`, recursive at 28 and 32): in
+  `src/` it is imported by `da_developer_assistant_page_callbacks.py:167` and called once, at
+  `:517` inside `_show_page`; the build panel does not call it (`da_build_panel.py:14` imports only
+  `explain_disabled`). Tests: `test_da_ai_lock.py:13,64` and `test_da_refine_describe.py:11,83`
+  call it directly. `lock_buttons` stays untouched, so those need no change.
+  `_show_page` (`:511`) is called once, at `:473`; it calls `_draw_page` (`:512`). `_draw_page`
+  (`:597`) has the two `_with_popup` returns (`:621`, `:677`). The viewer check, `lock_for_viewer`,
+  the banner and the chat line go in `_show_page` after `_draw_page` returns (one place), so
+  every request page is covered; `_with_popup` (`:530`) gets the viewer flag for the disabled
+  popup. Test callers: `_draw_page` in `test_da_g12_old_data.py:40,77` (and monkeypatched at `:52`,
+  `test_da_g12_w41_orders_browser.py:101-110`), `test_show_page_draws_home_new_and_one_request` in
+  `test_da_developer_assistant_page_callbacks.py:87` (through the registered callback),
+  `_with_popup` in `test_da_f1_decision_popup.py:83,152,166`, `test_da_question_popup.py:10,144`,
+  `test_da_understand_answers.py:192`. All run as the owner (test switch) and need no change; the
+  owner's draw stays byte-equal (checked by the step test).
 - Tests: G29-11 walker test: no enabled control except tabs, PDF downloads, view toggles, links.
 - Passes if: green; the owner's page draw is byte-equal to today in a test.
 
@@ -360,10 +373,17 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
 ### Step 13. Inbox account cards and Overview rows (A-5, A-10)
 - Touch: `agents/da_inbox.py`, `layouts/da_inbox_page.py`, `da_inbox_page_callbacks.py`, Overview
   rows in `agents/da_admin_overview*.py` and its layout.
-  Callers: `da_inbox.py::inbox_rows` (line 112), `get_inbox_row` (line 135) and `banner_text`
-  (line 87), read by `da_inbox_page_callbacks.py` (imports at lines 23-24, uses at 167 and 283),
-  `da_senior_reopen.py:7,39` (`get_inbox_row`, unchanged), `tests/test_da_inbox.py:16,140-142`
-  (`banner_text`, unchanged) and
+  Callers (grep, 20 Dec): `da_inbox.py::inbox_rows` (line 112): `da_inbox_page_callbacks.py:25`
+  (import), `:164`; `da_smoke_check.py:35,802` (step 8 and 15: `smoke-senior` becomes an Admin);
+  tests `test_da_inbox.py:17,202-232`, `test_da_g13_package.py:10,74-75` (user `boss-01`, a
+  senior-only user: add `admin_ids` to that test's settings once step 8 makes the Inbox
+  Admin-only, named here under Z4, A-7). `get_inbox_row` (line 135): `da_inbox_page_callbacks.py:24`
+  (import), `:167`; `da_senior_reopen.py:7,39` (unchanged); test `test_da_rule_exceptions.py:172,180`
+  (unchanged: the function takes no user). `banner_text` (line 87):
+  `da_inbox_page_callbacks.py:23` (import), `:283`; `tests/test_da_inbox.py:16,140-142`
+  (unchanged). The new account-card fields are added to `InboxRow` with defaults, so every caller
+  above keeps working. Other `banner_text` hits (`da_build_*`, `da_smoke_check.py:649` and the
+  others) are an unrelated field of the build view and are left alone. Also
   `da_admin_overview.py:145` (`build_overview`, read by the smoke check
   `da_smoke_check.py:294` and `tests/test_da_admin_overview*.py`, which keep passing: the new
   rows appear only when above 0).
@@ -385,19 +405,16 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   admin audit lines only (the Audit tab, found by grepping `read_admin_events` in `layouts/` and
   `agents/` at build time): a `lan_id` with an account shows "Full name (LAN ID)"; `system`, an
   unknown value and old rows without `lan_id` show as saved.
-- (Superseded by D6, kept for the grep result only:) the readers of the request audit
-  (`audit_blocks` and the others listed below) need no change.
-- Touch: audit display helper used by the admin Audit tab; old-data pack (G12 R1)
+- Touch: audit display helper used by the admin Audit tab only (D6); old-data pack (G12 R1)
   rows; `src/da_smoke_check.py` (signs a test account in; `ops/` untouched); `.env.example`;
   docs line in `README` only if it names `DA_DEVELOPER_ID`.
-  Callers of the audit display (grep of the readers, 20 Dec): `audit_blocks`
-  (`layouts/da_developer_assistant_page.py:1014`, drawn at :856, the locked request's audit
-  lines), `list_audit_events` (`db_tbl_da_audit.py:117`) read in `da_build_flow.py:669`,
+- Callers: the request-audit readers (`audit_blocks` in `layouts/da_developer_assistant_page.py:1014`,
+  drawn at :856, and `list_audit_events` (`db_tbl_da_audit.py:117`) read in `da_build_flow.py:669`,
   `da_understand_flow.py:447`, `da_enhance_flow.py:866,887`, `da_safety_release.py:70`,
-  `da_refine_screen.py:298`, `da_smoke_check.py:180,974`. Only display code gets the name
-  (`audit_blocks` and the Admin Audit and History tabs plus the Inbox rows and the PDF writers
-  found by grepping `event_type` / `created_by` in `layouts/` and the PDF files at build time);
-  the logic readers (event_type lookups) are left alone and need no change.
+  `da_refine_screen.py:298`, `da_smoke_check.py:180,974`) are NOT changed (D6: that table holds
+  no LAN ID). The admin-audit readers (`read_admin_events`, found at build time by grepping
+  `layouts/` and `agents/`; today `da_advice_suggestions.py` and the Admin page callbacks) are the
+  only display code that gets the name. The logic readers are left alone.
 - Smoke check (`src/da_smoke_check.py:802-814`): `smoke-senior` becomes an Admin of the smoke
   settings (`admin_ids`) so `inbox_rows` is allowed; see step 8 callers.
 - Tests: G29-20; W-8 `tests/test_da_g29_audit_names.py`: a `lan_id` with an account shows
