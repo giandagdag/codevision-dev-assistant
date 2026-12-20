@@ -403,9 +403,10 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   true that it stays hidden in old tests: the seed catalog (`da_rulebook_seed.json:154-156`) names
   seniors as plain text, so every test that builds a real overview from the seed gets this row.
   So the 5 tests (and the two `test_da_admin_overview*` files that call `build_overview`) are each
-  run in step 13; a test that compares the whole `attention` text list (`test_da_admin_starter.py:140`
-  is the likely one) is edited to ignore this row, named here at build time (Z4: A-10 changes the
-  list on purpose). The new rows are built from `is_on_admin_list` (D3b read point, below).
+  run in step 13. Plan review round 2 checked them: each already filters the rows it wants, so they
+  pass and none is edited (an edit needs a failing test first and a line named here, Z4).
+  `overview_from` stays unchanged. The new rows use `is_on_admin_list` (D3b read point). Issue #199
+  holds the open question on those two reads.
   **Pending filter button (A-10):** the jump goes through `_tab_of_area`
   (`da_admin_overview_tab.py:37`); its goto callback reads only the tab (`:148`). Step 13 makes
   the button open Users with the Pending chip by adding a `status` key to the Users tab address
@@ -457,6 +458,9 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
 ### Step 16. Full batches, ruff, smoke check, code review (max 3 rounds), PR.
 
 ## Open points
+- Issue #199 (needs-gian): two extra reads of the Admin list file (A-8 pill, A-10 senior row).
+  Option A (read at page draw) used meanwhile.
+- Plan review: round 1 one Must fix (fixed), round 2 approved, 0 Must fix.
 - Issue #198 answered (Gian, option A, 21 Dec): W-8 is parked (`specs/parked-items.md`, row W-8);
   G29 writes `lan_id` into the admin audit but adds no new screen; the builder fixes the 3 missing
   `src` callers of `build_overview` and the 5 tests in step 13.
@@ -465,4 +469,11 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
 - If the smoke check runner in `ops/` needs a sign-in: stop and ask.
 
 ## Results
-(filled in as steps finish)
+- Step 2 (21 Dec): built. 70 tests pass in `tests/test_da_g29_admin_list.py`,
+  `test_da_g29_settings.py`, `test_da_admin_access.py`, `test_da_env_example.py` and
+  `test_da_config.py`; ruff clean. `is_admin` now lets the file decide when it exists (even a bad
+  one, so nobody is Admin by the file); with no file it keeps the exact `DA_ADMIN_IDS` match.
+  **`.env.example` NOT edited:** the safety hook blocks every read and edit of `.env*` files for
+  the builder. Z-2 asks for plain labels there; Gian must add the 5 lines (issue opened), and the
+  same change must add them to `EXPECTED_SETTINGS` in `tests/test_da_env_example.py`. Until then
+  that test is untouched and green.

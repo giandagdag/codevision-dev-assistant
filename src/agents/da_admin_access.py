@@ -1,13 +1,21 @@
 """Who may open the Admin console (spec section 3, work fact WF-2).
 
-The list in DA_ADMIN_IDS decides, at home and at work (Gian, #134: no other source for now; a
-CodeVision role or group comes later). An empty list means nobody is Admin.
+Fix G29: the Admin list file `da_admins.json` decides. While the file is missing, DA_ADMIN_IDS is
+the fallback. A bad file means nobody is Admin. Case is ignored.
 """
 
+from agents.da_admin_list import load_admin_list
 from configs.da_config import Settings
 
 NOT_ADMIN_MESSAGE = "This page is for the CodeVision core team."
 
 
 def is_admin(settings: Settings, user_id: str) -> bool:
-    return bool(user_id) and user_id.strip() in settings.admin_ids
+    if not user_id or not user_id.strip():
+        return False
+    user_id = user_id.strip()
+    admins = load_admin_list(settings)
+    if admins.from_file:  # the file exists: it alone decides, even when it is bad (empty list)
+        return user_id.upper() in admins.lan_ids
+    # File missing: DA_ADMIN_IDS as written (exact match, as before G29).
+    return user_id in settings.admin_ids
