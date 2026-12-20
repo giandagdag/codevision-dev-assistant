@@ -104,6 +104,8 @@ def build_tab(view: BuildView, edit_hint: str = "", refine_blocks: list | None =
     blocks: list = []
     if view.banner_text:
         blocks.append(_banner(view))
+    if view.tester is not None and view.tester.worse_line:  # G27: a later round was worse
+        blocks.append(dmc.Text(view.tester.worse_line, size="sm"))
     if view.tests_run_with:  # Fix G3: which Python the tests use, in words (no path)
         blocks.append(dmc.Text(f"Tests run with: {view.tests_run_with}", size="xs", c="dimmed"))
     if view.progress:

@@ -238,7 +238,8 @@ def test_b1_required_text_becomes_fyi_required_by_ac(approach, seed_rulebook):
         items, {CREATE: code}, approach, record, seed_rulebook.rules, [CREATE], 2
     )
 
-    assert [f.severity for f in result] == ["fyi", "must_fix"]
+    # G27: the second one is not FYI; the seed rule CV-PY-001 caps it at should_fix.
+    assert [f.severity for f in result] == ["fyi", "should_fix"]
     assert result[0].message.startswith(f"Required by {criterion.id}.")
 
 

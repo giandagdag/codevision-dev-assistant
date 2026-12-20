@@ -16,6 +16,7 @@ from db_table_functions.db_tbl_da_approach import (
     read_approach_versions,
     read_test_plans,
 )
+from db_table_functions.db_tbl_da_audit import worse_round_line
 from db_table_functions.db_tbl_da_build import (
     ensure_build_tables,
     read_build_run,
@@ -52,6 +53,7 @@ def get_report(settings, request_id: str, build_number: int) -> dict | None:
         frozen = read_frozen_files(conn, request_id, run.approach_version)
         code = read_latest_code(conn, request_id, build_number)
         reviews = read_reviews(conn, request_id, build_number)
+        worse_line = worse_round_line(conn, request_id, build_number)
         session = read_session(conn, request_id)
     record = session.record if session else None
     criteria = record.acceptance_criteria if record else []
@@ -81,6 +83,7 @@ def get_report(settings, request_id: str, build_number: int) -> dict | None:
         "models": {role: name for role, name in models.items() if name},
         "ran_where": f"CodeVision server sandbox, Python {sys.version.split()[0]}",
         "label": (review.label if review and review.label else run.label),
+        "worse_line": worse_line,
     }
     checks = (
         [{**c.model_dump(), "text": check_result_text(c, review.findings)} for c in review.checks]
