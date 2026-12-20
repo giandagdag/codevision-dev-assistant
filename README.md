@@ -725,9 +725,9 @@ Admin, Build and test). No AI call is involved. AS400 picture: a message on the 
   (goes once into the next AI call of the flow, and unlocks the chat), **Take over**, **Close**
   (**Return to developer** to the status before, or **Abandon request**, which locks it; the pill then
   says "Closed by senior").
-- **Home check.** Run with `DA_LLM_PROVIDER=fake`, `DA_SENIOR_IDS=senior-home-01` and
-  `DA_DEVELOPER_ID=dev-home-01`; press Get help on a request; open
-  `http://127.0.0.1:8050/inbox?as=senior-home-01` (the `?as=` switch exists in the home shell only).
+- **Home check.** (Before G29: `DA_SENIOR_IDS`, `DA_DEVELOPER_ID` and `/inbox?as=` are gone; people
+  now sign in with an account, and the Inbox is for Admins.) Run with `DA_LLM_PROVIDER=fake`,
+  sign in, press Get help on a request, then open `http://127.0.0.1:8050/inbox` as an Admin.
 - **Smoke check** item 28a: a test-only switch makes the fake Tester keep one Must fix; the
   developer disputes it, the row reaches the inbox, the senior overrules it and returns the request,
   and it is handed off (28b). The Admin numbers then show Handoffs 1 and Escalations 1 (Dispute).

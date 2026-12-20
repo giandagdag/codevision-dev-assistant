@@ -669,3 +669,13 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   before the code). Old files run green: 82 (catalog, routing, modules, label scan, edit) and 76
   (review queue, G13 package, find, tag cards, admin page, admin screens browser). Ruff clean.
   Full batches not re-run in this run.
+- Step 15 (21 Dec): built. `.env.example` was done by Gian's commit 880389a (not touched here).
+  Smoke check: `run_smoke_check` runs inside `_signed_in_test_account()` (a fake Flask request whose
+  session holds `dev-0001` as Admin; the test switch stays off), so `start_enhance_request` finds a
+  user; the bare `admin_settings` object gets `admins_file=None, admin_ids=()` because the Overview
+  now reads the Admin list (step 13 had broken it). Smoke check passes (items 1 to 42, "Smoke check
+  passed."). `tests/test_da_g29_old_data.py` 2 pass (request owned by `dev-home-01`: owner case
+  ignored, others refused; open escalation shows under All Admins); `test_da_smoke_check.py` passes
+  (18 passed with the new file); ruff clean. README Home check line updated (no `?as=`, no
+  `DA_SENIOR_IDS`). W-8 stays parked. Not done: a "catalog with a non-Admin senior" pack row beyond
+  the seed catalog (its seniors are plain text, so it already is one).

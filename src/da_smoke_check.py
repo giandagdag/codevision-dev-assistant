@@ -5,11 +5,14 @@ Run: .venv\\Scripts\\python src\\da_smoke_check.py
 
 import sqlite3
 import sys
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+
+from flask import Flask, session
 
 from agents import da_approach_flow as approach
 from agents import da_build_agent as build_agent
@@ -123,6 +126,16 @@ _ENHANCE_PIECE = IndexPiece(
 EXPECTED_CRITERIA = 7 # the fake script's six criteria plus the one the hidden-sheet decision adds
 
 
+@contextmanager
+def _signed_in_test_account():
+    """A fake page request whose session holds a test Admin (the test switch stays off)."""
+    app = Flask("da_smoke")
+    app.secret_key = "smoke-check-only"
+    with app.test_request_context("/"):
+        session.update({"lan_id": SAMPLE_DEVELOPER, "name": "Smoke Tester", "role": "Admin"})
+        yield
+
+
 def run_smoke_check(settings: Settings) -> int:
     """Print the Phase 0, 1 and 2A checks. Return 0 if all passed, 1 if one stopped."""
     print(f"1. Active AI provider: {settings.llm_provider}")
@@ -133,7 +146,8 @@ def run_smoke_check(settings: Settings) -> int:
         # Rulebook versions can never be deleted, so the smoke check works in a throwaway
         # database and never touches DA_DB_PATH. Cleanup errors are not ignored: if Windows
         # still had the file open, we want to hear about it.
-        with TemporaryDirectory(prefix="da_smoke_") as folder:
+        # G29: the app needs a signed-in person; the check signs a test Admin in for its whole run.
+        with TemporaryDirectory(prefix="da_smoke_") as folder, _signed_in_test_account():
             _run_steps(Path(folder) / "smoke_check.db", settings, client)
             # A second, empty database, so the loader in item 9 has nothing published yet.
             _run_understand_steps(Path(folder) / "smoke_understand.db", settings)
@@ -269,7 +283,8 @@ def _run_admin_11b_steps(db_path: Path) -> None:
         add_unassigned(
             conn, "src/x/smoke_new.py", capability, request.request_id, datetime.now(UTC)
         )
-    admin_settings = SimpleNamespace(db_path=db_path)
+    # admins_file and admin_ids: the Overview now reads the Admin list (G29 A-10)
+    admin_settings = SimpleNamespace(db_path=db_path, admins_file=None, admin_ids=())
     row = next(r for r in queue_rows(admin_settings) if r.path == "src/x/smoke_new.py")
     result = resolve_row(admin_settings, row.unassigned_id, "confirmed", capability, SAMPLE_ADMIN)
     if result.kind != "resolved" or queue_rows(admin_settings):
