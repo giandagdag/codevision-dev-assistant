@@ -173,7 +173,7 @@ def test_the_inbox_shows_approve_and_reject_and_the_action_runs(make_settings):
     from callbacks.screen_callbacks.da_inbox_page_callbacks import run_senior_action
     from layouts.da_inbox_page import MODE_APPROVE, action_bar
 
-    settings = make_settings(senior_ids=("ann",), developer_id="ann")
+    settings = make_settings(senior_ids=("ann",), admin_ids=("ann",), developer_id="ann")
     view, criterion = _at_conflict(settings)
     _ask(settings, view)
     raw = _rows(settings, view.request.request_id)[0]

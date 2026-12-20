@@ -799,7 +799,9 @@ def _run_dispute_steps(settings: Settings) -> None:
         "Made-up reason: the rule does not apply to this batch job.",
     )  # fmt: skip
     tester_flow.send_disputes(settings, request_id, build.get_revision(settings, request_id))
-    inbox = inbox_rows(settings, "smoke-senior", mine=False)
+    # G29 A-7: the Inbox is Admin only, so the smoke senior is an Admin of these settings
+    as_admin = replace(settings, admin_ids=(*settings.admin_ids, "smoke-senior"))
+    inbox = inbox_rows(as_admin, "smoke-senior", mine=False)
     if [row.request_id for row in inbox] != [request_id] or inbox[0].triggers != "Dispute":
         raise UnderstandError(f"The inbox listed {[(r.request_id, r.triggers) for r in inbox]}.")
     if not get_chat_lock(settings, request_id).locked:

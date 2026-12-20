@@ -67,7 +67,7 @@ class GapClient:
 
 @pytest.fixture
 def settings(make_settings, monkeypatch):
-    settings = make_settings(senior_ids=("ann",), developer_id="ann")
+    settings = make_settings(senior_ids=("ann",), admin_ids=("ann",), developer_id="ann")
     monkeypatch.setattr(cb, "get_settings", lambda: settings)
     monkeypatch.setattr(server_module, "get_settings", lambda: settings)
     monkeypatch.setattr(inbox_cb, "get_inbox_settings", lambda: settings)

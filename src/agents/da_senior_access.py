@@ -5,6 +5,7 @@ ACTIVE catalog decide; at work the real source is not decided yet, so "codevisio
 and says why in the log.
 """
 
+from agents.da_admin_access import is_admin
 from configs.da_config import Settings
 from da_logging import get_logger
 from db_table_functions.db_tbl_da_rulebook import get_active_version
@@ -43,4 +44,5 @@ def is_inbox_admin(settings: Settings, user_id: str) -> bool:
 
 
 def can_open_inbox(settings: Settings, user_id: str) -> bool:
-    return is_senior(settings, user_id) or is_inbox_admin(settings, user_id)
+    """Fix G29 (A-7): the Inbox is for Admins only. Read at page draw, not on a click (D3b)."""
+    return is_admin(settings, user_id)

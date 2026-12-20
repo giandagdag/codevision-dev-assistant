@@ -3,7 +3,7 @@
 from dash import Input, Output, State, ctx, no_update
 from dash.exceptions import PreventUpdate
 
-from agents.da_admin_access import is_admin
+from agents.da_access_denied import admin_or_refuse
 from agents.da_current_user import acting_id
 from agents.da_tag_versions import (
     compare_text,
@@ -32,7 +32,7 @@ from layouts.da_tagger_try_panel import TRY_BTN, TRY_OUT, TRY_PICK, TRY_RAW
 
 def restore_action(settings, value: str | None) -> str:
     """The confirmed Restore: refuses non-admins; the words come from restore_version."""
-    if not is_admin(settings, acting_id(settings)):
+    if not admin_or_refuse(settings, "restore_action"):
         raise PreventUpdate
     if not value:
         return "Pick a version first."
@@ -48,7 +48,7 @@ def compare_action(first: str | None, second: str | None) -> str:
 
 def try_action(settings, path: str | None, client=None):
     """Try the tagger (Fix G5 R7): (one line, the raw reply, style of the raw box). Admin only."""
-    if not is_admin(settings, acting_id(settings)):
+    if not admin_or_refuse(settings, "try_action"):
         raise PreventUpdate
     if not path:
         return "Pick a program first.", "", {"display": "none"}

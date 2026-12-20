@@ -16,7 +16,7 @@ from agents.da_admin_forms import (
     RESULT_STALE,
     check_impact_from_form,
 )
-from agents.da_current_user import acting_id
+from agents.da_current_user import acting_id, require_admin
 from agents.da_rule_draft import STATE_OPEN, discard_draft, draft_report_state, read_draft
 from agents.da_rule_impact_job import check_stall, pdf_download_data, start_report
 from agents.da_rule_publish import (
@@ -53,6 +53,7 @@ PUBLISH_ANYWAY_LABEL = "Publish without a report"
 
 def check_impact(settings, tab, form, note, base_version, active, content, replace=False):
     """Check impact: the Save checks, then a draft. Returns (tab content, still editing)."""
+    require_admin(settings)
     base_number = base_version or active.version_number
     result = check_impact_from_form(
         settings.db_path, tab, form, base_number, acting_id(settings), note, replace=replace
@@ -78,6 +79,7 @@ def check_impact(settings, tab, form, note, base_version, active, content, repla
 
 def draft_action(settings, tab, name, form, note, base_version, active, content):
     """One click on the banner or on a question. Returns (tab content, still editing)."""
+    require_admin(settings)
     if name in (ACTION_PUBLISH_NOW, ACTION_PUBLISH_NOW_YES):
         return _publish_now(settings, tab, name, form, note, base_version, active, content)
     if name == ACTION_REPLACE:
@@ -109,6 +111,7 @@ def draft_action(settings, tab, name, form, note, base_version, active, content)
 
 def _publish_now(settings, tab, name, form, note, base_version, active, content):
     """Publish now (G14 I1 to I3): ask first, then save one version with no draft or report."""
+    require_admin(settings)
     base_number = base_version or active.version_number
     result = publish_now(
         settings.db_path, tab, form, base_number, acting_id(settings), note,
@@ -136,11 +139,13 @@ def _publish_now(settings, tab, name, form, note, base_version, active, content)
 
 def impact_download(settings, report_id: str):
     """The dcc.Download data for one saved report, or None when its PDF is gone."""
+    require_admin(settings)
     found = pdf_download_data(settings.db_path, report_id or "")
     return dcc.send_bytes(found[0], found[1]) if found else None
 
 
 def open_draft_for(settings, tab) -> dict:
     """The open draft when it was made on this tab, else an empty dict."""
+    require_admin(settings)
     draft = read_draft(settings.db_path)
     return draft if draft.get("state") == STATE_OPEN and draft.get("tab") == tab else {}

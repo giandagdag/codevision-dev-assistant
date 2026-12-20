@@ -17,7 +17,7 @@ from agents import da_build_flow as build_flow
 from agents import da_senior_actions as senior
 from agents import da_tester_flow as tester_flow
 from agents import da_workspace_flow as workspace_flow
-from agents.da_access_denied import record_access_denied
+from agents.da_access_denied import admin_or_refuse, record_access_denied
 from agents.da_current_user import require_user
 from agents.da_discover_flow import get_discovery_view
 from agents.da_handoff_screen import get_handoff_box
@@ -33,7 +33,7 @@ from agents.da_package_actions import installed_check_again, package_not_allowed
 from agents.da_refine_actions import get_refine_bar
 from agents.da_refine_screen import get_history, get_refine_build_panel, get_tagged_build
 from agents.da_rule_exception_actions import approve_exception, reject_exception
-from agents.da_senior_access import NOT_SENIOR_MESSAGE, can_open_inbox, is_inbox_admin, is_senior
+from agents.da_senior_access import NOT_SENIOR_MESSAGE, can_open_inbox
 from agents.da_senior_reopen import reopen_decisions
 from agents.da_understand_flow import get_understand_view
 from configs.da_config import Settings, load_settings
@@ -230,9 +230,8 @@ def run_senior_action(
 ) -> str:  # fmt: skip
     """Do one action and return the green line. Raises SeniorActionError (or the stale error)
     with words the senior can read."""
-    package_mode = mode in (MODE_INSTALLED, MODE_NOT_ALLOWED)
-    # G13 K4: package asks are the Admin's; every other action stays with the seniors
-    if not (is_inbox_admin(settings, user) if package_mode else is_senior(settings, user)):
+    # G29 (A-7, S-2): every Inbox action is the Admin's; the role is the session's, not the file's
+    if not admin_or_refuse(settings, "run_senior_action"):
         raise senior.SeniorActionError(NOT_SENIOR_MESSAGE)
     if not target:
         raise senior.SeniorActionError("Open an escalation from the list first.")

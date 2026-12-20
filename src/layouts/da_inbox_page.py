@@ -108,8 +108,8 @@ def inbox_shell() -> html.Div:
                     dmc.SegmentedControl(
                         id=INBOX_FILTER_ID,
                         data=[
-                            {"value": FILTER_MINE, "label": "Mine"},
-                            {"value": FILTER_ALL, "label": "All"},
+                            {"value": FILTER_MINE, "label": "Assigned to me"},
+                            {"value": FILTER_ALL, "label": "All Admins"},
                         ],
                         value=FILTER_MINE,
                     ),

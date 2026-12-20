@@ -16,8 +16,7 @@ from dash import ALL, Input, Output, State, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
 from agents import da_admin_job as job
-from agents.da_access_denied import record_access_denied
-from agents.da_admin_access import is_admin
+from agents.da_access_denied import admin_or_refuse, record_access_denied
 from agents.da_admin_audit import add_admin_event
 from agents.da_admin_catalog import (
     pattern_offer,
@@ -95,7 +94,7 @@ from agents.da_advice_suggestions import suggested_rules
 from agents.da_capability_suggest_job import offer_for, start_suggest
 from agents.da_code_graph import load_graph
 from agents.da_code_impact_graph import with_catalog_tags
-from agents.da_current_user import acting_id, current_user
+from agents.da_current_user import acting_id, current_user, require_admin
 from agents.da_find_related import evidence_lines, write_find_cards
 from agents.da_group_cards import (
     assign_card,
@@ -540,6 +539,7 @@ def run_action(
 ):
     """Returns (new tab content, True while the tab is being edited). Writes only on Save.
     `inputs` holds the side panel and pop-up values by name (newpat, cap, picked)."""
+    require_admin(settings)
     active = get_active_version(settings.db_path)
     kind = action["type"]
     if kind == PAT_TYPE:
@@ -873,6 +873,7 @@ def run_queue_action(
     `picks` is {unassigned_id: chosen capability}, `notes` {unassigned_id: change note}. `review`
     is the view, filter and selection to keep. Writes only on Resolve (and, with the pattern, one
     new catalog version)."""
+    require_admin(settings)
     review = {} if review is None else review  # same dict back to the caller (I10 sets the view)
     token = _review_state.set(review)
     try:
@@ -1045,7 +1046,7 @@ def _index_source_changed(before, after) -> bool:
 
 def rebuild_action(settings: Settings, button: str | None):
     """Rebuild index clicks. Returns (modal opened, status line). Only Rebuild starts a job."""
-    if not is_admin(settings, acting_id(settings)):
+    if not admin_or_refuse(settings, "rebuild_action"):
         raise PreventUpdate
     if button == REBUILD_STOP:
         job.request_stop()  # checked between pieces; the old index and tags stay
@@ -1178,6 +1179,7 @@ def _selected_changes(settings: Settings, rows, selected):
 
 def run_history_action(settings: Settings, action: dict, note: str | None):
     """One click on the Version history tab. Writes only on a confirmed Restore."""
+    require_admin(settings)
     name = action["action"]
     number = action.get("version") or 0
     if name == HIST_VIEW:
@@ -1309,7 +1311,7 @@ def installed_list_action(settings: Settings, query, again: bool):
     from agents.da_installed_packages import check_again, installed_packages
     from layouts.da_admin_coding_tab import installed_view
 
-    if not is_admin(settings, acting_id(settings)):
+    if not admin_or_refuse(settings, "installed_list_action"):
         raise PreventUpdate
     found = check_again(settings) if again else installed_packages(settings)
     return installed_view(found, query or "")
@@ -1338,14 +1340,14 @@ def _register_installed(app) -> None:
 
 def sonar_refresh_action(settings: Settings, clicks):
     """Admin only. The message says saved, or why not; the old list stays on any error."""
-    if not clicks or not is_admin(settings, acting_id(settings)):
+    if not clicks or not admin_or_refuse(settings, "sonar_refresh_action"):
         raise PreventUpdate
     return refresh_snapshot(settings)
 
 
 def refresh_overview(settings: Settings, tab: str | None):
     """A save on another tab changes the areas and the list, so redraw when the tab opens."""
-    if tab != TAB_OVERVIEW or not is_admin(settings, acting_id(settings)):
+    if tab != TAB_OVERVIEW or not admin_or_refuse(settings, "refresh_overview"):
         raise PreventUpdate
     content = overview_content(settings)
     if content is None:
@@ -1354,7 +1356,7 @@ def refresh_overview(settings: Settings, tab: str | None):
 
 
 def change_window(settings: Settings, window: str):
-    if not is_admin(settings, acting_id(settings)):
+    if not admin_or_refuse(settings, "change_window"):
         raise PreventUpdate
     return health_content(settings, window)
 
@@ -1362,7 +1364,7 @@ def change_window(settings: Settings, window: str):
 def stopped_action(settings: Settings, triggered: dict, notes: dict[str, str]):
     """Fix G5: Release or Keep stopped, then the Needs attention list again (with the reason if
     the release was refused). Admin only."""
-    if not is_admin(settings, acting_id(settings)):
+    if not admin_or_refuse(settings, "stopped_action"):
         raise PreventUpdate
     rid, message = triggered["rid"], ""
     try:
@@ -1414,14 +1416,14 @@ def _register_overview(app) -> None:
         triggered = ctx.triggered_id
         if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
             raise PreventUpdate
-        if not is_admin(settings, acting_id(settings)):
+        if not admin_or_refuse(settings, "open_tab"):
             raise PreventUpdate
         return triggered["tab"]
 
 
 def filtered_catalog(settings: Settings, search: str | None, missing_backup: bool | None):
     """The read-only catalog list for the search box and the Missing backup chip."""
-    if not is_admin(settings, acting_id(settings)):
+    if not admin_or_refuse(settings, "filtered_catalog"):
         raise PreventUpdate
     policy = get_active_version(settings.db_path).rulebook.policy
     paths = module_paths(policy.index_folder_scope)
@@ -1443,7 +1445,7 @@ def catalog_search(settings: Settings, search: str | None, missing_backup: bool 
 
 def catalog_for_module(settings: Settings, path: str):
     """A clicked result: the table shows only the capability that holds this module."""
-    if not is_admin(settings, acting_id(settings)):
+    if not admin_or_refuse(settings, "catalog_for_module"):
         raise PreventUpdate
     policy = get_active_version(settings.db_path).rulebook.policy
     paths = module_paths(policy.index_folder_scope)
@@ -1452,7 +1454,7 @@ def catalog_for_module(settings: Settings, path: str):
 
 def pick_rule(settings: Settings, rule_id: str):
     """The Coding standards rule list and card with `rule_id` selected (L3, read view only)."""
-    if not is_admin(settings, acting_id(settings)):
+    if not admin_or_refuse(settings, "pick_rule"):
         raise PreventUpdate
     rules = get_active_version(settings.db_path).rulebook.rules
     cited = cited_counts(settings.db_path)
@@ -1466,7 +1468,7 @@ def pick_rule(settings: Settings, rule_id: str):
 
 def open_coding_edit(settings: Settings):
     """The golden card's Change button: the same as Edit on the Coding standards tab."""
-    if not is_admin(settings, acting_id(settings)):
+    if not admin_or_refuse(settings, "open_coding_edit"):
         raise PreventUpdate
     action = {"type": "adm-act", "action": ACTION_EDIT}
     content, _editing = run_action(settings, TAB_CODING, action, {}, "", None)
@@ -1476,7 +1478,7 @@ def open_coding_edit(settings: Settings):
 def codes_for_modules(settings: Settings, modules: list, codes: list) -> list:
     """The code box of each golden row after a module pick: a blank box gets the module's first
     lines; a box with code in it is left alone (also when the form is just drawn)."""
-    if not is_admin(settings, acting_id(settings)):
+    if not admin_or_refuse(settings, "codes_for_modules"):
         raise PreventUpdate
     scope = get_active_version(settings.db_path).rulebook.policy.index_folder_scope
     return [
@@ -1526,7 +1528,7 @@ def modules_table_for(
     settings: Settings, target, search, unassigned, show_summary, picked, select_all=False
 ):
     """The Add modules table for the pop-up's filters (Fix G4 L3)."""
-    if not is_admin(settings, acting_id(settings)):
+    if not admin_or_refuse(settings, "modules_table_for"):
         raise PreventUpdate
     policy = get_active_version(settings.db_path).rulebook.policy
     paths = module_paths(policy.index_folder_scope)
@@ -1543,6 +1545,7 @@ def modules_table_for(
 
 def pattern_hint(settings: Settings, text) -> str:
     """The live "matches N modules" hint for the Add pattern field (Fix G4 L2)."""
+    require_admin(settings)
     policy = get_active_version(settings.db_path).rulebook.policy
     return hint_text(text or "", module_paths(policy.index_folder_scope))
 
@@ -1643,7 +1646,7 @@ def _register_history(app) -> None:
         triggered = ctx.triggered_id
         if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
             raise PreventUpdate
-        if not is_admin(settings, acting_id(settings)):
+        if not admin_or_refuse(settings, "download_impact_report"):
             raise PreventUpdate
         data = impact_download(settings, triggered["report"])
         if data is None:
@@ -1660,7 +1663,7 @@ def _register_history(app) -> None:
         triggered = ctx.triggered_id
         if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
             raise PreventUpdate
-        if not is_admin(settings, acting_id(settings)):
+        if not admin_or_refuse(settings, "download_version_summary"):
             raise PreventUpdate
         found = summary_pdf(settings.db_path, triggered["version"])
         if found is None:
@@ -1675,7 +1678,7 @@ def _register_history(app) -> None:
     def refresh_on_open(tab):
         # A save on another tab adds a version, so rebuild the timeline whenever the tab opens.
         settings = get_admin_settings()
-        if tab != TAB_HISTORY or not is_admin(settings, acting_id(settings)):
+        if tab != TAB_HISTORY or not admin_or_refuse(settings, "refresh_on_open"):
             raise PreventUpdate
         return history_content(settings)
 
@@ -1690,7 +1693,7 @@ def _register_history(app) -> None:
         triggered = ctx.triggered_id
         if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
             raise PreventUpdate
-        if not is_admin(settings, acting_id(settings)):
+        if not admin_or_refuse(settings, "on_history_click"):
             raise PreventUpdate
         picks = {item["id"]["name"]: item.get("value") for item in ctx.states_list[0]}
         return run_history_action(settings, triggered, picks.get("note"))
@@ -1844,7 +1847,7 @@ def locks_now(own: tuple) -> list:
 
 def stop_from_bar(settings: Settings):
     """Stop on the bar asks the job to end (checked between items); admin only."""
-    if not is_admin(settings, acting_id(settings)):
+    if not admin_or_refuse(settings, "stop_from_bar"):
         raise PreventUpdate
     job.request_stop()
     return bars_now()[0]
@@ -1856,7 +1859,7 @@ def redraw_after_job(settings: Settings, data: dict | None, search, missing_back
     only list contents are replaced, so the scroll box stays where it is."""
     if not data or data.get("running") or not data.get("n"):
         raise PreventUpdate
-    if not is_admin(settings, acting_id(settings)):
+    if not admin_or_refuse(settings, "redraw_after_job"):
         raise PreventUpdate
     overview = refresh_overview(settings, TAB_OVERVIEW)
     caps = filtered_catalog(settings, search, missing_backup)
@@ -1978,7 +1981,7 @@ def _register_queue(app) -> None:
         triggered = ctx.triggered_id
         if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
             raise PreventUpdate
-        if not is_admin(settings, acting_id(settings)):
+        if not admin_or_refuse(settings, "on_queue_click"):
             raise PreventUpdate
         picks, notes = queue_inputs_from_states(ctx.states_list)
         review = review_from_states(ctx.states_list)
@@ -2032,7 +2035,7 @@ def _register_tab(app, tab: str) -> None:
         # Buttons that were just drawn also "trigger"; a real click has a click count.
         if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
             raise PreventUpdate
-        if not is_admin(settings, acting_id(settings)):
+        if not admin_or_refuse(settings, "on_click"):
             raise PreventUpdate
         # ctx.states_list holds, per State, a list of {"id", "property", "value"} entries.
         cell_states, field_states, switch_states, _base, mod_states, *upload_states = (
