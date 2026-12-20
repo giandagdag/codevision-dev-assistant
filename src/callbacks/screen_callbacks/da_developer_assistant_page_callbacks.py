@@ -51,6 +51,7 @@ from agents.da_refine_screen import (
     get_refine_build_panel,
     get_tagged_build,
 )
+from agents.da_request_owner import owner_or_refuse
 from agents.da_rule_update_line import rules_updated_line
 from agents.da_senior_actions import get_chat_lock
 from agents.da_understand_flow import (
@@ -421,6 +422,8 @@ def perform_pick_confirm(settings: Settings, ticked, picks: dict, state, refresh
     """Call confirm_targets. Only the picks of ticked programs are passed on. A refusal (nothing
     ticked, too many files, a missing capability) is shown under the chat; nothing is written."""
     state = state or {}
+    if not owner_or_refuse(settings, state.get("request_id"), "perform_pick_confirm"):  # R-5
+        raise PreventUpdate
     paths = list(ticked or [])
     try:
         enhance_flow.confirm_targets(
@@ -446,6 +449,8 @@ def perform_scope_save(settings: Settings, chosen, state, refresh):
     """Call set_functions_in_scope; a refusal (unknown name, nothing ticked) is shown under the
     chat and nothing is written. Returns (refresh counter, message)."""
     state = state or {}
+    if not owner_or_refuse(settings, state.get("request_id"), "perform_scope_save"):  # R-5
+        raise PreventUpdate
     try:
         set_functions_in_scope(
             settings, state.get("request_id"), list(chosen or []), state.get("revision")
@@ -721,6 +726,8 @@ def perform_switch_answer(settings: Settings, trigger, state, refresh):
     """Call the engine for the answer; a problem is shown under the chat, nothing is written."""
     state = state or {}
     request_id, revision = state.get("request_id"), state.get("revision")
+    if not owner_or_refuse(settings, request_id, "perform_switch_answer"):  # G29 R-5
+        raise PreventUpdate
     try:
         if trigger == SWITCH_ID:
             enhance_flow.switch_to_enhance(settings, request_id, revision)
@@ -746,6 +753,8 @@ def perform_mark(settings: Settings, case_id: str, value: str, state, refresh):
     """Call mark_expected_change. A mark that is already saved (the dropdown fires when it is
     drawn) changes nothing and shows no message. Returns (refresh counter, message)."""
     state = state or {}
+    if not owner_or_refuse(settings, state.get("request_id"), "perform_mark"):  # G29 R-5
+        raise PreventUpdate
     mark = "" if value == MARK_NONE_VALUE else value
     try:
         net_flow.mark_expected_change(
@@ -775,6 +784,8 @@ def handle_where(values, state, refresh):
     if not isinstance(trigger, dict) or not state.get("approach"):
         raise PreventUpdate
     settings, request_id = get_settings(), state.get("request_id")
+    if not owner_or_refuse(settings, request_id, "handle_where"):  # G29 R-5
+        raise PreventUpdate
     path, picked = trigger["path"], ctx.triggered[0]["value"] or ""
     view = approach_flow.get_approach_view(settings, request_id)
     if view.placements.get(path, "") == picked:
@@ -788,6 +799,10 @@ def handle_where(values, state, refresh):
 
 def perform_action(settings: Settings, trigger, text, state, refresh):
     """One AI call at a time per request (B2 S5): a busy request gets a plain message."""
+    # G29 R-5: also covers _build_action, _workspace_action, _approach_action, _enhance_action
+    # (called only from here). A new request (no request ID yet) passes.
+    if not owner_or_refuse(settings, (state or {}).get("request_id"), "perform_action"):
+        raise PreventUpdate
     return locked_call(
         (state or {}).get("request_id"),
         lambda: _perform_action(settings, trigger, text, state, refresh),
@@ -929,6 +944,8 @@ def handle_form(submit_clicks, answers, state, refresh):
 
 
 def perform_form(settings: Settings, answers, state, refresh):
+    if not owner_or_refuse(settings, (state or {}).get("request_id"), "perform_form"):  # R-5
+        raise PreventUpdate
     return locked_call(
         (state or {}).get("request_id"),
         lambda: _perform_form(settings, answers, state, refresh),
@@ -994,6 +1011,8 @@ def handle_finding(clicks, reasons, state, refresh):
 
 
 def perform_finding_action(settings: Settings, index: str, reasons: dict, state, refresh):
+    if not owner_or_refuse(settings, (state or {}).get("request_id"), "perform_finding_action"):
+        raise PreventUpdate  # G29 R-5
     return locked_call(
         (state or {}).get("request_id"),
         lambda: _perform_finding_action(settings, index, reasons, state, refresh),

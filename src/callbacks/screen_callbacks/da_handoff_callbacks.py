@@ -15,6 +15,7 @@ from dash.exceptions import PreventUpdate
 from agents import da_handoff_flow as flow
 from agents.da_current_user import acting_id
 from agents.da_handoff_screen import FOLLOW_UP_KEY
+from agents.da_request_owner import owner_or_refuse
 from db_table_functions.da_db import DatabaseBusyError
 from db_table_functions.db_tbl_da_understand import UnderstandError
 from layouts.da_developer_assistant_page import (
@@ -60,6 +61,8 @@ def handle_handoff_button(settings, trigger, clicks_value, state, refresh):
     if not isinstance(trigger, dict) or not clicks_value or not state.get("handoff"):
         raise PreventUpdate
     request_id = state.get("request_id")
+    if not owner_or_refuse(settings, request_id, "handle_handoff_button"):  # G29 R-5
+        raise PreventUpdate
     key = trigger["index"]
     try:
         if key == FOLLOW_UP_KEY:

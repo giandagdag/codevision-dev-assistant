@@ -21,6 +21,7 @@ from agents.da_refine_actions import (
     perform_refine,
 )
 from agents.da_refine_describe import describe_for_box
+from agents.da_request_owner import owner_or_refuse
 from db_table_functions.db_tbl_da_understand import StaleRevisionError
 from layouts.da_build_panel import ADD_CASE_FIELD_TYPE, ADD_CASE_TYPE
 from layouts.da_developer_assistant_page import (
@@ -48,6 +49,8 @@ def run_refine(settings, key: str, state: dict, text: str = "", arg: str = "") -
     and return the message line (empty when all went well). Errors the developer can read are
     raised for the caller to show."""
     request_id = state.get("request_id")
+    if not owner_or_refuse(settings, request_id, "run_refine"):  # G29 R-5
+        raise PreventUpdate
     # The build screen's revision is the BUILD revision; other screens have none to send.
     build_revision = state.get("revision") if state.get("build") else 0
     outcome: Outcome = perform_refine(
@@ -96,6 +99,8 @@ def handle_conflict_pick(settings, trigger, clicks_value, state, refresh):
     state = state or {}
     if not isinstance(trigger, dict) or not clicks_value or not state.get("build"):
         raise PreventUpdate
+    if not owner_or_refuse(settings, state.get("request_id"), "handle_conflict_pick"):  # R-5
+        raise PreventUpdate
     try:
         perform_pick(
             settings,
@@ -131,6 +136,8 @@ def handle_describe(settings, clicks_value, state):
     call leaves the box as it was."""
     state = state or {}
     if not clicks_value or not state.get("refine"):
+        raise PreventUpdate
+    if not owner_or_refuse(settings, state.get("request_id"), "handle_describe"):  # R-5
         raise PreventUpdate
     try:
         with ai_turn(state.get("request_id")):
