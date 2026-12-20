@@ -268,8 +268,20 @@ Unlisted items count as stays. Listed items that do not exist: the clash card an
   without `criterion_change` reads back as None; the card shows; the change starts). Not added to
   the shared pack (its row needs a hand-made clash world, which the pack cannot build).
   Full batches after step 8, 20 Dec: batch 1 727 pass; batch 2 925 pass, 1 skip; batch 3 hit the
-  time limit at 97% (all passing so far); it must be split `[b-d]` and `[e-f]` and re-run.
-  Batches 4 and 5, ruff and smoke: not yet run. Code review: not yet started.
+  time limit, so it was split: `[b-d]` 691 pass, 2 xpass; `[e-f]` 345 pass. Batch 4 split `[g-m]`
+  1110 pass and `[n-q]` 116 pass. Batch 5 (`[r-z]` + `test_d[!a]*`) hit the time limit at 88% (all
+  passing so far); it finished: 1823 pass, 0 fail. Ruff clean. Smoke check passed (42 items).
+- Code review round 1 (20 Dec): 2 Must fix. (1) Dead end on screen after Confirm v2: no build row, so
+  the Refine bar was empty. Fixed: `_confirm_v2` chains `start_revision_approach` after the skip
+  (the status is now APPROACH_PROPOSED with a new Approach, not DISCOVERY_CONFIRMED); `get_refine_bar`
+  shows the findings and approach steps when the marker is set and there is no build. New tests in
+  `test_da_g28_start.py` (bar at each step, old Approach version kept). (2) Batch 5 count: added
+  above (1823). Refine, G23, G24 and G28 tests after the fix: 391 pass. Ruff clean.
+  Not done from the Should fix list: one test walking G28-1..5 from the buttons; U1/U2 assert on v2
+  (the rule check is shared code with the Refine lane, tested there); state-reset test after a
+  cancel then a normal Refine; the old-data row is a separate test, not in the shared pack (stated
+  above). FYI not done: DD-n matched over `snap.state.decisions` vs `approach.decisions` (the same
+  accepted list in practice).
 - Step 1 characterisation `tests/test_da_g28_baseline.py`: 5 pass (three moves refused, DD-2 vs
   AC-2 text, review step buttons). The "confirm_revision always hands to Discover" pin was left
   out: it needs a whole Refine run and step 6 tests it from the other side.

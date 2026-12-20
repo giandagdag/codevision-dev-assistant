@@ -201,6 +201,12 @@ def get_refine_bar(settings, request_id: str) -> RefineBox:
         and step in (lanes.STEP_REQ_REVISE, lanes.STEP_REQ_CHECKPOINT)
     ):
         return _criterion_change_bar(step, rev, state)
+    if request is not None and state is not None and state.criterion_change and build is None:
+        # G28 C4: after Confirm v2 there is still no build; the lane's later steps show as usual.
+        if step == STEP_REQ_FINDINGS:
+            return _findings_bar(settings, request_id, rev)
+        if step == STEP_REQ_APPROACH:
+            return _lane_bar(step, request.status, rev, state)
     if request is None or build is None or build.build_number == 0:
         return RefineBox()
     if build.step == picks.STEP:
@@ -509,7 +515,8 @@ def _confirm_v2(call: _Call) -> Outcome:
     if state.step != lanes.STEP_REQ_DISCOVER:  # G24 V4/V5: blocked or repeated, nothing to chain
         return Outcome()
     if state.criterion_change and criterion_change.skip_discover_if_unchanged(s, r, call.rr()):
-        return Outcome()  # G28 C4: only criteria changed, the Discover results are kept
+        # G28 C4: only criteria changed, the Discover results are kept; go straight to the Approach
+        return _chain(call, lambda: revision.start_revision_approach(s, r, call.rr()))
     return _chain(call, lambda: revision.run_discover(s, r, call.rr()))
 
 

@@ -13,7 +13,7 @@ from agents import da_refine_lanes as lanes
 from agents.da_approach_checks import compute_gate
 from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_approach import read_approach_state, save_approach_state
-from db_table_functions.db_tbl_da_refine import read_refine_state
+from db_table_functions.db_tbl_da_refine import read_refine_state, save_refine_state
 from db_table_functions.db_tbl_da_understand import read_messages
 from pydantic_classes.da_refine_models import RefineState
 from tests.da_approach_play import at_review, discovery_confirmed_id, events_of
@@ -159,7 +159,8 @@ def test_only_criteria_changed_keeps_the_discover_results_and_the_gate_accepts_t
 
     assert outcome.message == ""
     after = flow.get_approach_view(settings, request_id)
-    assert (after.request.status, after.request.version) == ("DISCOVERY_CONFIRMED", 2)
+    # the skip goes on by itself to the new Approach (C5): no dead end on the screen
+    assert (after.request.status, after.request.version) == ("APPROACH_PROPOSED", 2)
     assert _count_rounds(settings, request_id) == rounds
     [event] = events_of(settings, request_id, "discover_skipped")
     assert event.details == {"from_version": 1, "to_version": 2}
@@ -221,11 +222,6 @@ def test_the_new_approach_needs_a_new_accept_and_clears_the_marker(asked):
     view = flow.get_approach_view(settings, request_id)  # the save moved the revision
     checkpoint = _at_checkpoint(settings, request_id, view)
     actions.perform_refine(settings, "confirm_v2", request_id, checkpoint.revision)
-    with open_db(settings.db_path) as conn:
-        refine = read_refine_state(conn, request_id)
-    assert refine.step == "req_approach"
-
-    actions.perform_refine(settings, "rev_approach", request_id, refine.revision)
 
     with open_db(settings.db_path) as conn:
         approach_state = read_approach_state(conn, request_id)
@@ -235,6 +231,41 @@ def test_the_new_approach_needs_a_new_accept_and_clears_the_marker(asked):
     assert after.criterion_change is None
     assert after.step == "req_plan"
     assert flow.get_approach_view(settings, request_id).request.status == "APPROACH_PROPOSED"
+    # nothing deleted: the old Approach is still saved as the older version (C5)
+    with open_db(settings.db_path) as conn:
+        versions = [row[0] for row in conn.execute(
+            "SELECT approach_version FROM da_approach_versions WHERE request_id = ? ORDER BY 1",
+            (request_id,),
+        )]
+    assert versions == [1, 2, 3]  # 1 and 2 from the setup, 3 is the new one
+
+
+def test_the_bar_offers_the_next_button_at_each_step_with_no_build(asked):
+    """Review must-fix 1: after Confirm v2 there is no build row; the screen must not go empty."""
+    settings, request_id, view = asked
+    checkpoint = _at_checkpoint(settings, request_id, view)
+    bar = actions.get_refine_bar(settings, request_id)
+    assert bar.offered and "confirm_v2" in [key for key, _ in bar.buttons]
+
+    actions.perform_refine(settings, "confirm_v2", request_id, checkpoint.revision)
+
+    assert flow.get_approach_view(settings, request_id).request.status == "APPROACH_PROPOSED"
+    assert actions.get_refine_bar(settings, request_id).offered is False  # marker cleared
+
+
+def test_the_discover_again_path_shows_findings_look_right_with_no_build(asked):
+    settings, request_id, view = asked
+    change.start_criterion_change(settings, request_id, view.revision)
+    with open_db(settings.db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        saved = read_refine_state(conn, request_id)
+        saved.step = "req_findings"
+        save_refine_state(conn, saved, saved.revision, datetime.now(UTC))
+        conn.commit()
+
+    bar = actions.get_refine_bar(settings, request_id)
+
+    assert bar.offered and "findings_ok" in [key for key, _ in bar.buttons]
 
 
 def test_a_state_saved_before_g28_reads_none():
