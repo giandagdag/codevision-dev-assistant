@@ -619,3 +619,27 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   files and `test_da_g12_every_page_opens.py` pass (the one browser file re-run green after the
   edit); ruff clean. Skipped on purpose: the "New" pill sits on the Accounts card, not on the tab
   label (a label change would break the label tests); the Pending filter address key is step 13.
+- Step 13 (21 Dec): built. Inbox: new `agents/da_account_cards.py` (`account_cards`: every pending
+  account, then approved or rejected ones decided in the last 7 days, newest first; first Admins
+  approved by the setup code get no card; `pending_count`), `layouts/da_inbox_accounts.py` (the
+  "Account requests" block: name, LAN ID, email, Role if approved, three system checks, the
+  "can't tell" line, reason box, Approve, Reject, "Any one Admin can decide..."). `_senior_view`
+  puts the block above the escalation list, so it shows in both filters. One new callback
+  (`_register_account_actions`, registered last) calls `run_user_action` (the Users tab code), so
+  first click wins in both places; a Developer who forges a click is refused and audited.
+  `senior_open_count` adds `pending_count` (menu count, A-5/W-6); the home banner still says
+  "escalations waiting" for that count (known wording gap, not changed). Overview: `build_overview`
+  appends the two info rows after `overview_from` (`attention_items` untouched); a third place that
+  reads the Admin list at draw time is the Inbox card "Role if approved" (same rule as #199, page
+  draw only). Pending jump button: the row has filter `pending` and the button reads "Open Users"
+  and opens the Users tab; it does NOT preselect the Pending chip (the goto callback reads only the
+  tab): known gap for the PR body. A decided card also shows for an account that an Admin later
+  re-enabled (the card reads "Approved by <last decider>"): known small gap. The 5 listed old
+  Overview tests and the 3 `build_overview` readers (`admin_content`, second draw,
+  `refresh_overview`) run green with no edit: `test_da_admin_overview*.py`,
+  `test_da_admin_catalog_search.py`, `test_da_admin_starter.py`, `test_da_admin_label_scan.py`,
+  `test_da_g4_review_queue.py`, `test_da_safety_release.py`, `test_da_inbox.py`,
+  `test_da_g13_package.py`, `test_da_g16_inbox.py` (106 pass). `tests/test_da_g29_inbox_accounts.py`
+  11 pass; home server, wiring, G9 inbox browser and G12 every-page tests 37 pass; ruff clean. The
+  `_attention_list` draw of the two new rows is tested (the `refresh_overview` path uses the same
+  function). Full batches not re-run in this run.

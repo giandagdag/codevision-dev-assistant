@@ -18,7 +18,8 @@ from agents import da_senior_actions as senior
 from agents import da_tester_flow as tester_flow
 from agents import da_workspace_flow as workspace_flow
 from agents.da_access_denied import admin_or_refuse, record_access_denied
-from agents.da_current_user import require_user
+from agents.da_account_cards import account_cards
+from agents.da_current_user import NotAdmin, NotSignedIn, require_user
 from agents.da_discover_flow import get_discovery_view
 from agents.da_handoff_screen import get_handoff_box
 from agents.da_inbox import (
@@ -36,6 +37,7 @@ from agents.da_rule_exception_actions import approve_exception, reject_exception
 from agents.da_senior_access import NOT_SENIOR_MESSAGE, can_open_inbox
 from agents.da_senior_reopen import reopen_decisions
 from agents.da_understand_flow import get_understand_view
+from agents.da_users_actions import run_user_action
 from configs.da_config import Settings, load_settings
 from db_table_functions.da_db import DatabaseBusyError
 from db_table_functions.db_tbl_da_discovery import DiscoveryError
@@ -46,6 +48,7 @@ from layouts.da_developer_assistant_page import (
     render_workspace,
     replace_composer,
 )
+from layouts.da_inbox_accounts import ACCOUNT_BUTTON, ACCOUNT_REASON, account_section
 from layouts.da_inbox_page import (
     BANNER_ID,
     FILTER_MINE,
@@ -166,7 +169,8 @@ def inbox_view(
 def _senior_view(settings, search, user, mine, show_closed, link_extra, shell) -> InboxView:
     senior.route_pre_phase_10(settings)  # rows for escalations opened before this phase (10-32)
     rows = inbox_rows(settings, user, mine, show_closed)
-    view = InboxView(shell_style=shell, listing=inbox_list(rows, link_extra))
+    accounts = account_section(account_cards(settings))  # G29 A-5: same for both filters
+    view = InboxView(shell_style=shell, listing=[*accounts, *inbox_list(rows, link_extra)])
     picked = escalation_id_from(search)
     row = get_inbox_row(settings, picked) if picked else None
     if row is None:
@@ -333,6 +337,41 @@ def register_da_inbox_page_callbacks(app, identify=None, keep_query=None) -> Non
         return label, [f"{banner}. ", dcc.Link("Open the Inbox", href=href)], {}
 
     _register_actions(app, who)
+    _register_account_actions(app)
+
+
+def decide_account(settings: Settings, action: str, lan_id: str, reason: str | None) -> tuple:
+    """(notice text, colour) for one Approve or Reject on an account card (A-5, A-6)."""
+    result = run_user_action(settings, action, lan_id, reason=reason or "")
+    if result.ok:
+        return f"{lan_id}: {result.message}", "green"
+    return result.message, "red"
+
+
+def _register_account_actions(app) -> None:
+    @app.callback(
+        Output(INBOX_NOTICE_ID, "children", allow_duplicate=True),
+        Output(INBOX_NOTICE_ID, "c", allow_duplicate=True),
+        Output(INBOX_REFRESH_ID, "data", allow_duplicate=True),
+        Input({"type": ACCOUNT_BUTTON, "action": ALL, "lan": ALL}, "n_clicks"),
+        State({"type": ACCOUNT_REASON, "lan": ALL}, "value"),
+        State({"type": ACCOUNT_REASON, "lan": ALL}, "id"),
+        State(INBOX_REFRESH_ID, "data"),
+        prevent_initial_call=True,
+    )
+    def on_account_button(_clicks, reasons, reason_ids, refresh):
+        triggered = ctx.triggered_id
+        if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
+            raise PreventUpdate  # a redrawn button starts at 0 clicks: not a click
+        by_lan = dict(zip((i["lan"] for i in reason_ids), reasons, strict=True))
+        reason = by_lan.get(triggered["lan"])
+        settings = get_inbox_settings()
+        try:
+            text, colour = decide_account(settings, triggered["action"], triggered["lan"], reason)
+        except (NotAdmin, NotSignedIn):
+            record_access_denied(settings, f"{triggered['action']} account")
+            raise PreventUpdate from None
+        return text, colour, (refresh or 0) + 1
 
 
 def _register_actions(app, who) -> None:
