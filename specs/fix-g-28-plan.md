@@ -213,6 +213,11 @@ Unlisted items count as stays. Listed items that do not exist: the clash card an
   `test_da_[g-q]*` 1188 pass; batch 5 `test_da_[r-z]*` + `test_d[!a]*` 1823 pass (the patterns
   `test_[!d]*` and `test_da[!_]*` match no files, so pytest refused them; left out). Ruff clean.
   Smoke check passed (42 items).
+- Step 2 (C2, the three moves): `CRITERION_CHANGE_MOVES` (da_models.py), `check_status_move(...,
+  criterion_change=False)`, `update_request(..., criterion_change=False)`. `tests/test_da_g28_moves.py`
+  4 tests (6 cases) pass with status, requests and enhance-model tests: 399 pass. The test that only
+  `da_criterion_change.py` may pass the keyword needs that file to exist; it is checked from step 4.
+  The two reverse moves wait on #192 item 1. Ruff clean.
 - Step 1 characterisation `tests/test_da_g28_baseline.py`: 5 pass (three moves refused, DD-2 vs
   AC-2 text, review step buttons). The "confirm_revision always hands to Discover" pin was left
   out: it needs a whole Refine run and step 6 tests it from the other side.
