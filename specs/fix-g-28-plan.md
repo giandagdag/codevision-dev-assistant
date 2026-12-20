@@ -66,13 +66,8 @@ Unlisted items count as stays. Listed items that do not exist: the clash card an
   `req_discover`, Discover runs). The Refine lane after that (findings, revision approach) is
   **not** used for the skip path; the skip path ends at DISCOVERY_CONFIRMED, where the existing
   Proceed to Approach starts the new Approach (decisions come from step 7).
-- **New Approach (C5).** `start_approach` (da_approach_flow.py:248) refuses when a state exists.
-  A new step in da_criterion_change.py retires the old state (the rows stay: the approach
-  versions and test plan are history; `da_approach_state` gets its current-state row marked, by
-  the way the revision path does it, read in step 7), then calls the existing first Generator
-  call with `decisions` pre-filled from the old state minus the clashing one. Details are fixed
-  in step 7 after reading `_new_version` and `start_approach`; if a needed function cannot do
-  this without a signature change, the plan step says so before code.
+- **New Approach (C5).** One function `start_criterion_approach`, see "M4" below. It replaces
+  the earlier idea of retiring the state and calling `start_approach`, which is not used.
 
 ## Steps
 1. **Baseline and characterisation (Z1, Z2).** Run the 5 batches, `ruff check .` and the smoke
@@ -84,8 +79,8 @@ Unlisted items count as stays. Listed items that do not exist: the clash card an
    Touch: tests/test_da_g28_baseline.py, this plan. Commit "G28 step 1".
 2. **C2 the moves.** `CRITERION_CHANGE_MOVES` in da_models.py, `criterion_change` keyword in
    `update_request`, `check_status_move(old, new, criterion_change=False)`. Test G28-9: for every
-   pair (the three, and the two reverse ones) `update_request` without the keyword raises; with
-   it, the move works; any other pair with the keyword still raises; every function in
+   pair (the three spec moves only; the two reverse ones join after #192 item 1 is answered A,
+   in step 5) `update_request` without the keyword raises; with it, the move works; any other pair with the keyword still raises; every function in
    `src/agents` that calls `update_request` or `move_to` is listed by a grep test and none passes
    the keyword except da_criterion_change.py. Callers of `check_status_move`:
    db_tbl_da_requests.py:146 (passes the flag), tests/test_da_enhance_models.py:133,
@@ -115,14 +110,21 @@ Unlisted items count as stays. Listed items that do not exist: the clash card an
    approach), chat "Change cancelled. Back to your approach.", audit
    `criterion_change_cancelled`, state cleared. The existing Refine Cancel is not used (it moves to
    `from_status` only when status is REVISION). Test G28-6.
-6. **C4 confirm v2.** `confirm_criterion_change` and `skip_discover`; chat lines; audit
+6. **C4 confirm v2.** Also here: the `compute_gate` input from M3 (Touch: da_approach_checks.py,
+   da_approach_flow.py:1377; direct test callers tests/test_da_approach_checks.py:461 and
+   tests/test_da_enhance_approach.py:101 keep the default) and the `_context(latest_approach)`
+   keyword from M2 (used from step 4; built in step 4 with its test).
+   `confirm_criterion_change` and `skip_discover`; chat lines; audit
    `discover_skipped` (request, v1, v2); the "changed" path hands to the existing Discover step.
    Tests G28-3 (results are the v1 rows, no new `da_discovery_results` rows, U1/U2/rule check ran)
    and G28-4.
    *Run stops after step 6: next text "builder continue Fix G28 from step 7".*
-7. **C5 new Approach.** As in Design: pre-filled decisions, new Approach and test plan from v2,
-   old rows kept; the U5 check runs on the new one. Test G28-5 plus a full path test
-   (G28-1 to G28-5 in one run on the fake AI).
+7. **C5 new Approach.** `start_criterion_approach` as in M4, with its own line
+   `accepted_approach_version = 0` (the revision path does not reset it; this is new code, with a
+   test), the Generator prompt line for the open decision, and the `req_approach` branch in
+   da_refine_actions.py. Touch: da_criterion_change.py, da_refine_actions.py, the Generator
+   prompt file (found in the step), tests. The U5 check runs on the new one. Test G28-5 plus a
+   full path test (G28-1 to G28-5 in one run on the fake AI).
 8. **Old data and finish.** Old-data pack row in `tests/da_old_shapes.py` and
    `tests/test_da_g12_old_data.py` style: a request at APPROACH_PROPOSED with a U5 clash saved
    before G28 (G28-10). Full 5 batches, ruff, smoke. Then code review (max 3 rounds), PR body in
