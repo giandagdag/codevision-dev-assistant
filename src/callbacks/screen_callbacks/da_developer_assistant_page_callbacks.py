@@ -51,7 +51,7 @@ from agents.da_refine_screen import (
     get_refine_build_panel,
     get_tagged_build,
 )
-from agents.da_request_owner import owner_or_refuse
+from agents.da_request_owner import may_change, owner_label, owner_or_refuse
 from agents.da_rule_update_line import rules_updated_line
 from agents.da_senior_actions import get_chat_lock
 from agents.da_understand_flow import (
@@ -165,7 +165,12 @@ from layouts.da_enhance_panel import (
     test_plan_net_section,
 )
 from layouts.da_inbox_page import INBOX_PATH
-from layouts.da_lock_buttons import block_step_buttons, explain_disabled, lock_buttons
+from layouts.da_lock_buttons import (
+    block_step_buttons,
+    explain_disabled,
+    lock_buttons,
+    lock_for_viewer,
+)
 from layouts.da_question_popup_layout import question_modal
 from layouts.da_tester_panel import (
     FINDING_ACT_TYPE,
@@ -514,6 +519,43 @@ def busy_reason(button) -> str:
 
 
 def _show_page(search: str | None, refresh: int | None):
+    page = _owner_page(search, refresh)
+    request_id = (parse_qs((search or "").lstrip("?")).get("request") or [""])[0]
+    if request_id and not may_change(get_settings(), request_id):
+        return _read_only_page(page, get_settings(), request_id)  # G29 R-4
+    return page
+
+
+def _read_only_page(page, settings: Settings, request_id: str):
+    """Fix G29 R-4: someone else's request: same page, a banner, a chat line, every control off."""
+    name = owner_label(settings, request_id)
+    if not isinstance(page, list):
+        return page
+    lock_for_viewer(page)
+    banner = dmc.Alert(
+        [
+            dmc.Text(f"Viewing {name}'s request. Read only." if name
+                     else "Viewing a request with no known owner. Read only.", fw=600),
+            dmc.Text(VIEWER_NOTE, size="sm"),
+        ],
+        color="gray", variant="light", id=VIEWER_BANNER_ID,
+    )  # fmt: skip
+    if len(page) >= 2:
+        page.insert(-1, banner)  # between the title row and the chat, like the rules line
+    else:
+        page.insert(0, banner)
+    who = f"Only {name}" if name else "Nobody"
+    return replace_composer(page, f"{who} can chat on this request.")
+
+
+VIEWER_BANNER_ID = "da-viewer-banner"
+VIEWER_NOTE = (
+    "You can open every tab and download the PDFs. Chat and every button that changes this "
+    "request are off."
+)
+
+
+def _owner_page(search: str | None, refresh: int | None):
     page = _draw_page(search, refresh)
     params = parse_qs((search or "").lstrip("?"))
     if params.get("request"):

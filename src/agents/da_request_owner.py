@@ -6,6 +6,7 @@ from agents import da_current_user
 from agents.da_access_denied import record_access_denied
 from configs.da_config import Settings
 from db_table_functions.da_db import open_db
+from db_table_functions.db_tbl_da_accounts import get_account
 from db_table_functions.db_tbl_da_requests import ensure_request_tables
 
 
@@ -20,6 +21,16 @@ def owner_of(settings: Settings, request_id: str | None) -> str | None:
             "SELECT developer_id FROM da_requests WHERE request_id = ?", (request_id,)
         ).fetchone()
     return None if row is None else (row[0] or "")
+
+
+def owner_label(settings: Settings, request_id: str | None) -> str:
+    """The owner's full name when an account has one, else the LAN ID; "" when unknown."""
+    owner = owner_of(settings, request_id)
+    if not owner:
+        return ""
+    with open_db(settings.db_path) as conn:
+        account = get_account(conn, owner)
+    return (account["full_name"] if account else "") or owner
 
 
 def may_change(settings: Settings, request_id: str | None, lan_id: str | None = None) -> bool:
