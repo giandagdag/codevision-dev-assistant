@@ -173,6 +173,8 @@ CHANGE_DECISION_KEY = "change_decision"
 CHANGE_DECISION_OPTION = "Change the decision"
 CHANGE_CRITERION_KEY = "change_criterion"
 CHANGE_CRITERION_OPTION = "Change the criterion"
+GO_UNDERSTAND_KEY = "go_understand"
+GO_UNDERSTAND_OPTION = "Go back to Understand"
 CRITERION_CANCEL_KEY = "criterion_cancel"
 CRITERION_CANCEL_OPTION = "Cancel"
 
@@ -1588,8 +1590,9 @@ def _screen_for(
         )
     if step == "limit_reason":
         return [*change, (HELP_KEY, HELP_BUTTON)], prompt, note
-    if step == "criterion_confirm":  # G28 C1: "Go back to Understand" joins in the next step
-        return [(CRITERION_CANCEL_KEY, CRITERION_CANCEL_OPTION)], "", ""
+    if step == "criterion_confirm":  # G28 C1
+        go = (GO_UNDERSTAND_KEY, GO_UNDERSTAND_OPTION)
+        return [go, (CRITERION_CANCEL_KEY, CRITERION_CANCEL_OPTION)], "", ""
     if step == "tests_pending":
         return [(WRITE_PLAN_KEY, WRITE_PLAN_OPTION), (HELP_KEY, HELP_BUTTON)], "", ""
     if step == "tests":

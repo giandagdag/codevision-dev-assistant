@@ -91,6 +91,7 @@ class RefineBox:
     screen: str = ""
     line: str = ""
     unlock: str = ""  # the open items by id, for the merged line after his own edits
+    prefill: str = ""  # G28: text the box starts with (the criterion being changed)
 
 
 def make_refine_box(

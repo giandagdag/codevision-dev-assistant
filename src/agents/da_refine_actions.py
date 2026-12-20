@@ -56,13 +56,14 @@ from db_table_functions.db_tbl_da_understand import (
     UnderstandError,
 )
 from db_table_functions.db_tbl_da_workspace import ensure_workspace_tables, read_workspace_state
-from pydantic_classes.da_models import STATUS_NOT_PASSING, STATUS_REVISION
+from pydantic_classes.da_models import STATUS_CLARIFICATION, STATUS_NOT_PASSING, STATUS_REVISION
 
 # Problems the developer can read. Anything else is a real bug and is allowed to stop loudly.
 SHOWN_CHAIN_ERRORS = (UnderstandError, RulebookError, DatabaseBusyError, ConfigError)
 BUILD_JOB = "build"
 BROWSER_KEYS = (rflow.RESCAN_KEY, "restore_go")  # these run in the browser, never here
 SEND_KEY = "send"
+CANCEL_CHANGE_KEY, CANCEL_CHANGE_LABEL = "cancel_change", "Cancel the change"  # Fix G28 C6
 
 # Labels of the buttons that are not defined next to their engine function.
 LABELS = {
@@ -189,10 +190,18 @@ def get_refine_bar(settings, request_id: str) -> RefineBox:
         workspace = read_workspace_state(conn, request_id)
         run = read_build_run(conn, request_id, build.build_number) if build else None
         passing = _passing_check(conn, request_id, build, run) if request and build else None
-    if request is None or build is None or build.build_number == 0:
-        return RefineBox()
     rev = state.revision if state else 0
     step = state.step if state else lanes.STEP_START
+    if (
+        request is not None
+        and state is not None
+        and state.criterion_change
+        and request.status == STATUS_CLARIFICATION
+        and step in (lanes.STEP_REQ_REVISE, lanes.STEP_REQ_CHECKPOINT)
+    ):
+        return _criterion_change_bar(step, rev, state)
+    if request is None or build is None or build.build_number == 0:
+        return RefineBox()
     if build.step == picks.STEP:
         note = "Pick Keep mine or Take the AI's for each place, then press Apply my choices."
         return RefineBox(
@@ -235,6 +244,28 @@ def get_refine_bar(settings, request_id: str) -> RefineBox:
         else:
             pick_run = None  # no restore pending, or Undo back to the tested set itself
         _lead_with_must_fix(box, passing, restore, pick_run)
+    return box
+
+
+def _criterion_change_bar(step: str, rev: int, state) -> RefineBox:
+    """Fix G28 C3: the requirement lane's box inside Understand, before any build. The edit box
+    starts with the criterion's text; the only way out besides Confirm v2 is Cancel the change."""
+    mark = state.criterion_change
+    cancel = (CANCEL_CHANGE_KEY, CANCEL_CHANGE_LABEL)
+    if step == lanes.STEP_REQ_REVISE:
+        return RefineBox(
+            offered=True, lane=True, refine_revision=rev, step=step, buttons=[cancel],
+            note=f"Edit {mark.criterion_id} below, then press Send.",
+            text_open=True, placeholder=mark.prefill, prefill=mark.prefill, send_label="Send",
+        )
+    box = _lane_bar(step, STATUS_CLARIFICATION, rev, state)
+    kept = [b for b in box.buttons if b[0] != "cancel"]
+    box.buttons = [*rules.checkpoint_buttons(state), *kept, cancel]
+    lines = [box.note, rules.checkpoint_note(state)]
+    if any(rules.open_items(state)):
+        box.disabled_keys.append("confirm_v2")
+        lines.append(REVISION_ANSWER_FIRST)
+    box.note = "\n".join(part for part in lines if part)
     return box
 
 

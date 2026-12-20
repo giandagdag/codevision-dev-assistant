@@ -157,7 +157,7 @@ def test_change_the_criterion_asks_first_and_cancel_goes_back_unchanged(review, 
     asked = flow.ask_criterion_change(settings, request_id, view.revision)
 
     assert asked.step == "criterion_confirm"
-    assert _labels(asked) == ["Cancel"]
+    assert _labels(asked) == ["Go back to Understand", "Cancel"]
     assert (
         "This takes the request back to Understand so you can change AC-2. Your design answers "
         "are kept, except DD-2. The build plan will be made again."

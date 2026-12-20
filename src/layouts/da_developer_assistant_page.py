@@ -28,7 +28,12 @@ from agents.da_handoff_screen import (
 from agents.da_refine_describe import DESCRIBE_KEY, DESCRIBE_LABEL
 from agents.da_refine_flow import RESCAN_KEY
 from agents.da_refine_hooks import STEP_REQ_APPROACH, STEP_REQ_FINDINGS
-from agents.da_refine_lanes import STEP_APPROACH, STEP_BUG, STEP_REQ_CHECKPOINT
+from agents.da_refine_lanes import (
+    STEP_APPROACH,
+    STEP_BUG,
+    STEP_REQ_CHECKPOINT,
+    STEP_REQ_REVISE,
+)
 from agents.da_refine_screen import RESCAN_HINT, RefineBox, RefineBuildPanel, VersionHistory
 from agents.da_understand_assume import ASSUME_BASIS
 from agents.da_understand_checks import MAX_MESSAGE_LENGTH
@@ -1326,12 +1331,17 @@ def _discover_composer(view: DiscoveryView, refine: RefineBox | None = None) -> 
     status = view.request.status
     # F4: in a lane the Refine bar says whether the hint box is open (the Phase 3 round cap).
     can_hint = view.can_hint if refine is None else refine.text_open
+    # G28: the criterion editor (Refine requirement box) has its own prompt and Send word
+    editing = refine is not None and refine.step in (STEP_REQ_REVISE, STEP_REQ_CHECKPOINT)
     controls = dmc.Box(
         [
             dmc.Textarea(
                 id=TEXT_ID,
-                label=HINT_QUESTION if can_hint else None,
-                placeholder="Type your hint..." if can_hint else "",
+                label=None if editing else HINT_QUESTION if can_hint else None,
+                placeholder=refine.placeholder
+                if editing
+                else "Type your hint..." if can_hint else "",
+                value=refine.prefill if editing and refine.prefill else None,
                 disabled=not can_hint,
                 autosize=True,
                 minRows=2,
@@ -1342,7 +1352,7 @@ def _discover_composer(view: DiscoveryView, refine: RefineBox | None = None) -> 
                 [
                     dmc.Button("Skip", id=SKIP_ID, style={"display": "none"}),
                     dmc.Button(
-                        HINT_OPTION,
+                        refine.send_label if editing else HINT_OPTION,
                         id=SEND_ID,
                         variant="light",
                         disabled=not can_hint,

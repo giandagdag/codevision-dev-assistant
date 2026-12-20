@@ -1,0 +1,108 @@
+"""Fix G28 C3 (G28-2): "Go back to Understand" starts the criterion change. Built on the clash
+world of test_da_g28_card (a record and approach made by hand)."""
+
+from pathlib import Path
+
+import pytest
+
+from agents import da_approach_flow as flow
+from agents import da_criterion_change as change
+from agents import da_refine_actions as actions
+from agents import da_refine_lanes as lanes
+from db_table_functions.da_db import open_db
+from db_table_functions.db_tbl_da_understand import read_messages
+from pydantic_classes.da_refine_models import RefineState
+from tests.da_approach_play import at_review, discovery_confirmed_id, events_of
+from tests.test_da_g28_card import _clash_world
+
+
+@pytest.fixture
+def asked(make_settings, published_rulebook, monkeypatch):
+    settings = make_settings()
+    request_id = discovery_confirmed_id(settings)
+    at_review(settings, request_id)
+    _clash_world(monkeypatch)
+    view = flow.get_approach_view(settings, request_id)
+    return settings, request_id, flow.ask_criterion_change(settings, request_id, view.revision)
+
+
+def _chat(settings, request_id):
+    with open_db(settings.db_path) as conn:
+        return [m.text for m in read_messages(conn, request_id)]
+
+
+def test_go_back_to_understand_opens_the_box_on_the_clashing_criterion(asked):
+    settings, request_id, view = asked
+
+    state = change.start_criterion_change(settings, request_id, view.revision)
+
+    assert state.step == lanes.STEP_REQ_REVISE
+    mark = state.criterion_change
+    assert (mark.criterion_id, mark.decision_label, mark.from_status) == (
+        "AC-2", "DD-2", "APPROACH_PROPOSED"
+    )
+    assert mark.prefill == (
+        "Change AC-2 to: Given a short name, when it is checked, "
+        "then print 'Username is too short.'."
+    )
+    status = flow.get_approach_view(settings, request_id).request.status
+    assert status == "CLARIFICATION_IN_PROGRESS"
+    assert (
+        "Back in Understand to change AC-2. Decision DD-2 says "
+        "Print INVALID USERNAME for all failures."
+    ) in _chat(settings, request_id)
+    [event] = events_of(settings, request_id, "criterion_change_started")
+    assert event.details == {
+        "criterion": "AC-2", "decision": "DD-2", "from_status": "APPROACH_PROPOSED"
+    }
+
+
+def test_the_refine_bar_shows_the_box_with_the_text_and_cancel_the_change(asked):
+    settings, request_id, view = asked
+    change.start_criterion_change(settings, request_id, view.revision)
+
+    bar = actions.get_refine_bar(settings, request_id)
+
+    assert bar.offered and bar.text_open
+    assert bar.prefill.startswith("Change AC-2 to:")
+    assert [label for _key, label in bar.buttons] == ["Cancel the change"]
+
+
+def test_the_edit_runs_the_requirement_checkpoint_without_an_accepted_approach(asked):
+    settings, request_id, view = asked
+    state = change.start_criterion_change(settings, request_id, view.revision)
+
+    after = lanes.revise(
+        settings, request_id, state.revision,
+        # the saved record (not the hand-made clash one) has AC-1 only
+        correction="Change AC-1 to: Given a valid file, when it is uploaded, "
+        "then print 'INVALID USERNAME'.",
+    )
+
+    assert after.step == lanes.STEP_REQ_CHECKPOINT
+    assert after.pending_record.acceptance_criteria[0].then == "print 'INVALID USERNAME'"
+
+
+def test_the_button_is_refused_when_not_at_the_confirm_step(asked):
+    settings, request_id, view = asked
+    change.start_criterion_change(settings, request_id, view.revision)
+
+    with pytest.raises(flow.ApproachError, match="only possible before the first build"):
+        change.start_criterion_change(settings, request_id, view.revision + 1)
+
+
+def test_only_the_criterion_change_file_passes_the_move_keyword():
+    src = Path(__file__).resolve().parents[1] / "src"
+    users = {
+        path.name
+        for path in src.rglob("*.py")
+        if "criterion_change=True" in path.read_text(encoding="utf-8")
+    }
+
+    assert users == {"da_criterion_change.py"}
+
+
+def test_a_state_saved_before_g28_reads_none():
+    old = RefineState.model_validate({"request_id": "CVDA-2026-0001"})
+
+    assert old.criterion_change is None
