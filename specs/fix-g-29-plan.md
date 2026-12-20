@@ -384,9 +384,23 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   (unchanged). The new account-card fields are added to `InboxRow` with defaults, so every caller
   above keeps working. Other `banner_text` hits (`da_build_*`, `da_smoke_check.py:649` and the
   others) are an unrelated field of the build view and are left alone. Also
-  `da_admin_overview.py:145` (`build_overview`, read by the smoke check
-  `da_smoke_check.py:294` and `tests/test_da_admin_overview*.py`, which keep passing: the new
-  rows appear only when above 0).
+  `da_admin_overview.py:84` (`build_overview(settings, now=None)`, the builder of the Overview).
+  **Callers of `build_overview` (grep, 21 Dec; Gian #198 option A: the builder fixes these in this
+  step, nothing waits):**
+  - `src` (4): `da_admin_page_callbacks.py:411` (`admin_content`), `:425` (second draw of the
+    Overview with `health_report`), `:1362` (`refresh_overview`, `_attention_list(...attention)`),
+    and `da_smoke_check.py:291`. The first three were missing from the earlier plan. The new rows
+    are two more `attention` items, so each of the three reads them with no code change; at build
+    time each is opened and checked, and `:1362` gets a test that the two new rows draw as
+    buttons (`_attention_list`). The smoke check at :291 stays valid (step 15).
+  - Tests (7): `test_da_admin_overview.py:242,254` and `test_da_admin_overview_rows.py:12` (read
+    the real overview, unchanged); and the 5 others: `test_da_admin_catalog_search.py:75`,
+    `test_da_admin_starter.py:140` (compares `attention` text lines),
+    `test_da_admin_label_scan.py:84`, `test_da_g4_review_queue.py:68`,
+    `test_da_safety_release.py:103`. The two new rows appear only when their count is above 0, so
+    these 5 stay green; the builder runs each of the 5 in this step, and if one reads the full
+    `attention` list and breaks, fixes that test (name the line here) in the same step.
+    The new function arguments (if any) are optional with defaults, so no call changes.
 - Tests: G29-3 card for every Admin, G29-5 "Approved by A"; A-10 two new rows appear above 0 and
   not at 0 (`tests/test_da_g29_overview_rows.py`).
 
@@ -399,30 +413,26 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   here); `named_senior`/`backup_senior` saves in `da_admin_forms.py` lines 633, 670.
 - Tests: G29-16, G29-15; `tests/test_da_escalation_*` stay green.
 
-### Step 15. Audit names, old-data pack, smoke check, docs (W-8, G29-20)
-- **D6 limits this step:** the request audit table holds no LAN ID, so request History, the Inbox
-  rows and the PDFs keep today's words and are not touched. The name display (W-8) is for the
-  admin audit lines only (the Audit tab, found by grepping `read_admin_events` in `layouts/` and
-  `agents/` at build time): a `lan_id` with an account shows "Full name (LAN ID)"; `system`, an
-  unknown value and old rows without `lan_id` show as saved.
-- Touch: audit display helper used by the admin Audit tab only (D6); old-data pack (G12 R1)
-  rows; `src/da_smoke_check.py` (signs a test account in; `ops/` untouched); `.env.example`;
-  docs line in `README` only if it names `DA_DEVELOPER_ID`.
-- Callers: the request-audit readers (`audit_blocks` in `layouts/da_developer_assistant_page.py:1014`,
-  drawn at :856, and `list_audit_events` (`db_tbl_da_audit.py:117`) read in `da_build_flow.py:669`,
-  `da_understand_flow.py:447`, `da_enhance_flow.py:866,887`, `da_safety_release.py:70`,
-  `da_refine_screen.py:298`, `da_smoke_check.py:180,974`) are NOT changed (D6: that table holds
-  no LAN ID). The admin-audit readers (`read_admin_events`, found at build time by grepping
-  `layouts/` and `agents/`; today `da_advice_suggestions.py` and the Admin page callbacks) are the
-  only display code that gets the name. The logic readers are left alone.
+### Step 15. Old-data pack, smoke check, docs (G29-20). W-8 is PARKED (Gian, #198 option A)
+- **W-8 parked** in `specs/parked-items.md` (row W-8). G29 writes `lan_id` into the admin audit
+  file (D6, step 3) but adds **no new screen and no name display**: the Audit tab, request
+  History, the Inbox rows and the PDFs show audit text as saved. The test
+  `tests/test_da_g29_audit_names.py` is not written. Spec items W-8 and G29's "audit shows
+  Full name (LAN ID)" are a known gap, listed in the PR body.
+- Touch: old-data pack (G12 R1) rows; `src/da_smoke_check.py` (signs a test account in; `ops/`
+  untouched); `.env.example`; docs line in `README` only if it names `DA_DEVELOPER_ID`.
+- Callers: no audit reader changes (`audit_blocks`, `list_audit_events` and `read_admin_events`
+  readers are untouched).
 - Smoke check (`src/da_smoke_check.py:802-814`): `smoke-senior` becomes an Admin of the smoke
   settings (`admin_ids`) so `inbox_rows` is allowed; see step 8 callers.
-- Tests: G29-20; W-8 `tests/test_da_g29_audit_names.py`: a `lan_id` with an account shows
-  "Full name (LAN ID)" in the admin audit, `system`, unknown values and old rows show as saved.
+- Tests: G29-20 only (old-data pack rows, smoke check with a test account signed in).
 
 ### Step 16. Full batches, ruff, smoke check, code review (max 3 rounds), PR.
 
 ## Open points
+- Issue #198 answered (Gian, option A, 21 Dec): W-8 is parked (`specs/parked-items.md`, row W-8);
+  G29 writes `lan_id` into the admin audit but adds no new screen; the builder fixes the 3 missing
+  `src` callers of `build_overview` and the 5 tests in step 13.
 - Issue #194 (needs-gian): Q1 idle timer and polls (Option A used meanwhile), Q2 exact sign-in
   message texts (draft wording from L-2 meanwhile). No step waits on either.
 - If the smoke check runner in `ops/` needs a sign-in: stop and ask.
