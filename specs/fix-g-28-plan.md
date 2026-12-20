@@ -1,0 +1,139 @@
+# Fix G28 plan: Change the criterion goes back to Understand (before the first build)
+
+Spec: `specs/fix-g-28.md`. Branch `phase-g-fix-28`, cut from `origin/auto/phases-7-10` (G27 is
+merged there, PR #190; merging it into the branch was "Already up to date"). PR into
+`auto/phases-7-10`. Z1 to Z5 apply. Commit subjects "G28 step N". Stage files by name. No `ops/` or
+`.claude/` change. Push with `git push origin phase-g-fix-28` (the branch has no upstream set).
+
+## Check of the spec's impact lists against the code (plan step 1 duty)
+Read on 20 Dec at the start of the branch. Three findings change how the spec is built, none
+changes what it says:
+
+1. **The "G23 clash card" is not a card.** G23 step 4 only built the block: `_accept`
+   (da_approach_flow.py:1002) raises the clash sentence, and `_proposal_text` (:1412) adds it to the
+   chat. There is no card and no button. "Change the decision" is the existing "Change something"
+   (`CHANGE_OPTION`, :141); at the `review` step it has no button either, the developer types and
+   presses Send (`_screen_for`, :1489). So the spec's "Change the decision | stays" is true, and
+   the card that holds both buttons is **new UI** in this fix (step 3). The block sentence and
+   Accept approach stay as they are.
+2. **Understand has no criteria editor.** The editor the spec means is the Refine requirement
+   lane: a box that is pre-filled "Change AC-n to: ...", the checkpoint (diff, rule check and gap
+   check with the G24 V3 rule, U1 and U2 inside the rule check), and Confirm v2
+   (`da_refine_lanes.revise`, `check_record`, `confirm_revision`). Today that lane runs only after
+   a build with status REVISION_IN_PROGRESS (`_require_refinable`, da_refine_lanes.py:700).
+   Plan: **reuse that lane's functions and saved state** for the clash path, with the request
+   status CLARIFICATION_IN_PROGRESS as C2 says, and a new marker on the Refine state. No second
+   editor is written.
+3. **`ALLOWED_MOVES` is global.** `update_request` (db_tbl_da_requests.py:145) checks every status
+   change against it, so adding the three moves there would let every mover use them and C2's "no
+   other code path" could not be tested. Plan: the three moves live in a separate table
+   `CRITERION_CHANGE_MOVES` in da_models.py. `update_request` gets one new keyword
+   `criterion_change=False`; only when it is True does it also accept a move from that table.
+   `ALLOWED_MOVES` is not touched, so `tests/test_da_status_moves.py` (which pins it exactly)
+   stays green and every other mover refuses the three moves with the normal error.
+
+Unlisted items count as stays. Listed items that do not exist: the clash card and its two buttons
+(finding 1, built new); "Versions list (if shown)": exists, `da_refine_screen.get_history`
+(:362) lists records and approaches, so the old Approach already shows as an earlier version
+(checked in step 6).
+
+## Design
+- **Which clash.** A new `decision_clashes(record, approach)` in da_approach_checks.py returns
+  `Clash(decision_label, criterion_id, sentence)` items; `decision_conflicts` becomes
+  `[c.sentence for c in decision_clashes(...)]`, same text, same #175 date guard. Callers of
+  `decision_conflicts`: da_approach_flow.py:1002, :1412, tests/test_da_g23_approach_decisions.py;
+  none changes. Only the first clash is used (the spec names one criterion and one decision).
+  A clash with an Understand decision ("Understand decision 1") is not offered the button:
+  C5 re-asks an Approach decision and Understand decisions are in the record. The card then
+  shows only Change the decision. (Stated as a limit in the PR body.)
+- **Where it is remembered.** `RefineState` (da_refine_models.py) gets `criterion_change:
+  CriterionChange | None = None` with `from_status`, `criterion_id`, `decision_label`,
+  `decision_text`, `from_record_version`, `approach_version`. An old saved row reads None.
+  Audit rows carry the same facts.
+- **The three movers (C2).** `start_criterion_change` (new, `da_criterion_change.py`) is the only
+  user of APPROACH_PROPOSED/READY_TO_BUILD to CLARIFICATION. `cancel_criterion_change` (same
+  file) moves back to `from_status` with the reverse move; the reverse moves
+  CLARIFICATION to APPROACH_PROPOSED and CLARIFICATION to READY_TO_BUILD are **not in
+  ALLOWED_MOVES either**, so they are in `CRITERION_CHANGE_MOVES` too (the spec lists three moves;
+  C6 needs a way back, so this adds two. Listed in the PR body; same single keyword, same two
+  functions). `skip_discover` (same file) is the only user of CONFIRMED_FOR_DISCOVERY to
+  DISCOVERY_CONFIRMED.
+- **Confirm v2 and Discover (C4).** `confirm_revision` moves READY to CONFIRMED and hands to
+  Discover. For a criterion change a new function `confirm_criterion_change` in
+  da_criterion_change.py does the same checks and the same record save through the shared
+  helpers (`_rule_problems`, `insert_confirmed_record`, `carry_net_forward`), then compares the six
+  fields. None changed: `skip_discover`. Any changed: the existing path (Refine step
+  `req_discover`, Discover runs). The Refine lane after that (findings, revision approach) is
+  **not** used for the skip path; the skip path ends at DISCOVERY_CONFIRMED, where the existing
+  Proceed to Approach starts the new Approach (decisions come from step 7).
+- **New Approach (C5).** `start_approach` (da_approach_flow.py:248) refuses when a state exists.
+  A new step in da_criterion_change.py retires the old state (the rows stay: the approach
+  versions and test plan are history; `da_approach_state` gets its current-state row marked, by
+  the way the revision path does it, read in step 7), then calls the existing first Generator
+  call with `decisions` pre-filled from the old state minus the clashing one. Details are fixed
+  in step 7 after reading `_new_version` and `start_approach`; if a needed function cannot do
+  this without a signature change, the plan step says so before code.
+
+## Steps
+1. **Baseline and characterisation (Z1, Z2).** Run the 5 batches, `ruff check .` and the smoke
+   check on the untouched branch; write the counts in "Results". Add
+   `tests/test_da_g28_baseline.py`: pins `ALLOWED_MOVES` has none of the three moves; pins that
+   `update_request` refuses them today; pins `decision_conflicts` text for the Username check
+   (DD-2 versus AC-2); pins that the Approach `review` step has Accept approach and Get help and
+   no button for Change the criterion; pins that `confirm_revision` always hands to Discover.
+   Touch: tests/test_da_g28_baseline.py, this plan. Commit "G28 step 1".
+2. **C2 the moves.** `CRITERION_CHANGE_MOVES` in da_models.py, `criterion_change` keyword in
+   `update_request`, `check_status_move(old, new, criterion_change=False)`. Test G28-9: for every
+   pair (the three, and the two reverse ones) `update_request` without the keyword raises; with
+   it, the move works; any other pair with the keyword still raises; every function in
+   `src/agents` that calls `update_request` or `move_to` is listed by a grep test and none passes
+   the keyword except da_criterion_change.py. Callers of `check_status_move`:
+   db_tbl_da_requests.py:146 (passes the flag), tests/test_da_enhance_models.py:133,
+   tests/test_da_status_moves.py:197-200 (default False, stay). Callers of `update_request`: all
+   keep the default; none changes. Touch: da_models.py, db_tbl_da_requests.py, new test.
+3. **C1 the clash card.** `decision_clashes` (see Design). A function `get_clash_card(settings,
+   request_id)` returns None, or the sentence, the criterion id, the decision label and whether
+   Change the criterion is allowed. It is allowed only at APPROACH_PROPOSED or READY_TO_BUILD with
+   **no build row** (`read_build_state` is None), and when the approach version passes the #175
+   date guard. The Approach panel draws the card with the two buttons and the confirm text
+   from C1 (page layout and callback; the exact files are read in the step: the Approach panel
+   builder in da_developer_assistant_page.py and the approach callbacks). "Change the decision"
+   is wired to the existing `_open_change_box`. Tests: G28-1, G28-7, G28-8 (card with a clash and
+   no build, card with a build row has no second button, an approach saved before the #175
+   date has no card). Touch: da_approach_checks.py, new `da_criterion_change.py` (card part),
+   the page and callback files found.
+   *Run stops after step 3: next text "builder continue Fix G28 from step 4".*
+4. **C3 start.** `start_criterion_change`: confirm text, audit `criterion_change_started`
+   (request, criterion, decision, from status), the move to CLARIFICATION with the keyword, the
+   Refine state at `req_revise` with the box pre-filled "Change AC-2 to: <text>" and the chat line
+   "Back in Understand to change AC-2. Decision DD-2 says <decision text>.". Whether the page opens
+   the Refine box under status CLARIFICATION is checked first: if the page picks the panel by
+   status REVISION only, the one place that decides it is changed to also look at
+   `criterion_change` (read in the step). Test G28-2. Red first is not needed (new code), but each
+   test is run before the code to see it fail.
+5. **C6 cancel.** `cancel_criterion_change`: back to `from_status`, nothing saved (v1, same
+   approach), chat "Change cancelled. Back to your approach.", audit
+   `criterion_change_cancelled`, state cleared. The existing Refine Cancel is not used (it moves to
+   `from_status` only when status is REVISION). Test G28-6.
+6. **C4 confirm v2.** `confirm_criterion_change` and `skip_discover`; chat lines; audit
+   `discover_skipped` (request, v1, v2); the "changed" path hands to the existing Discover step.
+   Tests G28-3 (results are the v1 rows, no new `da_discovery_results` rows, U1/U2/rule check ran)
+   and G28-4.
+   *Run stops after step 6: next text "builder continue Fix G28 from step 7".*
+7. **C5 new Approach.** As in Design: pre-filled decisions, new Approach and test plan from v2,
+   old rows kept; the U5 check runs on the new one. Test G28-5 plus a full path test
+   (G28-1 to G28-5 in one run on the fake AI).
+8. **Old data and finish.** Old-data pack row in `tests/da_old_shapes.py` and
+   `tests/test_da_g12_old_data.py` style: a request at APPROACH_PROPOSED with a U5 clash saved
+   before G28 (G28-10). Full 5 batches, ruff, smoke. Then code review (max 3 rounds), PR body in
+   `logs/pr-body-phase-g-fix-28.md`, PR with `chief_tick.py pr`.
+
+## Known risks (said now)
+- Step 4 depends on how the page picks the Refine panel. If it cannot show the lane under
+  CLARIFICATION without a change to the Understand screen beyond the spec's list, I stop and write
+  it in the plan (stop rule), not guess.
+- C4 compares six fields; "functions in scope" are saved on the record as `functions_in_scope`
+  (checked in step 6).
+
+## Results
+(filled in as steps finish)
