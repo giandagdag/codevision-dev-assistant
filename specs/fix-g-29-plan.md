@@ -1,0 +1,327 @@
+# Fix G29 plan: Interim sign-in, accounts and who-sees-what
+
+Spec: `specs/fix-g-29.md` (v1.0, approved). Branch `phase-g-fix-29`, cut from `origin/auto/phases-7-10`
+at df769cf (G28 merged). PR into `auto/phases-7-10`. Commit subjects "G29 step N".
+Gian's rule: do not break anything; when unsure, stop and ask.
+
+## Design choices (fail closed; old tests stay green through one test-only switch)
+
+- **D1. The sign-in guard is `install_sign_in(app, settings)` in a new file `src/web/da_sign_in.py`,
+  and `create_app(sign_in: bool = True)` calls it by default** (plan review fix: fail closed).
+  Any start path (`main()`, a work wiring that imports `create_app()`) is guarded unless it
+  passes `sign_in=False`. Only `tests/conftest.py` turns the guard off, through an autouse fixture
+  that sets the switch of D2 off; the ~30 old test files that call `create_app()` or the
+  callbacks with no session therefore run as today (Z4). A test outside the fixture's reach
+  (`monkeypatch.undo` of the switch) proves a plain `create_app()` has the guard (G29-1) and that
+  `main()` calls it with the default. README work wiring (`README.md:755-758`,
+  `docs/build-work-test.md:141-151`) registers callbacks into CodeVision's own app: those callbacks
+  call `current_user()`, which is strict by default, so they refuse with no session.
+- **D2. A module switch `SIGN_IN_OFF_FOR_TESTS` in `da_current_user.py`, default False (strict).**
+  The autouse conftest fixture sets it True and resets it after each test. True: `current_user()`
+  returns `{"lan_id": settings.developer_id, "name": settings.developer_id, "role":
+  "Admin" if is_admin(settings, developer_id) else "Developer"}`, so the old non-Admin tests
+  (`tests/test_da_admin_page.py:67-80`, `dev-0002` refused) still refuse. False (the real app): the
+  user comes from the Flask session; no session gives `None`; `require_user()` raises `NotSignedIn`.
+  Outside a Flask request (build runner, safety net, Admin job threads): `current_user()` returns the
+  fixed `system` user (name "system", role "Admin") only when the caller passes `background=True`;
+  anywhere else it raises `NotSignedIn` clearly, never a Flask context error. A test covers both.
+- **D3. Old single-user tests keep working** because with the test switch the LAN ID is
+  `settings.developer_id` and the role comes from the old `is_admin` rule (D2). `developer_id`,
+  `senior_ids`, `senior_source` stay as fields of `Settings` (tests and the smoke check use them,
+  Z-3); the real server never reads them (one log line at start if set).
+- **D3b. Role is not read from the file on every click** (Z-1, W-2). Admin checks in callbacks use
+  `require_admin()`, which reads the session role. `da_admin_list.load_admin_list` is read only:
+  at sign-in, when the catalog senior dropdown opens, when the Users tab draws, and in
+  `route_for` when an escalation is made. `is_admin(settings, user_id)` is kept for the old tests and
+  the `DA_ADMIN_IDS` fallback: it reads the file only when it is asked about a user that is not
+  the session user (the routing path and the Users tab), never on a page click.
+- **D3c. Header and menu are per user.** `app.layout` becomes a function (Dash calls it on each page
+  load), so the header user block and the Admin and Inbox menu entries are built from the session
+  at page open (W-5, W-6). With the guard off (tests) it builds the old layout.
+- **D3d. Idle timer.** Sessions renew on every request, so the polling timers (Admin console
+  Interval `da_admin_page.py:215`, build poll) keep a session alive. That is Option A in issue
+  #194, used until Gian answers.
+- **D4. Plain Flask pages** for sign-in: Python string templates with `html.escape`, in
+  `src/web/da_sign_in_pages.py`. No Jinja files, no Dash.
+- **D5. Passwords** only through `werkzeug.security`. No password, hash or setup code reaches a log
+  line, audit row, message or chat. A test greps the database file bytes and captured logs.
+
+## Steps
+
+Runs build at most 3 steps each. Step 1 is the baseline and the checks.
+
+### Step 1. Baseline (Z1), panel check, touch list, no code
+- Full pytest in batches on the untouched branch. Counts:
+  - batch 1 `tests/ops`: 727 passed.
+  - batch 2 `tests/test_da_a*.py`: 925 passed, 1 skipped (10 min).
+  - batch 3 `tests/test_da_[b-f]*.py`: 1036 passed, 2 xpassed, 0 failed (15 min 40 s; the
+    foreground limit moved it to the background, it finished on its own, no split needed).
+  - batches 4 and 5: see Results below.
+- G12 safety-net tests (R2, R3) are inside those batches; they must be green.
+- Panel check against the code at df769cf (done now, every panel; result per listed item):
+  - **Header and menu** (`web/da_home_web_server.py`): title text `_header` line 176-177 exists
+    (stays); `developer_id` text line 180 exists (goes); NavLinks Developer Assistant, Admin,
+    Inbox lines 187-208 exist; Inbox count label is set by a callback in
+    `da_inbox_page_callbacks.py` (exists, via `MENU_LINK_ID`); fake-AI banner `_demo_banner`
+    line 149 exists (stays).
+  - **Home panel** (`layouts/da_developer_assistant_page.py`): "My recent requests" line 264
+    exists; entry cards exist as the chat start (card 1) and `ENHANCE_CARD_TITLE` "Change an
+    existing program" line 134 (card 2). The spec's names "Build new" and "Enhance or fix
+    existing" are loose labels for these two; both stay. Status pills and "with <label>" words:
+    `da_inbox.py:190` exists (stays). The Mine / Everyone switch, Owner column, search box do not
+    exist (new, as listed). No listed item is missing.
+  - **Request page, viewer not owner**: tabs (six fixed plus Safety net line 214), PDF routes
+    (`da_test_report_page_callbacks.py`), chat box and Send, "Cancel build" (`da_build_flow.py:134`),
+    "Cancel test" (`da_check_words.py:14`), the question popup (`da_question_popup_callbacks.py`)
+    and the folder picker all exist. `lock_buttons` (`da_lock_buttons.py:18`) keeps only
+    "Cancel build" and "Cancel test" enabled; for a viewer both go off (R-4). Nothing listed is
+    missing.
+  - **Inbox page** (`layouts/da_inbox_page.py`): filter labels "Mine" / "All" lines 111-112 exist
+    (value only change); "Show closed" line 116 exists (stays); `NOT_SENIOR_MESSAGE` line 165
+    exists; rows and their actions exist (`run_senior_action`, line 223 of the callbacks); `?as=` on
+    row links is `keep_query` (goes). No listed item missing.
+  - **Admin console**: `NOT_ADMIN_MESSAGE` `da_admin_access.py:9` / `da_admin_page.py:261` exists
+    (goes); tabs Overview to History exist; Overview "Needs attention" (`da_admin_overview_tab.py:53`,
+    `da_admin_overview.py:145`) exists; catalog "Named senior" / "Backup senior" columns
+    (`da_admin_catalog_tab.py:367`) and the editor fields (lines 926-927) exist; "Missing backup"
+    chip (line 103) exists. The Create capability dialogs read the same `field("named")` /
+    `field("backup")` helper (confirmed again in step 14). Nothing listed is missing.
+  - **Saved values**: `da_requests.developer_id` (`db_tbl_da_requests.py:28`), `da_audit_events`
+    and rulebook `named_senior` / `backup_senior` exist; `da_accounts`, `da_admins.json`,
+    `da_secret.key` are new as listed. Nothing listed is missing, so no stop is needed.
+- **Z2 characterisation (pin today's behaviour before changing it).** G29 touches the request
+  page actions, the question popup, the build actions, the PDF download and the Inbox actions.
+  Existing tests that pin them (confirmed by file): popup `test_da_question_popup.py`,
+  `test_da_g13_popup_*.py`; PDF `test_da_test_report_pdf.py`, `test_da_test_report_page.py`;
+  Inbox actions `test_da_inbox.py`, `test_da_g16_inbox.py`; build callbacks
+  `test_da_build_callbacks.py`; Admin gate `test_da_admin_page.py`, `test_da_admin_access.py`; Home
+  list `test_da_understand_flow` family. Gaps found at build time are written as passing tests on
+  the untouched code and committed before the step that changes that code (steps 7 to 11). Gap
+  candidates now known: none for popup, PDF and Inbox; `handle_where` and `perform_pick_confirm`
+  need a direct-call test (added in step 1, passing on today's code, file
+  `tests/test_da_g29_characterisation.py`).
+- **Old tests that the spec changes on purpose (Z4; each is named again in its step):**
+  `tests/test_da_admin_page.py:72,80,197` ("core team" text, W-7); the senior-only Inbox tests in
+  `tests/test_da_inbox.py` and `tests/test_da_g12_every_page_opens.py` (A-7); `as_user`/`keep_as`
+  tests in `tests/test_da_home_web_server.py` and `tests/test_da_inbox.py` (S-5, Z-4). No other old
+  test is edited.
+- Touch list, per step: see each step. A file not on the list needs a reason line here first.
+- Passes if: counts written here, nothing red, `tests/test_da_g29_characterisation.py` green. If
+  anything is red before G29 code exists: stop, open `needs-gian`.
+
+### Step 2. Settings, Admin list file, secret key (Z-1, Z-2, Z-3)
+- Touch: `src/configs/da_config.py` (new fields `admin_setup_code`, `admins_file`,
+  `session_idle_minutes`, `cookie_secure`, `secret_key`), `.env.example`, new
+  `src/agents/da_admin_list.py` (`load_admin_list(settings)` returns people or error text;
+  `is_on_admin_list`), new `src/agents/da_secret_key.py` (`get_secret_key(settings)`, file with
+  owner-only permissions), `src/agents/da_admin_access.py::is_admin` (reads the Admin list; falls
+  back to `admin_ids` while the file is missing).
+- Callers of `is_admin` (`da_admin_access.py:12`): `da_escalation_routing.py:40` (routing, keeps
+  calling it: fine, it reads the list at escalation time, not per click),
+  `da_admin_tag_history_callbacks.py:34,50`, `da_admin_builds_callbacks.py:28`,
+  `da_admin_arch_callbacks.py:21,28`, and `da_admin_page_callbacks.py` lines 397, 1039, 1299,
+  1328, 1335, 1344, 1352, 1404, 1411, 1433, 1442, 1456, 1466, 1516, 1633, 1650, 1665, 1680,
+  1834, 1846, 1968, 2022. In step 2 `is_admin` keeps its signature and its answer for every
+  caller; only its source of Admins grows (file first, `admin_ids` fallback). The
+  callback callers move to `require_admin()` in step 8 (D3b).
+- Tests: `tests/test_da_g29_admin_list.py`, `tests/test_da_g29_settings.py` (valid file, missing
+  file uses `DA_ADMIN_IDS`, bad JSON / bad LAN ID / duplicate each give an empty list and one log
+  line, secret key made once and reused, retired settings log one line).
+- Passes if: those tests green; `tests/test_da_env_example.py` and `tests/test_da_admin_access.py`
+  still green.
+
+### Step 3. Accounts table and account rules (L-1, L-3 rules, L-4, L-6, S-4, S-6)
+- Touch: new `src/db_table_functions/db_tbl_da_accounts.py` (CREATE TABLE IF NOT EXISTS, called
+  where the other tables are created in `da_db.py`: one added call), new `src/agents/da_accounts.py`
+  (validate fields, request account, sign-in check with lock and same message, approve, reject,
+  unlock, disable, enable, reset password, change password, edit; first-click-wins A-6).
+- Audit through `add_audit_event` with the new event names; no password anywhere (D5).
+- Tests: `tests/test_da_g29_accounts.py`: G29-2 field messages, G29-3 pending row, G29-4,
+  G29-5 first click wins, G29-6 lock after 5 and unknown LAN ID same message and no early exit,
+  G29-7 setup code (right, wrong, empty), G29-8 reset shows the password once and bumps
+  `session_version`, database bytes and log greps hold no password text.
+- Passes if: tests green; schema test shows the table is created on an old database.
+
+### Step 4. Current user and session (W-1 to W-4, S-3)
+- Touch: new `src/agents/da_current_user.py` (`current_user`, `require_user`, `require_admin`,
+  `NotSignedIn`, `NotAdmin`, the `SIGN_IN_OFF_FOR_TESTS` switch from D2), `tests/conftest.py` (one
+  autouse fixture that sets the switch, the only conftest change), new `src/web/da_sign_in.py`
+  (`install_sign_in`: secret key, cookie flags, idle renewal, page-open account check W-4, form
+  token helpers, safe "next" address check). Callers: none yet (new code); step 7 adds them.
+- Tests: `tests/test_da_g29_session.py`: G29-17 with a test clock, cookie flags, session holds no
+  password or hash, form token required, `//evil` and `https://x` refused as next; with the switch
+  on (the test fixture) old behaviour; `current_user()` outside a request raises `NotSignedIn`
+  and returns `system` with `background=True` (D2); a plain `create_app()` with the fixture
+  undone is guarded.
+- Passes if: green.
+
+### Step 5. Sign-in pages and the before_request guard (L-2, L-3, L-5, L-7, L-8, S-1)
+- Touch: new `src/web/da_sign_in_pages.py` (pages and posts), `src/web/da_sign_in.py` (guard: no
+  session redirects pages to `/login`, `/_dash-*` gets 401; allowed list `/login`,
+  `/request-account`, `/logout`, change-password post).
+- Sign out is a POST from the header menu; the header menu form carries the session's form token
+  (hidden field), S-3. Messages not fixed by the spec text are written from L-2 and marked draft
+  until Gian answers issue #194 (question 2). The file `da_secret.key` is made with mode 0600; on
+  Windows `os.chmod` cannot make it owner-only, so the code only sets it where the platform
+  honours it and the plan notes the limit (risk, not blocking).
+- Callers: none (new files). `da_home_web_server.create_app` is edited in step 6.
+- Tests: `tests/test_da_g29_sign_in_pages.py`: G29-1 including the rule-list test over
+  `app.server.url_map` (every rule covered or on the allowed list, so a future route fails the
+  test), messages exactly as the spec, forced change after reset, audit `password_changed`,
+  `sign_out`.
+- Passes if: green.
+
+### Step 6. Server wiring, header, menu, no-access page (W-5, W-6, W-7, Z-4)
+- Touch: `src/web/da_home_web_server.py` (`create_app(sign_in=True)` per D1, `app.layout` becomes
+  a function per D3c, docstring fix, header user block, menu entries Admin and Inbox only for
+  Admins, remove `as_user` and `keep_as` and the `identify` / `keep_query` arguments), new
+  `src/layouts/da_no_access.py`, `src/layouts/da_admin_page.py` (line 261, `NOT_ADMIN_MESSAGE`
+  use) and `src/layouts/da_inbox_page.py` (line 165, `NOT_SENIOR_MESSAGE` use): both draw the
+  no-access card and audit `access_denied`.
+- Callers: `create_app`: `da_home_web_server.py:231` (`main`, uses the default, now guarded) and
+  tests (`tests/conftest.py:1`, 30 test files, they run with the fixture switch). `as_user`,
+  `keep_as`: `da_home_web_server.py:135` only in `src/`; tests `tests/test_da_home_web_server.py`
+  and `tests/test_da_inbox.py` assert the `?as=` behaviour; Z4 allows editing them only where the
+  spec changes that exact behaviour: S-5 "The `?as=` switch is gone" and Z-4. Each edited
+  assertion is named here at build time. `register_da_inbox_page_callbacks(app, identify,
+  keep_query)` (`da_inbox_page_callbacks.py:289`) keeps both parameters for tests (Z-4);
+  `da_admin_page.py:261` and `da_inbox_page.py:165` are called by `admin_content`
+  (`da_admin_page_callbacks.py:392`) and the inbox draw; tests asserting "core team" text
+  (`test_da_admin_page.py:72,80,197`) change under W-7.
+- Tests: G29-9, G29-18 header text, menu per role, fresh `?as=` is ignored.
+- Passes if: green plus the old home-server tests that are untouched.
+
+### Step 7. Who acts: replace `settings.developer_id` (W-1, R-1)
+- Callers found (grep, 18 files): `agents/da_understand_flow.py:309-323,799-802`,
+  `agents/da_enhance_flow.py:200-207`, `agents/da_handoff_flow.py:245`,
+  `callbacks/screen_callbacks/da_handoff_callbacks.py:65`,
+  `da_inbox_page_callbacks.py:125`, `da_admin_page_callbacks.py` (45 uses),
+  `da_admin_tag_history_callbacks.py`, `da_admin_draft_callbacks.py`,
+  `da_admin_builds_callbacks.py`, `da_admin_arch_callbacks.py`, `agents/da_inbox.py`,
+  `layouts/da_inbox_page.py:217`. Not "who acts" and left alone: `da_inbox.py:151` and
+  `da_inbox_page.py:217` show `request.developer_id` (the owner column), `da_handoff_flow.py:313`
+  and `da_refine_lanes.py:579` use `request.developer_id` (the owner), `da_models.py:161` is the
+  field, `da_smoke_check.py` (5 uses) is step 15. Each acting use calls
+  `current_user()["lan_id"]` instead; with the test switch the value is `settings.developer_id`,
+  so no old test changes. Callers of `list_my_requests`: `da_developer_assistant_page_callbacks.py:694`
+  (changes to the signed-in LAN ID), `da_understand_flow.py:799` (wrapper, signature unchanged),
+  `db_tbl_da_requests.py:186` (SQL gets `COLLATE NOCASE`, R-1).
+- `list_my_requests` already filters by `developer_id`; compare ignoring case (R-1).
+- Background jobs (scheduler, recovery at start): fixed user `system`.
+- Tests: `tests/test_da_g29_who_acts.py`: new request saves the signed-in LAN ID, list shows own only.
+- Passes if: green plus full batches 2 to 5 for the files touched.
+
+### Step 8. Admin and Inbox actions check `require_admin()` (S-2, A-7)
+- Callers of `can_open_inbox` (`da_senior_access.py:45`): `da_inbox.py:107`,
+  `da_inbox_page_callbacks.py:154` (both change nothing in code: the answer becomes Admin only);
+  `is_senior` (`da_senior_access.py:29`): `da_inbox_page_callbacks.py:231` (row actions, now
+  `require_admin()`); `is_inbox_admin`: `da_inbox_page_callbacks.py:231`.
+- Every Admin and Inbox action function, by name (the list in the test; each one gets
+  `require_admin()` as its first line, replacing `is_admin(settings, settings.developer_id)`):
+  - `da_admin_page_callbacks.py`: `run_action` (523), `run_queue_action` (854), `rebuild_action`
+    (1037), `run_history_action` (1170), `installed_list_action` (1294), `sonar_refresh_action`
+    (1326), `refresh_overview` (1333), `change_window` (1343), `stopped_action` (1349),
+    `filtered_catalog` (1409), `catalog_search` (1418), `catalog_for_module` (1431),
+    `pick_rule` (1440), `open_coding_edit` (1454), `codes_for_modules` (1463),
+    `modules_table_for` (1512), `pattern_hint` (1531), `stop_from_bar` (1832),
+    `redraw_after_job` (1840); the two download callbacks `download_impact_report` (1628) and
+    `download_version_summary` (1645); `on_history_click` (1675), `refresh_on_open` (1662),
+    `on_click` (2014), `on_queue_click` (1963) at the registered-callback level (the
+    `is_admin` lines 1633, 1650, 1665, 1680, 1968, 2022).
+  - `da_admin_arch_callbacks.run_action` (line 19) and its second function (line 28);
+    `da_admin_builds_callbacks` roll back (line 28);
+    `da_admin_tag_history_callbacks` (lines 34, 50);
+    `da_admin_draft_callbacks`: `check_impact` (53), `draft_action` (78), `_publish_now` (109),
+    `impact_download` (136), `open_draft_for` (142).
+  - `da_inbox_page_callbacks.run_senior_action` (223), and the inbox draw function at line 154.
+  - Build at step 8 starts with a grep of `is_admin(settings, settings.developer_id)`: the 31 hits
+    are the list; a name found that is not in this list is added here before it is edited.
+  - `agents/da_senior_access.py::can_open_inbox` becomes: Admin only. Inbox filter labels become
+    "Assigned to me" / "All Admins" (value only, `da_inbox_page.py:111-112`).
+  - R-6: Inbox actions keep working on any request because they call no `may_change`.
+- Tests: G29-13: a Developer session calls each function above directly, all refuse, nothing
+  changes. The list lives in the test; a second test greps those source files for
+  `is_admin(settings, settings.developer_id)` and fails if one is left. An Admin runs
+  `run_senior_action` on a Developer's request and it works (R-6). Steps 11 and 12 add `assign_owner`
+  and every Users tab action to the same test list.
+- Passes if: green plus Admin batches.
+
+### Step 9. Requests: owner check on the server (R-5, S-2)
+- Touch: new `src/agents/da_request_owner.py` (`may_change`, `owner_of`, `owner_label`), the request
+  page action functions: `perform_action`, `perform_form`, `perform_finding_action`, `perform_mark`,
+  `perform_pick_confirm`, `perform_scope_save`, `perform_switch_answer`, `handle_where`
+  (line 770, calls `choose_placement`), `_build_action`,
+  `_workspace_action`, `_approach_action`, `start_enhance` (a new request, no check), plus
+  `run_refine`, `handle_refine_button`, `handle_conflict_pick`, `handle_add_case`,
+  `handle_describe`, `handle_handoff_button`, `perform_popup`, `handle_workspace_event`.
+  Refused: nothing changes, audit `access_denied` with the action name.
+- Callers: each function is registered as a Dash callback in its own file and called by tests
+  (`test_da_build_callbacks.py`, `test_da_enhance_screen_actions.py`, `test_da_g13_popup_*`); none
+  changes its signature, the owner check is added inside; with the test switch the user is
+  `settings.developer_id`, which owns the requests the old tests create, so they pass unchanged.
+- Tests: G29-12 (every function above on someone else's request: refuses, nothing changes,
+  audit `access_denied` with the action name); owner path unchanged (old e2e tests still green).
+- Passes if: green; owner path unchanged (the old e2e tests still green).
+
+### Step 10. Read-only view (R-4)
+- Touch: `src/layouts/da_lock_buttons.py` (new `lock_for_viewer`, `lock_buttons` untouched), the
+  page layout where the request is drawn (banner, chat line "Only <name> can chat on this
+  request."), `da_question_popup` draw.
+- Tests: G29-11 walker test: no enabled control except tabs, PDF downloads, view toggles, links.
+- Passes if: green; the owner's page draw is byte-equal to today in a test.
+
+### Step 11. Home: search, Mine / Everyone, Owner, Assign owner (R-2, R-3, R-7)
+- Touch: Home layout and callbacks, `agents/da_request_search.py` (new, plain code), new action
+  `assign_owner` (require_admin, only for Owner unknown, audit `owner_assigned`).
+  Callers: `list_my_requests` as in step 7; the Home draw at
+  `da_developer_assistant_page_callbacks.py:694`.
+- Tests: G29-10, G29-14, partial ID searches only mine, not found line; `assign_owner` joins the
+  step 8 refusal list.
+
+### Step 12. Users tab (A-1 to A-4, A-6)
+- Touch: new `src/layouts/da_admin_users_tab.py`, new `src/callbacks/screen_callbacks/da_admin_users_callbacks.py`,
+  `da_admin_address.py` (tab key `users`), `da_admin_page.py` (tab registered last). Every action
+  calls `require_admin()` first; Admin cannot disable themself.
+  Callers: the tab list in `da_admin_address.py` (read by `da_admin_page.py` and
+  `tests/test_da_admin_address.py`: the test's expected tab list gets the new last tab, spec A-1).
+- Tests: G29-5, G29-6 (Unlock), G29-8, G29-19 messages, "shown once" temp password; A-4 Admin
+  list card shows Signed up / No account yet; every Users tab action joins the step 8 refusal
+  list (G29-13).
+
+### Step 13. Inbox account cards and Overview rows (A-5, A-10)
+- Touch: `agents/da_inbox.py`, `layouts/da_inbox_page.py`, `da_inbox_page_callbacks.py`, Overview
+  rows in `agents/da_admin_overview*.py` and its layout.
+  Callers: `da_inbox.py::rows_for` family read by `da_inbox_page_callbacks.py` and
+  `da_admin_overview.py:145` (`build_overview`, read by the smoke check
+  `da_smoke_check.py:294` and `tests/test_da_admin_overview*.py`, which keep passing: the new
+  rows appear only when above 0).
+- Tests: G29-3 card for every Admin, G29-5 "Approved by A"; A-10 two new rows appear above 0 and
+  not at 0 (`tests/test_da_g29_overview_rows.py`).
+
+### Step 14. Catalog seniors are Admins (A-8, A-9)
+- Touch: `agents/da_admin_forms.py` (lines near 633, 670), `layouts/da_admin_catalog_tab.py`,
+  `agents/da_escalation_routing.py` (`route_for`), `agents/da_senior_access.py`.
+  Callers: `route_for` (`da_escalation_routing.py:57`): `da_escalation_flow.py:176` (unchanged
+  call); `with_admin_fallback`: same file; `field("named")`/`field("backup")` in
+  `da_admin_catalog_tab.py:926-927` and the Create capability dialogs (same helper, checked again
+  here); `named_senior`/`backup_senior` saves in `da_admin_forms.py` lines 633, 670.
+- Tests: G29-16, G29-15; `tests/test_da_escalation_*` stay green.
+
+### Step 15. Audit names, old-data pack, smoke check, docs (W-8, G29-20)
+- Touch: audit display helper used by the Audit tab, History, Inbox, PDFs; old-data pack (G12 R1)
+  rows; `src/da_smoke_check.py` (signs a test account in; `ops/` untouched); `.env.example`;
+  docs line in `README` only if it names `DA_DEVELOPER_ID`.
+  Callers of the audit display: the Audit tab, History, Inbox rows and the PDFs that list audit
+  lines, found by grep of `add_audit_event` readers at build time and listed here.
+- Tests: G29-20; W-8 `tests/test_da_g29_audit_names.py`: a LAN ID with an account shows
+  "Full name (LAN ID)", `system` and unknown values show as saved.
+
+### Step 16. Full batches, ruff, smoke check, code review (max 3 rounds), PR.
+
+## Open points
+- Issue #194 (needs-gian): Q1 idle timer and polls (Option A used meanwhile), Q2 exact sign-in
+  message texts (draft wording from L-2 meanwhile). No step waits on either.
+- If the smoke check runner in `ops/` needs a sign-in: stop and ask.
+
+## Results
+(filled in as steps finish)
