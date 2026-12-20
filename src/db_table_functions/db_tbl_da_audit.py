@@ -159,6 +159,30 @@ def worse_round_line(conn: sqlite3.Connection, request_id: str, build_number: in
     return _best_round_event(conn, request_id, build_number).get("line", "")
 
 
+def discover_skip_covers(
+    conn: sqlite3.Connection, request_id: str, round_version: int | None, request_version: int
+) -> bool:
+    """G28 C4: True when a `discover_skipped` event links the request version the kept Discover
+    round was built from (`round_version`) to the current request version."""
+    if round_version is None:
+        return False
+    table = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'da_audit_events'"
+    ).fetchone()
+    if not table:
+        return False
+    rows = conn.execute(
+        "SELECT details FROM da_audit_events WHERE request_id = ?"
+        " AND event_type = 'discover_skipped'",
+        (request_id,),
+    ).fetchall()
+    return any(
+        json.loads(row["details"]).get("from_version") == round_version
+        and json.loads(row["details"]).get("to_version") == request_version
+        for row in rows
+    )
+
+
 def ensure_audit_table(conn: sqlite3.Connection) -> None:
     # The audit table points at da_requests, so that table must exist first.
     ensure_request_tables(conn)

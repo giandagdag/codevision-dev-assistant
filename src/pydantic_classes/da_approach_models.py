@@ -58,6 +58,7 @@ ApproachStep = Literal[
     "review",
     "change",
     "limit_reason",
+    "criterion_confirm",  # G28 C1: asked "go back to Understand?", answered by two buttons
     "tests_pending",
     "tests",
     "case_text",
@@ -264,6 +265,17 @@ class GateCheck(_Shape):
     detail: str = ""
 
 
+class Clash(_Shape):
+    """G23 U5 / G28 C1: one design decision that clashes with an accepted criterion.
+    `from_approach` is False for an Understand decision, which Approach cannot ask again."""
+
+    decision_label: str
+    decision_text: str
+    criterion_id: str
+    sentence: str
+    from_approach: bool
+
+
 class ApproachView(BaseModel):
     """Everything the screen needs to show Approach for one request."""
 
@@ -310,3 +322,7 @@ class ApproachView(BaseModel):
     arch_components: list[str] = Field(default_factory=list)
     placements: dict[str, str] = Field(default_factory=dict)
     where_line: str = ""
+    # G28 C1: the clash card at the review step (None = no clash), and whether the card may offer
+    # "Change the criterion" (before the first build, and the clash is about an Approach decision).
+    clash: Clash | None = None
+    can_change_criterion: bool = False

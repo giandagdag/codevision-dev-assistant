@@ -19,6 +19,7 @@ from dash.exceptions import PreventUpdate
 from agents import da_approach_flow as approach_flow
 from agents import da_build_flow as build_flow
 from agents import da_build_runner as build_runner
+from agents import da_criterion_change as criterion_change
 from agents import da_enhance_flow as enhance_flow
 from agents import da_enhance_help as enhance_help
 from agents import da_refine_lanes as lanes
@@ -584,6 +585,15 @@ def _with_revision_card(page: list, settings: Settings, request_id: str, status:
     return place_question_card(page, card, len(questions))
 
 
+def _changing_criterion(settings: Settings, request_id: str, status: str) -> bool:
+    """Fix G28 C3: a request sent back from Approach to change one criterion has no Understand
+    form to fill; the Refine box (the requirement lane) is its editor, drawn like a lane."""
+    if status != STATUS_CLARIFICATION:
+        return False
+    state = lanes.get_refine_state(settings, request_id)
+    return state is not None and state.criterion_change is not None
+
+
 def _draw_page(search: str | None, refresh: int | None):
     settings = get_settings()
     params = parse_qs((search or "").lstrip("?"))
@@ -599,7 +609,9 @@ def _draw_page(search: str | None, refresh: int | None):
                 return render_enhance_workspace(enhance)
             view = get_understand_view(settings, request_id)
             written = workspace_flow.code_ever_written(settings, request_id)  # G23 S1: every view
-            if view.request.status in UNDERSTAND_STATUSES:
+            if view.request.status in UNDERSTAND_STATUSES and not _changing_criterion(
+                settings, request_id, view.request.status
+            ):
                 page = render_workspace(
                     view,
                     switch_offer=enhance_flow.has_open_offer(settings, request_id),
@@ -1087,6 +1099,10 @@ def _approach_action(settings: Settings, trigger, request_id: str, revision: int
         ),
         approach_flow.ACCEPT_KEY: approach_flow.accept_approach,
         approach_flow.CHANGE_KEY: approach_flow.request_change,
+        approach_flow.CHANGE_DECISION_KEY: approach_flow.request_change_decision,
+        approach_flow.CHANGE_CRITERION_KEY: approach_flow.ask_criterion_change,
+        approach_flow.GO_UNDERSTAND_KEY: criterion_change.start_criterion_change,
+        approach_flow.CRITERION_CANCEL_KEY: approach_flow.cancel_criterion_question,
         approach_flow.HELP_KEY: approach_flow.request_help,
         approach_flow.WRITE_PLAN_KEY: approach_flow.write_test_plan_again,
         approach_flow.ACCEPT_PLAN_KEY: approach_flow.accept_test_plan,

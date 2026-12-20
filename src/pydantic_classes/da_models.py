@@ -141,6 +141,17 @@ for _status in UNDERSTAND_STATUSES:
     ALLOWED_MOVES[_status] = (*ALLOWED_MOVES[_status], STATUS_STOPPED)
 ALLOWED_MOVES[STATUS_STOPPED] = UNDERSTAND_STATUSES
 
+# Fix G28 (C2): the moves of "Change the criterion". They are kept apart from ALLOWED_MOVES on
+# purpose: update_request accepts them only when its criterion_change flag is on, and only
+# agents/da_criterion_change.py passes that, so no other code path can use them.
+CRITERION_CHANGE_MOVES: dict[str, tuple[str, ...]] = {
+    STATUS_APPROACH_PROPOSED: (STATUS_CLARIFICATION,),
+    STATUS_READY_TO_BUILD: (STATUS_CLARIFICATION,),
+    STATUS_CONFIRMED: (STATUS_DISCOVERY_CONFIRMED,),
+    # the way back of "Cancel the change" (#192 item 1)
+    STATUS_CLARIFICATION: (STATUS_APPROACH_PROPOSED, STATUS_READY_TO_BUILD),
+}
+
 Actor = Literal["developer", "system", "llm", "senior"]
 
 
@@ -164,10 +175,14 @@ class StatusMoveError(Exception):
     """A status move that is not in the spec 3.1 table was refused."""
 
 
-def check_status_move(old_status: str, new_status: str) -> None:
+def check_status_move(old_status: str, new_status: str, criterion_change: bool = False) -> None:
     """Refuse any move that is not in ALLOWED_MOVES. Staying on the same status is not a move,
-    so callers only call this when the status actually changes."""
-    if new_status not in ALLOWED_MOVES.get(old_status, ()):
+    so callers only call this when the status actually changes. With the criterion_change flag
+    on, the G28 moves are accepted too."""
+    allowed = ALLOWED_MOVES.get(old_status, ())
+    if criterion_change:
+        allowed = (*allowed, *CRITERION_CHANGE_MOVES.get(old_status, ()))
+    if new_status not in allowed:
         raise StatusMoveError(
             f"A request cannot move from {old_status} to {new_status}. "
             "This step is not allowed at this point."
