@@ -277,7 +277,11 @@ Unlisted items count as stays. Listed items that do not exist: the clash card an
   shows the findings and approach steps when the marker is set and there is no build. New tests in
   `test_da_g28_start.py` (bar at each step, old Approach version kept). (2) Batch 5 count: added
   above (1823). Refine, G23, G24 and G28 tests after the fix: 391 pass. Ruff clean.
-  Not done from the Should fix list: one test walking G28-1..5 from the buttons; U1/U2 assert on v2
+  Red first: no run was made before the fix; the reviewer read that the new tests cannot pass on the
+  old code (status stayed DISCOVERY_CONFIRMED, and the bar returned an empty `RefineBox` with no build).
+  Round 2: PASS, 0 Must fix. Its 3 Should fix done: the `req_approach` bar case is tested, the
+  test is renamed, and this line.
+  Not done from the round 1 Should fix list: one test walking G28-1..5 from the buttons; U1/U2 assert on v2
   (the rule check is shared code with the Refine lane, tested there); state-reset test after a
   cancel then a normal Refine; the old-data row is a separate test, not in the shared pack (stated
   above). FYI not done: DD-n matched over `snap.state.decisions` vs `approach.decisions` (the same

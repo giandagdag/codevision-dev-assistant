@@ -240,7 +240,7 @@ def test_the_new_approach_needs_a_new_accept_and_clears_the_marker(asked):
     assert versions == [1, 2, 3]  # 1 and 2 from the setup, 3 is the new one
 
 
-def test_the_bar_offers_the_next_button_at_each_step_with_no_build(asked):
+def test_the_bar_offers_confirm_v2_and_then_clears_with_no_build(asked):
     """Review must-fix 1: after Confirm v2 there is no build row; the screen must not go empty."""
     settings, request_id, view = asked
     checkpoint = _at_checkpoint(settings, request_id, view)
@@ -253,19 +253,22 @@ def test_the_bar_offers_the_next_button_at_each_step_with_no_build(asked):
     assert actions.get_refine_bar(settings, request_id).offered is False  # marker cleared
 
 
-def test_the_discover_again_path_shows_findings_look_right_with_no_build(asked):
+@pytest.mark.parametrize(
+    ("step", "key"), [("req_findings", "findings_ok"), ("req_approach", "rev_approach")]
+)
+def test_the_later_lane_steps_show_their_button_with_no_build(asked, step, key):
     settings, request_id, view = asked
     change.start_criterion_change(settings, request_id, view.revision)
     with open_db(settings.db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         saved = read_refine_state(conn, request_id)
-        saved.step = "req_findings"
+        saved.step = step
         save_refine_state(conn, saved, saved.revision, datetime.now(UTC))
         conn.commit()
 
     bar = actions.get_refine_bar(settings, request_id)
 
-    assert bar.offered and "findings_ok" in [key for key, _ in bar.buttons]
+    assert bar.offered and key in [name for name, _ in bar.buttons]
 
 
 def test_a_state_saved_before_g28_reads_none():
