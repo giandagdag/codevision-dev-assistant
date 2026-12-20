@@ -31,6 +31,16 @@ must stay green). Builds on G23 U5 and the #175 answer (Option B): do not undo t
 
 Confirmed by Gian, 18 Dec 2026.
 
+**Chosen by Gian, 20 Dec 2026 (issue #192, Option A on all four):**
+1. C6 needs a way back, so two reverse moves (CLARIFICATION_IN_PROGRESS to APPROACH_PROPOSED and to
+   READY_TO_BUILD) are added in a separate table used only by Cancel the change, not in
+   `ALLOWED_MOVES`.
+2. The build gate accepts the kept Approach round when a `discover_skipped` audit links its version
+   to the request version.
+3. The clash card is new UI with both buttons; the Refine requirement box is the criteria editor
+   under CLARIFICATION_IN_PROGRESS.
+4. A clash with an Understand decision shows only Change the decision.
+
 ## Code facts (read 18 Dec on `phase-g-fix-23`)
 
 - `src/pydantic_classes/da_models.py` `ALLOWED_MOVES`: APPROACH_PROPOSED goes only to
