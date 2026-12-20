@@ -517,3 +517,8 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   turns them into `require_admin()`. `tests/test_da_g29_who_acts.py` 4 pass. Batch 2: 924 passed,
   1 skipped (after the fix one failing test passes: 25 in the three nearby files). Batches 3 to 5:
   see the next line.
+  Batches after step 7 (21 Dec): batch 2 `test_da_a*` 924 passed, 1 skipped (then the one failure
+  fixed, re-run green); batch 3 `[b-f]` 1036 passed, 2 xpassed; batch 4 `[g-q]` 1281 passed;
+  batch 5 `[r-z]` 1703 passed, plus `tests/test_db_*.py` 120 passed (the shell would not expand
+  `test_[!d]*`, so the non-`test_da_` files were run by name). Batch 1 `tests/ops` untouched by G29
+  code in steps 5 to 7 (last run: step 1). No red.
