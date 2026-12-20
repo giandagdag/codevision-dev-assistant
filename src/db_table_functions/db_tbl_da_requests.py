@@ -90,6 +90,8 @@ def insert_request(
 
     The caller sets up the tables and takes the write lock (begin_write) first.
     """
+    if not developer_id.strip():
+        raise ValueError("A new request needs an owner (developer_id).")
     pinned_version = get_active_version_number(conn)
     if pinned_version is None:
         raise RulebookError(

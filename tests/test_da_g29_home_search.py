@@ -170,13 +170,31 @@ def test_g29_14_an_admin_sees_everyone_with_owner_and_assign_owner(home, monkeyp
 
 def test_r7_assign_owner_is_in_the_banner_for_an_admin_only(home, monkeypatch, tmp_path):
     cb, settings = home
-    # WAITING #201: a blank-owner request cannot be opened yet (the Request model refuses it), so
-    # the banner piece is tested directly.
+    request_id = make(settings, monkeypatch, tmp_path, "DEV002", OTHER_TEXT)
+    with open_db(settings.db_path) as conn:
+        conn.execute("UPDATE da_requests SET developer_id = ''")  # #201 option A: opens read only
+    add_account(settings, "DEE001")
     as_person(monkeypatch, tmp_path, "ADM001", "Admin")
-    assert "Assign owner" in all_text(cb._assign_in_banner(settings, "CVDA-2026-0001", ""))
-    assert cb._assign_in_banner(settings, "CVDA-2026-0001", "Dee Tan") == []  # has an owner
+    admin_text = all_text(cb.show_page(f"?request={request_id}", 0))
+    assert "no known owner. Read only." in admin_text and "Assign owner" in admin_text
     as_person(monkeypatch, tmp_path, "DEV001")
-    assert cb._assign_in_banner(settings, "CVDA-2026-0001", "") == []
+    dev_text = all_text(cb.show_page(f"?request={request_id}", 0))
+    assert "no known owner. Read only." in dev_text and "Assign owner" not in dev_text
+    assert cb._assign_in_banner(settings, request_id, "Dee Tan") == []  # has an owner
+    # the banner's button uses the same ids as the Everyone row, so the same click callback saves
+    as_person(monkeypatch, tmp_path, "ADM001", "Admin")
+    monkeypatch.setattr(cb, "ctx", SimpleNamespace(triggered_id={"request": request_id}))
+    assert cb.assign_owner_click(1, "DEE001") == "Saved."
+    assert "Viewing" in all_text(cb.show_page(f"?request={request_id}", 0))
+    assert "no known owner" not in all_text(cb.show_page(f"?request={request_id}", 0))
+
+
+def test_creating_a_request_still_needs_an_owner(make_settings):
+    from db_table_functions.db_tbl_da_requests import create_request
+
+    settings = make_settings()
+    with pytest.raises(ValueError):
+        create_request(settings.db_path, "A title", "")
 
 
 def test_a_developer_cannot_see_everyone_by_typing_the_address(home, monkeypatch, tmp_path):
