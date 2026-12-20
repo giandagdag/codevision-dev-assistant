@@ -2,14 +2,15 @@
 
 Home only, never copied to work: at work CodeVision's own header, side menu and page routing are
 used. This file gives the page what CodeVision gives it (a header, a left menu, and a
-dcc.Location), so the page plugs in the same way.
+dcc.Location), so the page plugs in the same way. Since fix G29 it also gives the interim sign-in
+(`da_sign_in.py`): every address needs a session, and the header and menu follow the signed-in
+person. At work CodeVision's own single sign-on replaces that part.
 
 Run: .venv\\Scripts\\python src\\web\\da_home_web_server.py   then open http://127.0.0.1:8050
 """
 
 import sys
 from pathlib import Path
-from urllib.parse import parse_qs
 
 # Started as a script from src/web, Python only sees this folder. Add src so the imports work.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -18,8 +19,10 @@ import dash_mantine_components as dmc  # noqa: E402
 from dash import Dash, Input, Output, dcc, html  # noqa: E402
 from dash_iconify import DashIconify  # noqa: E402
 
+from agents import da_current_user  # noqa: E402
 from agents.da_admin_scheduler import start_scheduler  # noqa: E402
 from agents.da_build_runner import recover_interrupted_builds  # noqa: E402
+from agents.da_current_user import current_user  # noqa: E402
 from agents.da_escalation_routing import configure_admins  # noqa: E402
 from agents.da_installed_packages import configure as configure_packages  # noqa: E402
 from agents.da_safety_net_flow import recover_interrupted_safety_nets  # noqa: E402
@@ -60,6 +63,8 @@ from layouts.da_inbox_page import (  # noqa: E402
 from styles import da_styles  # noqa: E402
 from web.da_charter_map_route import register_charter_map_route  # noqa: E402
 from web.da_part_boundary import add_boundary  # noqa: E402
+from web.da_sign_in import form_token, install_sign_in  # noqa: E402
+from web.da_sign_in_pages import register_sign_in_pages  # noqa: E402
 
 # Local only (rule R13): nobody else on the network can reach this server.
 HOST = "127.0.0.1"
@@ -87,7 +92,8 @@ def active_entries(pathname: str | None) -> tuple[bool, bool, bool]:
     )
 
 
-def create_app() -> Dash:
+def create_app(sign_in: bool = True) -> Dash:
+    """Build the app. Guarded by the sign-in check unless `sign_in=False` (fix G29, D1)."""
     app = Dash(
         __name__,
         title="CodeVision Developer Assistant",
@@ -95,13 +101,44 @@ def create_app() -> Dash:
         suppress_callback_exceptions=True,
     )
     add_boundary(app)  # G15 L3: the browser-side error boundary
-    app.layout = dmc.MantineProvider(
+    if sign_in:
+        install_sign_in(app.server, get_settings())
+        register_sign_in_pages(app.server, get_settings())
+    if da_current_user.SIGN_IN_OFF_FOR_TESTS:
+        app.layout = _shell(None)  # tests: the old single-user layout, a plain component
+    else:
+        app.layout = lambda: _shell(current_user(get_settings()))  # per person, each page load
+    register_charter_map_route(app.server)  # Upgrade I M2: the map file for the charter iframe
+    configure_admins(get_settings())  # G13 Q5: escalations with no senior go to the Admins
+    configure_packages(get_settings())  # G13 K2: the installed list decides what is allowed
+    register_da_developer_assistant_page_callbacks(app)
+    register_da_admin_page_callbacks(app)
+    register_da_test_report_page_callbacks(app)
+    register_da_capability_map_callbacks(app)
+    register_da_inbox_page_callbacks(app)
+
+    @app.callback(
+        Output(DEV_MENU_ID, "active"),
+        Output(ADMIN_MENU_ID, "active"),
+        Output(MENU_LINK_ID, "active"),
+        Input(LOCATION_ID, "pathname"),
+    )
+    def light_the_current_menu_entry(pathname):
+        return active_entries(pathname)
+
+    return app
+
+
+def _shell(user: dict | None) -> dmc.MantineProvider:
+    """The page frame. `user` is the signed-in person ({lan_id, name, role}); None draws the old
+    single-user frame (tests only)."""
+    return dmc.MantineProvider(
         dmc.AppShell(
             [
                 dcc.Location(id=LOCATION_ID),
                 dcc.Store(id=TAB_MEMORY_ID),
-                dmc.AppShellHeader(_header(), px="md"),
-                dmc.AppShellNavbar(_menu(), p="xs"),
+                dmc.AppShellHeader(_header(user), px="md"),
+                dmc.AppShellNavbar(_menu(user), p="xs"),
                 dmc.AppShellMain(
                     [
                         *_demo_banner(),
@@ -123,27 +160,6 @@ def create_app() -> Dash:
             padding=0,
         )
     )
-    register_charter_map_route(app.server)  # Upgrade I M2: the map file for the charter iframe
-    configure_admins(get_settings())  # G13 Q5: escalations with no senior go to the Admins
-    configure_packages(get_settings())  # G13 K2: the installed list decides what is allowed
-    register_da_developer_assistant_page_callbacks(app)
-    register_da_admin_page_callbacks(app)
-    register_da_test_report_page_callbacks(app)
-    register_da_capability_map_callbacks(app)
-    # `?as=<id>` (pretend to be another senior) lives in this home shell only: the inbox code
-    # that goes to work never reads it (spec D-G).
-    register_da_inbox_page_callbacks(app, identify=as_user, keep_query=keep_as)
-
-    @app.callback(
-        Output(DEV_MENU_ID, "active"),
-        Output(ADMIN_MENU_ID, "active"),
-        Output(MENU_LINK_ID, "active"),
-        Input(LOCATION_ID, "pathname"),
-    )
-    def light_the_current_menu_entry(pathname):
-        return active_entries(pathname)
-
-    return app
 
 
 def _demo_banner() -> list:
@@ -156,19 +172,51 @@ def _demo_banner() -> list:
     return [banner]
 
 
-def as_user(search: str | None) -> str:
-    """Who the home shell says is looking: `?as=<id>` if given, else the home developer ID."""
-    wanted = parse_qs((search or "").lstrip("?")).get("as")
-    return wanted[0].strip() if wanted and wanted[0].strip() else get_settings().developer_id
+def _initials(name: str) -> str:
+    parts = name.split()
+    return "".join(part[0] for part in parts[:2]).upper() or "?"
 
 
-def keep_as(search: str | None) -> str:
-    """The `&as=<id>` to keep on the inbox links, or nothing."""
-    wanted = parse_qs((search or "").lstrip("?")).get("as")
-    return f"&as={wanted[0].strip()}" if wanted and wanted[0].strip() else ""
+def _user_block(user: dict | None):
+    """Name, "LAN ID · role", an initials circle and the menu with Change password and Sign out
+    (W-5). None (tests only) shows the old developer ID text."""
+    if user is None:
+        return dmc.Text(get_settings().developer_id, size="sm", c=da_styles.MUTED)
+    name = user["name"] or user["lan_id"]
+    who = dmc.Group(
+        [
+            dmc.Stack(
+                [
+                    dmc.Text(name, size="sm", fw=600),
+                    dmc.Text(f"{user['lan_id']} · {user['role']}", size="xs", c=da_styles.MUTED),
+                ],
+                gap=0, align="flex-end",
+            ),  # fmt: skip
+            dmc.Avatar(_initials(name), radius="xl", color="blue"),
+        ],
+        gap="xs",
+    )
+    sign_out = html.Form(  # a POST with the form token, so another site cannot sign you out (S-3)
+        [
+            dcc.Input(type="hidden", name="token", value=form_token()),
+            html.Button("Sign out", type="submit", style={"all": "unset", "cursor": "pointer"}),
+        ],
+        action="/logout", method="post",
+    )  # fmt: skip
+    return dmc.Menu(
+        [
+            dmc.MenuTarget(html.Button(who, style={"all": "unset", "cursor": "pointer"})),
+            dmc.MenuDropdown(
+                [
+                    dmc.MenuItem("Change password", href="/change-password", refresh=True),
+                    dmc.MenuItem(sign_out),
+                ]
+            ),
+        ]
+    )
 
 
-def _header() -> dmc.Group:
+def _header(user: dict | None = None) -> dmc.Group:
     return dmc.Group(
         [
             dmc.Group(
@@ -177,14 +225,17 @@ def _header() -> dmc.Group:
                     dmc.Text("Developer Assistant", c=da_styles.MUTED),
                 ]
             ),
-            dmc.Text(get_settings().developer_id, size="sm", c=da_styles.MUTED),
+            _user_block(user),
         ],
         justify="space-between",
         h="100%",
     )
 
 
-def _menu() -> list:
+def _menu(user: dict | None = None) -> list:
+    """Admin and Inbox are for Admins (W-6). A Developer's two entries stay in the page but
+    hidden, because the callbacks that light them need their ids."""
+    hidden = {"display": "none"} if user is not None and user["role"] != "Admin" else {}
     return [
         dmc.NavLink(
             id=DEV_MENU_ID,
@@ -198,12 +249,14 @@ def _menu() -> list:
             label=ADMIN_MENU_NAME,
             leftSection=DashIconify(icon=ADMIN_MENU_ICON, width=20),
             href=ADMIN_PATH,
+            style=hidden,
         ),
         dmc.NavLink(  # the label gets "(2)" from a callback when this user is a senior
             id=MENU_LINK_ID,
             label=INBOX_MENU_NAME,
             leftSection=DashIconify(icon=INBOX_MENU_ICON, width=20),
             href=INBOX_PATH,
+            style=hidden,
         ),
     ]
 

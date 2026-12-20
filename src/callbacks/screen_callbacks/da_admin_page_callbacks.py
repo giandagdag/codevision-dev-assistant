@@ -16,6 +16,7 @@ from dash import ALL, Input, Output, State, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
 from agents import da_admin_job as job
+from agents.da_access_denied import record_access_denied
 from agents.da_admin_access import is_admin
 from agents.da_admin_audit import add_admin_event
 from agents.da_admin_catalog import (
@@ -94,6 +95,7 @@ from agents.da_advice_suggestions import suggested_rules
 from agents.da_capability_suggest_job import offer_for, start_suggest
 from agents.da_code_graph import load_graph
 from agents.da_code_impact_graph import with_catalog_tags
+from agents.da_current_user import current_user
 from agents.da_find_related import evidence_lines, write_find_cards
 from agents.da_group_cards import (
     assign_card,
@@ -389,13 +391,20 @@ def get_admin_settings() -> Settings:
     return load_settings()
 
 
-def admin_content(settings: Settings, pathname: str | None, search: str | None = None):
+def admin_content(
+    settings: Settings, pathname: str | None, search: str | None = None, on_denied=None
+):
     """What the admin area holds for this path: nothing, the refusal, or the console.
-    `search` is the address text; it names the tab and view to open (Fix G5 N5)."""
+    `search` is the address text; it names the tab and view to open (Fix G5 N5).
+    `on_denied(address)` is called when the signed-in person is not an Admin (G29 W-7)."""
     if pathname != ADMIN_PATH:
         return None
-    if not is_admin(settings, settings.developer_id):
-        return refusal_page()
+    user = current_user(settings)
+    if not user or user["role"] != "Admin":
+        address = ADMIN_PATH + (search if isinstance(search, str) else "")
+        if on_denied:
+            on_denied(address)
+        return refusal_page(address)
     active = get_active_version(settings.db_path)
     if active is None:
         return html.Div(dmc.Text(NO_RULEBOOK_MESSAGE, c=da_styles.MUTED), style=da_styles.PAGE)
@@ -1237,8 +1246,12 @@ def register_da_admin_page_callbacks(app) -> None:
     )
     def show_page(pathname, search, memory=None):
         # the remembered tab wins: replaceState moved the real address, not Dash's copy of it
+        settings = get_admin_settings()
         return (
-            admin_content(get_admin_settings(), pathname, memory or search),
+            admin_content(
+                settings, pathname, memory or search,
+                on_denied=lambda address: record_access_denied(settings, f"opened {address}"),
+            ),
             developer_page_style(pathname),
         )
 

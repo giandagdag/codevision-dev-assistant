@@ -16,7 +16,6 @@ import dash_mantine_components as dmc
 from dash import dcc, html
 from dash_iconify import DashIconify
 
-from agents.da_admin_access import NOT_ADMIN_MESSAGE
 from agents.da_admin_forms import rule_counter_text
 from agents.da_admin_modules import module_paths
 from agents.da_admin_sonar import SAMPLE_BANNER, load_snapshot, sample_with_mapping, source_pill
@@ -154,6 +153,7 @@ from layouts.da_admin_repo_tab import (  # noqa: F401 (callbacks and tests impor
     repo_view,
 )
 from layouts.da_admin_ui_standards import brand_panel, convention_rows
+from layouts.da_no_access import no_access_card
 from pydantic_classes.da_rulebook_models import (
     PROGRAM_TYPES,
     SONAR_SEVERITY_KEYS,
@@ -256,9 +256,9 @@ def admin_page(
     )
 
 
-def refusal_page() -> html.Div:
-    """Shown to anyone who is not on the Admin list (11-2). No rulebook data is on it."""
-    return html.Div(dmc.Text(NOT_ADMIN_MESSAGE, c=da_styles.MUTED), style=da_styles.PAGE)
+def refusal_page(address: str = "") -> html.Div:
+    """Shown to anyone who is not an Admin (11-2, G29 W-7). No rulebook data is on it."""
+    return no_access_card(address)
 
 
 version_line = version_pill  # the old name (AF-3) still works

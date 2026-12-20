@@ -492,3 +492,18 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   `install_sign_in` in step 6, not from inside it). The rule-list test mounts a real Dash app on
   the server and checks every rule. Request-sent and forced-change messages are draft wording
   (issue #194 Q2). Sign out refuses a forged token quietly (no sign-out, back to `/`).
+- Step 6 (21 Dec): built. `tests/test_da_g29_server_wiring.py` 7 pass; every old test file that
+  builds the app (27 files incl. 20 browser files) green: 73 passed + 2 xpassed; ruff clean.
+  Differences from the plan: (1) `app.layout` is a function only when the test switch is off; with
+  the switch on it is the old plain component, so the 3 old `app.layout` tests need no edit.
+  (2) A Developer's Admin and Inbox menu links stay in the page with `display:none` (the callbacks
+  that light them and set the Inbox count need their ids; removing them could break the browser
+  side); they are hidden, not absent. (3) The `access_denied` audit line is written by the Dash
+  wrappers (`show_page`, `show_inbox`) through an `on_denied` argument, not by `admin_content` or
+  `inbox_view` themselves, so the old direct calls in tests do not write into the real index folder.
+  (4) New files `src/agents/da_access_denied.py` (the audit helper, also for step 9) and
+  `src/layouts/da_no_access.py`. Z4 edits, named: `tests/test_da_admin_page.py:72,80,197` and
+  `tests/test_da_inbox.py:168,185` (text of the refusal, W-7), `tests/test_da_inbox.py` the
+  `?as=` shell test now asserts `as_user` and `keep_as` are gone (S-5). The Inbox gate itself
+  (`can_open_inbox`) is unchanged until step 8. `NOT_ADMIN_MESSAGE` / `NOT_SENIOR_MESSAGE` stay in
+  `agents/` (the Inbox action error still uses the second) but no screen draws them.

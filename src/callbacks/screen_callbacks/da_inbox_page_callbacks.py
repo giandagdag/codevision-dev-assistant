@@ -17,6 +17,8 @@ from agents import da_build_flow as build_flow
 from agents import da_senior_actions as senior
 from agents import da_tester_flow as tester_flow
 from agents import da_workspace_flow as workspace_flow
+from agents.da_access_denied import record_access_denied
+from agents.da_current_user import require_user
 from agents.da_discover_flow import get_discovery_view
 from agents.da_handoff_screen import get_handoff_box
 from agents.da_inbox import (
@@ -120,9 +122,8 @@ def get_inbox_settings() -> Settings:
 
 
 def default_identify(_search: str | None) -> str:
-    """Who is looking, at work: the logged-in user, and nobody else. The home shell passes its own
-    function instead (it may read `?as=`); no code here reads that query (spec D-G)."""
-    return get_inbox_settings().developer_id
+    """Who is looking: the signed-in person, and nobody else (G29 W-1). No code reads `?as=`."""
+    return require_user(get_inbox_settings())["lan_id"]
 
 
 @dataclass
@@ -143,16 +144,19 @@ def escalation_id_from(search: str | None) -> int | None:
 
 def inbox_view(
     settings: Settings, pathname: str | None, search: str | None, user: str,
-    mine: bool = True, show_closed: bool = False, link_extra: str = "",
+    mine: bool = True, show_closed: bool = False, link_extra: str = "", on_denied=None,
 ) -> InboxView:  # fmt: skip
-    """The whole inbox for this path: hidden elsewhere, the refusal for a non-senior, else the
-    list and (when a row is picked) the read-only request under the action bar. `link_extra` is
-    added to every row link (the home shell uses it to keep its `?as=` switch)."""
+    """The whole inbox for this path: hidden elsewhere, the no-access card for a non-senior, else
+    the list and (when a row is picked) the read-only request under the action bar. `link_extra`
+    is added to every row link. `on_denied(address)` is called when the card is shown (G29 W-7)."""
     if pathname != INBOX_PATH:
         return InboxView()
     shell = {**da_styles.PAGE}
     if not can_open_inbox(settings, user):
-        return InboxView(shell_style=shell, listing=[refusal_page()])
+        address = INBOX_PATH + (search if isinstance(search, str) else "")
+        if on_denied:
+            on_denied(address)
+        return InboxView(shell_style=shell, listing=[refusal_page(address)])
     try:
         return _senior_view(settings, search, user, mine, show_closed, link_extra, shell)
     except SHOWN_ERRORS as error:  # a busy database is a sentence, not a Dash error page
@@ -309,6 +313,7 @@ def register_da_inbox_page_callbacks(app, identify=None, keep_query=None) -> Non
         view = inbox_view(
             settings, pathname, search, who(search),
             mine=filter_value == FILTER_MINE, show_closed=bool(closed), link_extra=keep(search),
+            on_denied=lambda address: record_access_denied(settings, f"opened {address}"),
         )  # fmt: skip
         return view.shell_style, view.listing, view.detail, view.findings, view.target
 

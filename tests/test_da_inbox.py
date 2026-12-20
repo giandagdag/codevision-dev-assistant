@@ -165,7 +165,7 @@ def test_10_33_a_senior_sees_the_list_and_anyone_else_the_refusal(settings):
     other = inbox_view(settings, INBOX_PATH, "", "dev-0099")
 
     assert request_id in texts(mine.listing)
-    assert "This page is for capability seniors." in texts(other.listing)
+    assert "You don't have access to this page" in texts(other.listing)  # G29 W-7
     assert request_id not in texts(other.listing)
     assert other.detail == [] and other.target is None
 
@@ -182,7 +182,7 @@ def test_10_33_codevision_source_lets_nobody_in_and_logs_the_line(make_settings,
     settings = make_settings(senior_source="codevision", senior_ids=("ann",))
     with caplog.at_level(logging.WARNING):
         view = inbox_view(settings, INBOX_PATH, "", "ann")
-    assert "capability seniors" in texts(view.listing)
+    assert "have access" in texts(view.listing)  # G29 W-7: the no-access card
     assert "Senior access is not configured yet" in caplog.text
 
 
@@ -353,13 +353,11 @@ def test_the_work_code_never_reads_the_as_switch(settings, monkeypatch):
         assert '"as"' not in text and "'as'" not in text, path
 
 
-def test_the_home_shell_reads_the_as_switch(settings, monkeypatch):
+def test_the_home_shell_no_longer_has_the_as_switch():
+    # G29 S-5 / Z-4: the pretend-user switch is gone.
     from web import da_home_web_server as shell
 
-    monkeypatch.setattr(shell, "get_settings", lambda: settings)
-    assert shell.as_user("?escalation=3&as=bob") == "bob"
-    assert shell.as_user("?escalation=3") == "ann"
-    assert shell.keep_as("?as=bob") == "&as=bob" and shell.keep_as("") == ""
+    assert not hasattr(shell, "as_user") and not hasattr(shell, "keep_as")
 
 
 # --- the developer side: waiting line, senior bubble, pills ---
