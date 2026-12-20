@@ -477,3 +477,13 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   the builder. Z-2 asks for plain labels there; Gian must add the 5 lines (issue opened), and the
   same change must add them to `EXPECTED_SETTINGS` in `tests/test_da_env_example.py`. Until then
   that test is untouched and green.
+- Step 3 (21 Dec): built. `tests/test_da_g29_accounts.py` and `test_da_g29_admin_audit_lan_id.py`:
+  14 pass; old audit callers (`test_da_admin_undo_screen.py`, `test_da_index_rollback.py`) 11 pass;
+  ruff clean. Sign-in with an unknown LAN ID shows "4 tries left", a known one counts down, so the
+  count itself can hint that a LAN ID exists (spec L-2 asks for the count; risk noted for the PR).
+- Step 4 (21 Dec): built. `tests/test_da_g29_session.py` 10 pass; old
+  `test_da_admin_page.py`, `test_da_inbox.py`, `test_da_g13_package.py` 56 pass with the conftest
+  fixture; ruff clean. Differences from the plan: `install_sign_in` takes the Flask server (not the
+  Dash app); `/change-password` needs a session on GET and POST (stricter than S-1); the test
+  "a plain `create_app()` with the fixture undone is guarded" moves to step 6, where `create_app`
+  is wired.

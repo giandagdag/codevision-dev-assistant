@@ -45,6 +45,15 @@ def forget_admin_lookup(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def sign_in_off_for_tests(monkeypatch):
+    """G29 D2: the old single-user tests run with no sign-in, as before. A G29 test that needs the
+    real guard sets this switch back to False with monkeypatch."""
+    from agents import da_current_user
+
+    monkeypatch.setattr(da_current_user, "SIGN_IN_OFF_FOR_TESTS", True)
+
+
+@pytest.fixture(autouse=True)
 def forget_package_lookup(monkeypatch):
     """G13 K2: create_app sets the settings for the installed list; a test starts with it unset
     (the old approved list serves) and sets it where it needs the real list."""
