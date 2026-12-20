@@ -563,3 +563,21 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   fixed (`test_da_safety_release.py`, green re-run 7 passed). Batch 2 and `tests/ops` not re-run
   after step 9 (the step touched no admin or ops file).
   Note for step 10: a refused click does not redraw; the read-only page draw is step 10.
+- Step 10 (21 Dec): built. `lock_for_viewer` in `layouts/da_lock_buttons.py` (`lock_buttons`
+  untouched) disables every control type in `VIEWER_CONTROL_TYPES` (Button, ActionIcon, Textarea,
+  TextInput, Select, Checkbox, Radio, Switch, SegmentedControl, Chip, Upload, and so on) except the
+  PDF download buttons (id type `da-tests-report-download`, or a button text starting "Download")
+  and the "See findings" jump (`da-tester-see-findings`). Tabs, links and accordions are not
+  controls and stay as they are. "Copy summary" on a handed-off request is switched OFF for a
+  viewer (the spec lists no exception for it): a decision Gian can reverse. `_show_page` now calls
+  `_owner_page` (the old draw, renamed) and, when `may_change` is false, `_read_only_page`: banner
+  "Viewing <name>'s request. Read only." (or "Viewing a request with no known owner. Read only.")
+  plus the spec's second line, chat line "Only <name> can chat on this request." through
+  `replace_composer`, and the question popup is disabled with the rest. `owner_label` gives the
+  account's full name, else the LAN ID. `tests/test_da_g29_read_only.py` 5 pass: every request of
+  the old-data pack, drawn as a viewer, has no enabled control (G29-11); the owner draw equals
+  the old draw (`repr` equal) for every pack request. Batches after step 10: 3 `[b-f]` 1036 passed
+  2 xpassed; 4 `[g-q]` 1340 passed; 5 `[r-z]` + `test_db_*` 1823 passed. Batch 1 and batch 2 not
+  re-run since step 8 (no `ops/` or admin file touched in steps 9 and 10).
+  Limit: a viewer who is an Admin sees the same read-only page (R-6); the Home list and the
+  "Open read only" search card come in step 11.
