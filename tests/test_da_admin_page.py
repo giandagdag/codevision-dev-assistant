@@ -45,13 +45,13 @@ def all_text(node) -> str:
     return "\n".join(parts)
 
 
-def test_the_console_has_8_tabs_with_overview_first(published_rulebook):
+def test_the_console_has_9_tabs_with_overview_first(published_rulebook):  # G29 A-1: Users is last
     page = admin_page(published_rulebook)
 
     tabs = next(c for c in walk(page) if type(c).__name__ == "Tabs")
     labels = [c.children for c in walk(tabs) if type(c).__name__ == "TabsTab"]
-    assert len(labels) == 8
-    assert labels[0] == "Overview"
+    assert len(labels) == 9
+    assert labels[0] == "Overview" and labels[-1] == "Users"
     assert tabs.value == TAB_OVERVIEW
     assert [label for _, label, _ in ADMIN_TABS] == labels
 

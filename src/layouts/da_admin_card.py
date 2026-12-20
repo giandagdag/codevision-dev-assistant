@@ -19,6 +19,7 @@ TAB_PURPOSE = {
     "coding": "The coding rules that review and generated code are checked against.",
     "build": "How generated code is built and tested before a developer sees it.",
     "history": "Every published rulebook version: who, when, and why.",
+    "users": "Approve new accounts and manage who can sign in.",
 }
 
 

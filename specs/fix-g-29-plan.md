@@ -600,3 +600,22 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   the page says it could not be drawn). Option A (allow a blank owner on read) needs Gian's yes;
   nothing in the model changed. The Everyone list works (plain SQL); the banner piece is tested
   on its own. `tests/test_da_g29_home_search.py` is 10 pass.
+- Step 12 (21 Dec): built. Users tab is the ninth and last `ADMIN_TABS` entry (`TAB_USERS`, address
+  key `users`, no change needed in `da_admin_address.py`: the key is the tab id). New files:
+  `agents/da_users_list.py` (rows, counts, filter, Admin list card data; role read from the Admin
+  list file once per draw), `agents/da_users_actions.py` (`run_user_action`: `require_admin()`
+  first, then the status the action needs; approve and reject keep the first-click-wins message of
+  A-6), `layouts/da_admin_users_tab.py` (house cards: `card_grid` with an Accounts card and an
+  Admin list card), `callbacks/screen_callbacks/da_admin_users_callbacks.py` (3 callbacks: draw,
+  open the confirm box, confirm or cancel), registered in `create_app` after the Admin callbacks.
+  The tab body is static; the table is filled by a callback, so no shared Admin callback changed.
+  Each action opens one confirm box (reject adds a reason box, edit adds name and email, edit
+  still asks Confirm: spec says Edit "saves", so the box is its save step). Reset password shows
+  the temporary password once in a side card with Copy (`dcc.Clipboard`); the next confirm clears
+  it. Z4 edits, named: `test_da_admin_page.py` (8 to 9 tabs, last is Users, A-1),
+  `test_da_admin_edit.py:42` (`[False] * 9`), `test_da_admin_header.py:32` (9 panels),
+  `test_da_admin_screens_browser.py:108` (18 pictures). `tests/test_da_g29_users_tab.py` 14 pass;
+  `test_da_g29_admin_gates.py` now also lists 4 Users functions and `home.*`; all `test_da_admin*`
+  files and `test_da_g12_every_page_opens.py` pass (the one browser file re-run green after the
+  edit); ruff clean. Skipped on purpose: the "New" pill sits on the Accounts card, not on the tab
+  label (a label change would break the label tests); the Pending filter address key is step 13.

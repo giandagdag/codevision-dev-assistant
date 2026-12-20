@@ -11,6 +11,7 @@ from agents.da_admin_audit import read_admin_events
 from agents.da_current_user import NotAdmin
 from agents.da_request_search import everyone_rows
 from agents.da_senior_actions import SeniorActionError
+from agents.da_users_actions import run_user_action
 from callbacks.screen_callbacks import (
     da_admin_arch_callbacks as arch,
 )
@@ -26,6 +27,7 @@ from callbacks.screen_callbacks import (
 from callbacks.screen_callbacks import (
     da_admin_tag_history_callbacks as tags,
 )
+from callbacks.screen_callbacks import da_admin_users_callbacks as users
 from callbacks.screen_callbacks import (
     da_developer_assistant_page_callbacks as home,
 )
@@ -79,6 +81,12 @@ def calls(s):
         "draft.open_draft_for": lambda: draft.open_draft_for(s, "t"),
         "home.assign_owner_by": lambda: home.assign_owner_by(s, "CVDA-2026-0001", "DEV002"),
         "home.everyone_rows": lambda: everyone_rows(s),
+        "users.run_user_action": lambda: run_user_action(s, "approve", "DEE001"),
+        "users.draw_users": lambda: users.draw_users(s, "users", "", "all"),
+        "users.open_confirm": lambda: users.open_confirm(s, "approve", "DEE001"),
+        "users.confirm_action": lambda: users.confirm_action(
+            s, {"action": "approve", "lan_id": "DEE001", "name": "x"}, "", "", ""
+        ),
         "inbox.run_senior_action": lambda: run_senior_action(
             s, MODE_TAKE_OVER, {"escalation_id": 1, "revision": 1, "request_id": "R"}, "DEV002"
         ),

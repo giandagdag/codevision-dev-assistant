@@ -29,7 +29,7 @@ def test_no_tab_repeats_the_version(make_settings, published_rulebook):
     page = admin_content(settings, ADMIN_PATH)
 
     panels = [c for c in walk(page) if type(c).__name__ == "TabsPanel"]
-    assert len(panels) == 8
+    assert len(panels) == 9  # G29: the Users tab is the ninth
     for panel in panels:
         assert "Active rulebook" not in all_text(panel), panel.value
 

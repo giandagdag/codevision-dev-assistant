@@ -21,6 +21,7 @@ TAB_UI = "ui"
 TAB_CODING = "coding"
 TAB_BUILD = "build"
 TAB_HISTORY = "history"
+TAB_USERS = "users"  # fix G29 A-1: the last tab; its address key is "users"
 
 # (id, label, the phase that builds it). Overview comes first (spec section 3).
 ADMIN_TABS: tuple[tuple[str, str, str], ...] = (
@@ -32,6 +33,7 @@ ADMIN_TABS: tuple[tuple[str, str, str], ...] = (
     (TAB_CODING, "Coding standards", "11b"),
     (TAB_BUILD, "Build and test", "11a"),
     (TAB_HISTORY, "Version history", "11a"),
+    (TAB_USERS, "Users", "G29"),
 )
 
 GOTO_TYPE = "adm-goto"

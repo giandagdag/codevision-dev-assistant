@@ -95,6 +95,7 @@ from layouts.da_admin_common import (  # noqa: F401 (some are re-exported for th
     TAB_OVERVIEW,
     TAB_REPO,
     TAB_UI,
+    TAB_USERS,
     TEXT_COLUMN,
     _cell_text,
     _draft,
@@ -153,6 +154,7 @@ from layouts.da_admin_repo_tab import (  # noqa: F401 (callbacks and tests impor
     repo_view,
 )
 from layouts.da_admin_ui_standards import brand_panel, convention_rows
+from layouts.da_admin_users_tab import users_shell
 from layouts.da_no_access import no_access_card
 from pydantic_classes.da_rulebook_models import (
     PROGRAM_TYPES,
@@ -300,6 +302,8 @@ def _tab_content_body(
         return html.Div(content, id=body_id(tab))
     if tab == TAB_HISTORY:
         return html.Div(history_view(rows), id=body_id(TAB_HISTORY))
+    if tab == TAB_USERS:
+        return html.Div(users_shell(), id=body_id(TAB_USERS))
     phase = next(built for name, _, built in ADMIN_TABS if name == tab)
     return dmc.Text(f"Comes in {phase}.", c=da_styles.MUTED)
 
