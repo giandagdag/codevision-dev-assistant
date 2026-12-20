@@ -186,6 +186,7 @@ def _plain(text: str) -> str:
 CODE_COLUMNS = ("good_example", "bad_example", "code")  # drawn in a code box in the read view
 READONLY = "readonly"  # a cell kind: a disabled input that is still read back like any cell
 PAT_TYPE = "adm-pat"  # id type of the patterns panel and Add modules buttons
+CLEARABLE_COLUMNS = ("named_senior", "backup_senior")  # G29 A-8: an empty senior is allowed
 PATTERNS = "patterns"  # a cell kind: a count chip that opens the patterns side panel
 
 
@@ -318,8 +319,9 @@ def _table_row(
                 )
             elif kind:
                 widget = dmc.Select(
-                    data=kind, value=value or None, id=cell_id, size="xs", searchable=True, **extra
-                )
+                    data=kind, value=value or None, id=cell_id, size="xs", searchable=True,
+                    clearable=col in CLEARABLE_COLUMNS, **extra,
+                )  # fmt: skip
             elif input_height:
                 widget = dmc.Textarea(value=value, id=cell_id, autosize=False, size="xs", **extra)
             else:

@@ -158,7 +158,8 @@ Actor = Literal["developer", "system", "llm", "senior"]
 class Request(BaseModel):
     request_id: str = Field(pattern=REQUEST_ID_PATTERN)
     title: str = Field(min_length=1)
-    developer_id: str = ""  # G29 #201: blank = Owner unknown, readable only; insert_request needs one
+    # G29 #201: blank = Owner unknown (read only); insert_request still needs an owner
+    developer_id: str = ""
     status: str = STATUS_DRAFT
     version: int = Field(default=1, ge=1)
     # AwareDatetime refuses times without a time zone, so every stored time is clearly UTC.

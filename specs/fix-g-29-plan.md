@@ -643,3 +643,29 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   11 pass; home server, wiring, G9 inbox browser and G12 every-page tests 37 pass; ruff clean. The
   `_attention_list` draw of the two new rows is tested (the `refresh_overview` path uses the same
   function). Full batches not re-run in this run.
+- Issue #201 (Gian, option A, 21 Dec): REPLACES the step 11 stopgap. `Request.developer_id` no
+  longer has `min_length=1` (blank = Owner unknown, so `read_request` can read it);
+  `insert_request` raises `ValueError` on a blank owner, so creating a request still needs one.
+  A blank-owner request now opens read only with the R-4 banner ("Viewing a request with no known
+  owner. Read only."); Assign owner shows in that banner for an Admin and in the Everyone row; both
+  use the same pattern-matching ids and `assign_owner_click`. The "WAITING #201" test is replaced by
+  `test_r7_assign_owner_is_in_the_banner_for_an_admin_only` (draws the page as Admin and as
+  Developer, saves from the banner click, redraws) and `test_creating_a_request_still_needs_an_owner`
+  (red first: the draw test failed with the pydantic `string_too_short` error; green after).
+  `tests/test_da_g29_home_search.py` 11 pass; `test_da_models.py` pass. Other readers of
+  `Request(**row)` now accept a blank owner; each writes through `insert_request` (guarded).
+- Step 14 (21 Dec): built. A-8: the editor's Named / Backup senior cells (`list_table` `kinds`) are
+  `dmc.Select` of the Admin list ("Full name (LAN ID)"), clearable (`CLEARABLE_COLUMNS` in
+  `da_admin_common.py`, only for the two senior columns); a saved person not on the list stays an
+  option marked "(Not an Admin)" so Save does not drop them (`senior_options`). The read table shows
+  a "Not an Admin" pill (`_senior_cell`). The Create capability dialog (`_suggestion_dialog`, the
+  only dialog with these fields: "Create and assign" opens it) uses the same Select. `catalog_view`,
+  `catalog_list` and `_suggestion_dialog` take an optional `admins` (None reads the file at draw, so
+  every old caller is unchanged). Catalog search callbacks (`da_admin_page_callbacks.py:1430,1452`)
+  also redraw the table, so they read the file on each search Enter: a page-draw read, not a click
+  action (issue #199 line, to confirm). A-9: `route_for` treats a named or backup senior not on the
+  Admin list as missing (`_admin_or_blank`, only when routing is configured), then All Admins
+  through `with_admin_fallback`. `tests/test_da_g29_catalog_seniors.py` 6 pass (red first: 5 failed
+  before the code). Old files run green: 82 (catalog, routing, modules, label scan, edit) and 76
+  (review queue, G13 package, find, tag cards, admin page, admin screens browser). Ruff clean.
+  Full batches not re-run in this run.
