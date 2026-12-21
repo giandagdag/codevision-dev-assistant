@@ -67,10 +67,30 @@ No step touches `ops/` or `.claude/`.
   `write_tests` (`da_build_agent.py:531`) passes it when the standard is on and the file plan has a
   workflow or step file.
 
+- **D6 (plan review fix).** `_check_one_file` keeps its signature and keeps returning
+  `list[LayerAProblem]` (`tests/test_da_g21_exit_scan.py:110-116` call it directly and rebuild the
+  context with `LayerAContext(**{**context.__dict__, ...})`: the new field has a default, so both
+  still work). Warnings come from a separate function `agent_warnings(files, context)` that
+  `check_layer_a` calls once after the problems loop and puts in `LayerAResult.warnings`; the
+  loop at `da_build_loop.py:1171` then adds the architecture warnings to those instead of
+  replacing them.
+- **D7 (plan review fix).** `agent_files` is filled from `self.inp.code` (files written in earlier
+  rounds) first, then from `self.reference` (workspace copy), so a workflow written in round 1 is
+  seen by the step file check in round 2.
+- **D8 (plan review fix).** The Admin switch "Agent standard on" is an `adm-switch`, and
+  `form_from_cells` (`da_admin_page_callbacks.py:471-472`) puts every switch in `form["triggers"]`.
+  `_policy_from_build_form` takes it out of the triggers exactly as it does `LOCK_CHAT_SWITCH`
+  (`da_admin_forms.py:324-326`) so it never becomes a fake escalation trigger. A test saves the
+  card and asserts the five escalation triggers are unchanged.
+
 ## Steps
 
 Each step: tests first for the new behaviour, run only the touched test files, ruff, commit by
 file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via `chief_tick next`).
+
+0. **Current phase.** Edit CLAUDE.md "Current phase": G30 in progress (spec, plan, branch, PR into
+   `auto/phases-7-10`), G29 merged (PR #202), G28 merged; at most 3 lines. Keep the file under
+   6,000 bytes (a test checks it).
 
 1. **Characterisation tests first (Z).** New `tests/test_da_g30_characterisation.py` on the
    unchanged code: Layer A A1 to A10 on today's file kinds (syntax error, bad path, test folder,
@@ -88,14 +108,25 @@ file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via 
    "on" needs Workflow files and Step files). Home seed sets on; work seed unchanged. Card
    "Agent standard" below Flag-for-review zones in `build_view`, with the reminder line,
    plain labels in `da_admin_labels` style; `_policy_from_build_form` reads the new form names.
-   Callers: `Policy(...)` and `model_dump` users (`da_admin_forms.py:315,336`, seeds,
-   `test_da_rulebook_models.py:482` field list: update that list), `build_view` (page, no change).
+   Split in two commits inside the step if large: (2a) model, validation, seeds; (2b) card, form.
+   Callers: `_policy_from_build_form` is called from `rulebook_from_form` (`da_admin_forms.py:145`)
+   and gets its form from `form_from_cells` (`da_admin_page_callbacks.py:471-472`): the switch
+   handling is D8. `Policy(...)` and `model_dump` users: seeds, `test_da_rulebook_models.py:482`
+   (field list: update), `build_view` (page, no change).
    Tests: old version loads with defaults and standard off (G30 "saved data"), validation messages,
-   save makes exactly one version with the note (G30-11), card shows read and edit views.
+   save makes exactly one version with the note (G30-11), escalation triggers unchanged after the
+   save (D8), card shows read and edit views.
 3. **YAML in a build (Y1, Y2, A13 plain checks).** `agents/da_agent_yaml.py`: `load_yaml_text`
    seam, `yaml_file_problems(text)` (tab with line number, empty file, load error with line,
-   the "PyYAML is not installed" note as a warning). `check_layer_a` returns warnings; `_check_one_file`
-   routes `.yaml`/`.yml`; loop merges warnings (`da_build_loop.py:1171`). Tests G30-6 (no A1),
+   the "PyYAML is not installed" note as a warning). `check_layer_a` returns warnings (D6);
+   `_check_one_file` routes `.yaml`/`.yml`; loop merges warnings (`da_build_loop.py:1171`).
+   Callers: `_check_one_file`: `check_layer_a` and `test_da_g21_exit_scan.py:110-116` (no change,
+   signature kept). `check_layer_a`: `da_build_loop.py:1157,1166` (changes: keep its warnings),
+   `test_da_build_checks.py:49,58,272,274`, `test_da_g3_installed.py:20,33,48,55`,
+   `test_da_refine_merge.py:205,219` (read `.problems` only, no change), and the monkeypatch of the
+   checks in `test_da_load_errors.py:186` (checked: unaffected by an added call).
+   **Red first:** G30-6 (a valid `.yaml` gives no A1) is written and run on the unchanged code first;
+   the failing result (A1 syntax error) is pasted below, then the fix, then the pass. Tests G30-6,
    G30-7, G30-8 (real absent module), `.py` unchanged.
 4. **Agent shape (Part 1, A11, S7, S8).** `da_agent_shape.py`; hooked in `_check_one_file` when
    `agent_standard_on` and the path matches Workflow files (`matches_any`). Tests G30-2, G30-3, one
@@ -111,21 +142,44 @@ file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via 
    senior reviews it." line when the plan changes the Agent list file and a zone covers it;
    Approach flow passes agent names for the "Agent: NAME" lines. Callers:
    `da_approach_flow.py:1445`, tests in `test_da_approach_checks.py`, `test_da_enhance_discover.py`
-   (new parameters are optional). Test Y5: creating a new `.yaml` is still refused.
-8. **Agent tests (Part 5).** `src/data/da_agent_test_guide.md`; guide appended in
-   `build_plan_prompt` and `build_tests_prompt` only when the standard is on and the plan has a
-   workflow or step file (otherwise the prompt text is byte-identical, shown by the step 1 test);
-   T2 in `find_test_file_problems` with the new keyword (D5); T3 line in the guide. Tests G30-10,
-   prompt unchanged when off.
-9. **Demo data and wrap-up.** Harbour demo agents under `data/da_fake_codevision` (section 7: three
-   agents, flows, steps, `harbour_agents.yaml`, `harbour_graph_stub.py`, one broken workflow, one
-   old faulty entry), used by the tests above (earlier steps use small inline texts). G30-12
+   (new parameters are optional). Y6 needs only the policy and the file plan, so it lives in
+   `compute_warnings`. The "Agent: NAME" lines need the agent list text, which at Approach time
+   comes from the workspace copy: `da_approach_flow.py` reads `policy.agent_list_file` under the
+   same reference folder the Approach already reads for Discover, calls `agent_for_module` (D3),
+   and stores the lines on the plan view. The panel function `da_approach_panel.py::_files_table`
+   (the one that draws `where_line`, around line 142) shows them under the file table; its callers
+   are in the same file and in `test_da_approach_panel*.py` (checked in the step; the new view
+   field has a default so old callers stay). Test Y5: creating a new `.yaml` is still refused.
+8. **Agent tests (Part 5).** `src/data/da_agent_test_guide.md` and `agent_test_guide(policy,
+   planned_paths) -> str` (returns "" when off or no workflow/step file in the plan). The guide is
+   passed in as a new optional keyword `agent_guide: str = ""` (default: prompt byte-identical, shown
+   by the step 1 test) on `build_plan_prompt`, `build_case_prompt`, `write_test_plan`, `draft_test_case`
+   and `build_tests_prompt`. Callers: `write_test_plan` (`da_tester_agent.py:170`) and the Approach
+   flow `da_approach_flow.py:1155` (pass the guide), `draft_test_case` caller in the same flow;
+   tests `test_da_tester_agent.py:28,54,64,74,81`, `test_da_understand_gaps.py:181`,
+   `test_da_enhance_agent.py:193` (no change, keyword optional). `build_tests_prompt`:
+   `da_build_agent.py:521` (`write_tests`, passes the guide from `context.policy` and the plan),
+   `test_da_build_agent.py:67,79,111`, `test_da_golden_example.py:81`,
+   `test_da_tester_review_agent.py:263` (no change). T2: `find_test_file_problems` gets
+   `agent_llm_call: str = ""` (D5); callers `da_build_agent.py:531` (passes it) and
+   `test_da_build_checks.py:145-238`, `test_da_build_agent.py:174` (no change). Tests G30-10,
+   prompts unchanged when off.
+9. **Demo data and wrap-up.** Harbour demo agents (section 7: three agents, flows, steps,
+   `harbour_agents.yaml`, `harbour_graph_stub.py`, one broken workflow, one old faulty entry) go in
+   a **test-only fixture folder** `tests/fixtures/harbour_agents/`, not in `data/da_fake_codevision`
+   (plan review: that folder feeds Discover, the module list and the smoke check; adding files
+   there could change old results). The spec says "in the demo CodeVision folder"; the fixture
+   folder is the safer reading and is named in the PR body. Earlier steps use small inline texts.
+   G30-12
    denylist test (skips when `logs/arch_denylist.txt` is absent). Full five batches, ruff, smoke
    check, screenshots of the Admin card, PR body with the known gaps, `chief_tick pr`.
 10. **Code review** (max 3 rounds, results below), then the PR.
 
 ## Status
 
-- Plan review: pending.
+- Plan review round 1: 3 Must fix (no Current phase step; missing Callers lines for steps 3 to 6;
+  Tester prompt arguments and callers), 4 Should fix. All fixed above (step 0, D6 to D8, callers in
+  steps 2, 3, 7, 8, demo data in a fixture folder, red-first in step 3). Round 2 below.
 - Z1 baseline (5 batches): pending.
 - Open question for Gian: none that blocks. Known, not asked: PyYAML absent at home (see Findings).
+  PR body must say: Y1 runs whatever the switch says; demo data sits in a test fixture folder.
