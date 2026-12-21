@@ -54,7 +54,7 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-- Fix G30 (agent standard checks): in progress, spec `specs/fix-g-30.md`, plan `specs/fix-g-30-plan.md`, branch `phase-g-fix-30`, PR into `auto/phases-7-10`.
+- Fix G33 (read AI replies that think out loud): in progress, spec `specs/fix-g-33.md`, plan `specs/fix-g-33-plan.md`, branch `phase-g-fix-33`, PR into `auto/phases-7-10`.
 - Fix G29 (interim login): merged, PR #202.
 - Fix G28 (Change the criterion goes back to Understand): merged.
 "Review my code" (10b in the spec) comes later.
