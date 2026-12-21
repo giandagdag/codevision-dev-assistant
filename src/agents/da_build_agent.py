@@ -18,6 +18,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from agents.da_agent_tests import agent_test_guide, has_agent_file
 from agents.da_approach_agent import fill_template, load_json
 from agents.da_arch_map import layer_block
 from agents.da_build_checks import (
@@ -408,7 +409,12 @@ def build_tests_prompt(context: BuildContext, contract: Contract) -> str:
         "contract": format_contract_lines(contract),
     }
     imports = f"\n## Import lines, exactly\n\n{exact_import_lines(contract)}\n"
-    return fill_template(TESTS_PROMPT, values) + imports + criteria_for_cases(context)
+    guide = agent_test_guide(context.policy, _planned_paths(context))
+    return fill_template(TESTS_PROMPT, values) + imports + criteria_for_cases(context) + guide
+
+
+def _planned_paths(context: BuildContext) -> list[str]:
+    return [item.path for item in context.approach.plan.files]
 
 
 def criteria_for_cases(context: BuildContext) -> str:
@@ -528,7 +534,9 @@ def write_tests(
         code, changed = strip_src_prefix(code, contract)
         if changed:
             logger.info("Build cleanup: %d `src.` import(s) fixed in the test file", changed)
-        problems = find_test_file_problems(code, context.cases, contract, context.policy)
+        fake = context.policy.agent_llm_call if has_agent_file(
+            context.policy, _planned_paths(context)) else ""
+        problems = find_test_file_problems(code, context.cases, contract, context.policy, fake)
         if any(p.startswith("The test file imports") for p in problems):
             problems.append(f"Use exactly these import lines:\n{exact_import_lines(contract)}")
         return code, problems

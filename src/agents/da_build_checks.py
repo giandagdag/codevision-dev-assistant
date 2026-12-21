@@ -16,6 +16,7 @@ from pathlib import Path
 from agents.da_agent_list import agent_list_checks
 from agents.da_agent_shape import shape_problems, shape_warnings
 from agents.da_agent_state import state_checks
+from agents.da_agent_tests import fake_call_problems
 from agents.da_agent_yaml import is_yaml_path, yaml_file_problems
 from agents.da_approach_checks import matches_any, normalise_path
 from agents.da_installed_packages import allowed
@@ -274,7 +275,11 @@ def find_test_methods(tree: ast.AST) -> dict[str, ast.FunctionDef]:
 
 
 def find_test_file_problems(
-    text: str, cases: list[TestCase], contract: Contract, policy: Policy
+    text: str,
+    cases: list[TestCase],
+    contract: Contract,
+    policy: Policy,
+    agent_llm_call: str = "",  # G30 T2: set when the plan holds an agent file ("" = no check)
 ) -> list[str]:
     """Parses; one method per accepted case with the right name and a docstring; imports only
     unittest, the allowed standard library and the contract; no outside files; no network."""
@@ -288,6 +293,7 @@ def find_test_file_problems(
         + _test_import_problems(tree, contract, policy)
         + _risky_call_problems(tree, "the test file")
         + _file_access_problems(tree)
+        + fake_call_problems(text, agent_llm_call)
     )
 
 

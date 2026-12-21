@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from agents.da_agent_state import agent_lines, read_agent_files
+from agents.da_agent_tests import agent_test_guide
 from agents.da_approach_agent import (
     ApproachContext,
     ApproachResult,
@@ -1168,7 +1169,10 @@ def _run_tester(
         if revision is not None:
             wanted = [c for c in snap.record.acceptance_criteria if c.id in revision.needs_cases]
             asked = snap.record.model_copy(update={"acceptance_criteria": wanted})
-        result = write_test_plan(client, asked, decisions, snap.developer_text)
+        guide = agent_test_guide(
+            _policy(settings, request_id), [f.path for f in snap.approach.plan.files]
+        )
+        result = write_test_plan(client, asked, decisions, snap.developer_text, guide)
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         if say_button:
             turn.say("developer", say_button)

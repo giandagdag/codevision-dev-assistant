@@ -236,6 +236,13 @@ file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via 
   characterisation test (`.yaml` create refused). 6 tests in `tests/test_da_g30_approach.py`; 174 pass
   with approach, build_loop and card tests; ruff clean. No flow-level test of `_agent_lines` (reference
   folder wiring is covered by `read_agent_files` and `agent_lines` tests).
+- Step 8 done: `agents/da_agent_tests.py` (`agent_test_guide`, `has_agent_file`, `fake_call_problems`),
+  `data/da_agent_test_guide.md`. `agent_guide` keyword (default "") on `build_plan_prompt` and
+  `write_test_plan`; `build_tests_prompt` adds the guide from `context.policy` and the plan;
+  `find_test_file_problems(..., agent_llm_call="")` (T2), passed by `write_tests`. **Narrowed:** spec T1
+  names only the test-plan and test-writing prompts, so `build_case_prompt` and `draft_test_case` get no
+  guide (the plan above listed them: dropped). 8 tests in `tests/test_da_g30_tests.py`; 56 + 177 pass in the
+  tester, build_agent, build_checks, golden, review and characterisation files; ruff clean.
 - Step 1 done: `tests/test_da_g30_characterisation.py`, 16 tests green on the untouched code.
 - Open question for Gian: none that blocks. Known, not asked: PyYAML absent at home (see Findings).
   PR body must say: Y1 runs whatever the switch says; demo data sits in a test fixture folder.

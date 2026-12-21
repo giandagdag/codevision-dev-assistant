@@ -126,9 +126,12 @@ def get_tester_client(settings: Settings, step: str, model: str = "") -> LLMClie
 # --- prompts ---
 
 
-def build_plan_prompt(record: RequestRecord, decisions: list[ApproachDecision]) -> str:
+def build_plan_prompt(
+    record: RequestRecord, decisions: list[ApproachDecision], agent_guide: str = ""
+) -> str:
+    """`agent_guide` (G30 T1): the "Agent tests" section, "" leaves the prompt as it was."""
     return fill_template(PLAN_PROMPT_FILE, {"record": record.model_dump_json(indent=2),
-                                    "decisions": _decisions(decisions)})
+                                    "decisions": _decisions(decisions)}) + agent_guide
 
 
 def build_case_prompt(
@@ -165,9 +168,10 @@ def write_test_plan(
     record: RequestRecord,
     decisions: list[ApproachDecision],
     developer_text: str,
+    agent_guide: str = "",
 ) -> TestPlanResult:
     """Ask the Tester for the test plan; retry once with a note. Never raises for a bad reply."""
-    prompt = build_plan_prompt(record, decisions)
+    prompt = build_plan_prompt(record, decisions, agent_guide)
     sent = prompt
     provider, model, problems = "", "", []
     for attempt in range(1, MAX_ATTEMPTS + 1):
