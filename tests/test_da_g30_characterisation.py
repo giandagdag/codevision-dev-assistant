@@ -56,7 +56,8 @@ def test_a1_syntax_error(policy):
 
 def test_a1_a_yaml_file_still_fails_with_a_syntax_error_when_the_standard_is_off(policy):
     path = "src/configs/harbour_agents.yaml"
-    found = run(policy, "harbour_agents:\n  RATE_LOOKUP:\n    enabled: true\n", path, [path])
+    policy = policy.model_copy(update={"agent_standard_on": False})  # home seed is on
+    found = run(policy,"harbour_agents:\n  RATE_LOOKUP:\n    enabled: true\n", path, [path])
 
     assert codes(found) == ["A1"]
 

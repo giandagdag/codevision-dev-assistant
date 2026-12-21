@@ -1171,7 +1171,7 @@ class _Run:
         return LayerAResult(
             problems=problems + found.problems,
             rulebook_checks_applied=found.rulebook_checks_applied,
-            warnings=self._architecture_warnings(generated, current),
+            warnings=found.warnings + self._architecture_warnings(generated, current),
         )
 
     def _architecture_warnings(

@@ -207,6 +207,12 @@ file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via 
   "Agent standard on" switch). Read view shows values in outline chips (the label scan skips them).
   **Step 3 note:** the home seed is now ON, so the step 1 `.yaml` A1 test must set
   `agent_standard_on=False` on its policy copy when Y1 lands (Y1 follows the switch).
+- Step 3 done: `agents/da_agent_yaml.py`, `agent_warnings` in `check_layer_a`, `_check_one_file` routes
+  `.yaml`/`.yml` when the standard is on (Y1 follows the switch), loop keeps `found.warnings`. Red first:
+  `tests/test_da_g30_yaml.py` failed at collection (`cannot import name 'da_agent_yaml'`); the A1 on
+  a YAML file is recorded by the step 1 test (standard off). After: 23 pass (yaml + characterisation),
+  plus build_checks, g3_installed, refine_merge, g21_exit_scan, build_loop, load_errors green; ruff clean.
+  Known: the real `yaml.safe_load` path is untested at home (PyYAML absent); a stand-in covers the load error.
 - Step 1 done: `tests/test_da_g30_characterisation.py`, 16 tests green on the untouched code.
 - Open question for Gian: none that blocks. Known, not asked: PyYAML absent at home (see Findings).
   PR body must say: Y1 runs whatever the switch says; demo data sits in a test fixture folder.

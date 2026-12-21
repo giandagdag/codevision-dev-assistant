@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agents.da_agent_yaml import is_yaml_path, yaml_file_problems
 from agents.da_approach_checks import matches_any, normalise_path
 from agents.da_installed_packages import allowed
 from agents.da_load_errors import EXITS, hide_sandbox, load_error_line, load_exit_frames
@@ -492,7 +493,24 @@ def check_layer_a(files: dict[str, str], context: LayerAContext) -> LayerAResult
     for path, text in files.items():
         problems += _check_one_file(path, text, context)
     # A7: the rulebook has no plain-code rule today, so none run (plan P2).
-    return LayerAResult(problems=problems, rulebook_checks_applied=0)
+    return LayerAResult(
+        problems=problems, rulebook_checks_applied=0, warnings=agent_warnings(files, context)
+    )
+
+
+def _yaml_checked(path: str, context: LayerAContext) -> bool:
+    """G30 Y1: with the Agent standard on, a .yaml/.yml file gets the YAML check, not ast.parse."""
+    return context.policy.agent_standard_on and is_yaml_path(path)
+
+
+def agent_warnings(files: dict[str, str], context: LayerAContext) -> list[LayerAProblem]:
+    """G30: warnings that never fail a round (the Y2 note today; S7, S8, W5, Y8 in later steps)."""
+    found: list[LayerAProblem] = []
+    for path, text in files.items():
+        if _yaml_checked(path, context) and not _placement_problems(path, context):
+            notes = yaml_file_problems(text)[1]
+            found += [LayerAProblem(code="A13", path=path, text=note) for note in notes]
+    return found
 
 
 def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerAProblem]:
@@ -502,10 +520,12 @@ def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerA
     placement = _placement_problems(path, context)
     if placement:  # a file that must not be written is not worth reading further
         return [problem(code, text_) for code, text_ in placement]
+    if _yaml_checked(path, context):
+        return [problem("A13", message) for message in yaml_file_problems(text)[0]]
     try:
         tree = ast.parse(text)
     except SyntaxError as error:
-        return [problem("A1", f"Syntax error on line {error.lineno}: {error.msg}.")]
+        return [problem("A1",f"Syntax error on line {error.lineno}: {error.msg}.")]
     found = [("A4", message) for message in _code_import_problems(tree, context)]
     found += [("A5", message) for message in _risky_call_problems(tree, "generated code")]
     found += [("A6", message) for message in _contract_problems(path, tree, context.contract)]
