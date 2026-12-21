@@ -165,6 +165,7 @@
       {"pattern": "*/scratch/*", "reason": "Developers' try-outs", "kind": "Scratch"}
     ],
     "sonar_severity_map": {"BLOCKER": "must_fix", "CRITICAL": "must_fix", "MAJOR": "should_fix", "MINOR": "fyi", "INFO": "fyi"},
+    "agent_standard_on": true,
     "flag_review_zones": [
       {"name": "Security", "description": "Encryption, key handling, and permission checks.", "examples": ["Encrypting a customer field", "Checking a user's role"], "path_patterns": ["*security*", "*crypto*", "*permission*"]},
       {"name": "Login", "description": "Sign-in, sessions, and passwords.", "examples": ["Login page", "Session timeout handling"], "path_patterns": ["*login*", "*session*", "*password*"]},
