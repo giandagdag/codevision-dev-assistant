@@ -17,5 +17,5 @@ def is_admin(settings: Settings, user_id: str) -> bool:
     admins = load_admin_list(settings)
     if admins.from_file:  # the file exists: it alone decides, even when it is bad (empty list)
         return user_id.upper() in admins.lan_ids
-    # File missing: DA_ADMIN_IDS as written (exact match, as before G29).
-    return user_id in settings.admin_ids
+    # File missing: DA_ADMIN_IDS; case ignored, because sign-in LAN IDs are always in capitals.
+    return user_id.upper() in (admin.strip().upper() for admin in settings.admin_ids)

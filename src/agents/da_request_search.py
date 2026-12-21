@@ -40,10 +40,9 @@ class SearchResult:
 
 
 def _label(conn, owner: str) -> str:
-    if not owner:
-        return "Owner unknown"
-    account = get_account(conn, owner)
-    return f"{account['full_name']} ({owner})" if account else owner
+    account = get_account(conn, owner) if owner else None
+    # a saved ID that no account has (old data) is unknown too
+    return f"{account['full_name']} ({owner})" if account else "Owner unknown"
 
 
 def _rows(conn, sql: str, args: tuple, me: str) -> list[RequestRow]:
@@ -123,15 +122,21 @@ def assign_owner(settings: Settings, request_id: str, new_lan_id: str) -> str:
         account = get_account(conn, new_lan_id or "")
         if account is None or account["status"] != ACTIVE:
             return "Pick an active account."
-        # Only while the owner is still blank: a second Admin's click finds it taken (first wins).
-        done = conn.execute(
-            "UPDATE da_requests SET developer_id = ? WHERE request_id = ? AND developer_id = ''",
-            (account["lan_id"], request_id),
+        # Only while the owner is unknown (blank, or an ID no account has): a second Admin's
+        # click finds it taken (first wins).
+        before = conn.execute(
+            "SELECT developer_id FROM da_requests WHERE request_id = ?", (request_id,)
+        ).fetchone()
+        old = (before["developer_id"] if before else "") or ""
+        known = bool(old) and get_account(conn, old) is not None
+        done = 0 if known or before is None else conn.execute(
+            "UPDATE da_requests SET developer_id = ? WHERE request_id = ? AND developer_id = ?",
+            (account["lan_id"], request_id, old),
         ).rowcount
     if not done:
         return "This request already has an owner."
     add_admin_event(
         "owner_assigned", admin["name"] or admin["lan_id"],
-        f"{request_id}: was (unknown), now {account['lan_id']}", lan_id=admin["lan_id"],
+        f"{request_id}: was {old or '(unknown)'}, now {account['lan_id']}", lan_id=admin["lan_id"],
     )
     return ""

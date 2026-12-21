@@ -71,7 +71,10 @@ def test_g29_11_the_banner_names_the_owner_and_says_what_still_works(settings, m
 
     text = all_text(cb.show_page(f"?request={request_id}", 0))
 
-    assert "request. Read only." in text and "You can open every tab and download the PDFs." in text
+    # the pack owner has no account (old data), so the owner is unknown: spec "saved data from
+    # older versions". Z4 edit (G29 code review round 1).
+    assert "Viewing a request with no known owner. Read only." in text
+    assert "You can open every tab and download the PDFs." in text
     assert "can chat on this request." in text  # the first request is an Understand chat page
 
 

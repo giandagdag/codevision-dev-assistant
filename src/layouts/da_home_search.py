@@ -116,7 +116,7 @@ def everyone_table(rows: list[RequestRow], accounts: list[tuple[str, str]]):
 
 
 def _owner_cell(row: RequestRow, accounts: list[tuple[str, str]]):
-    if row.owner:
+    if row.owner_label != "Owner unknown":  # blank, or an old ID no account has, is unknown
         return row.owner_label
     return dmc.Group(
         [dmc.Text(row.owner_label, size="sm"), *assign_controls(row.request_id, accounts)],

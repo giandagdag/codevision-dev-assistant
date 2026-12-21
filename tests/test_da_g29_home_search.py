@@ -79,7 +79,7 @@ def test_a_full_id_gives_a_card_for_anyones_request_and_case_is_ignored(
 
     assert card.request_id == theirs
     assert card.mine is False
-    assert card.owner_label == "DEV002"
+    assert card.owner_label == "Owner unknown"  # no account has DEV002 (old-data rule)
 
 
 def test_a_partial_id_searches_only_my_own_and_an_unknown_id_says_so(

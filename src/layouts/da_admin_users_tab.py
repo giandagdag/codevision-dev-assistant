@@ -144,7 +144,9 @@ def temp_password_card(full_name: str, password: str) -> dmc.Paper:
     )  # fmt: skip
 
 
-def admins_card(error: str, people: list[tuple[str, str, bool]]) -> html.Div:
+def admins_card(
+    error: str, people: list[tuple[str, str, bool]], file_missing: bool = False
+) -> html.Div:
     """A-4: who is on the Admin list and whether they have an account (body of the side card)."""
     lines = [
         dmc.Text(f"{name} ({lan}): {'Signed up' if has else 'No account yet'}", size="sm")
@@ -158,6 +160,10 @@ def admins_card(error: str, people: list[tuple[str, str, bool]]) -> html.Div:
                 "next sign-in.", size="xs", c=da_styles.MUTED,
             ),
             *([dmc.Text(error, c="red", size="sm")] if error else []),
+            *(
+                [dmc.Text("There is no Admin list file yet, so DA_ADMIN_IDS decides.", size="sm")]
+                if file_missing else []
+            ),
             *lines,
         ]
     )  # fmt: skip

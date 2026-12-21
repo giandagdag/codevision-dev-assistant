@@ -8,11 +8,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from agents.da_accounts import ACTIVE, DISABLED, PENDING, REJECTED, _sgt
-from agents.da_admin_list import load_admin_list
+from agents.da_admin_list import admins_file_path, load_admin_list
 from configs.da_config import Settings
 from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_accounts import list_accounts
 
+BAD_FILE_PREFIX = "The Admin list file could not be read: "
 LOCKED = "locked"
 STATUSES = ("all", PENDING, ACTIVE, LOCKED, DISABLED, REJECTED)
 
@@ -84,4 +85,10 @@ def admin_card(settings: Settings) -> tuple[str, list[tuple[str, str, bool]]]:
     found = load_admin_list(settings)
     with open_db(settings.db_path) as conn:
         have = {a["lan_id"] for a in list_accounts(conn)}
-    return found.error, [(lan, name, lan in have) for lan, name in found.people]
+    error = f"{BAD_FILE_PREFIX}{found.error}" if found.error else ""
+    return error, [(lan, name, lan in have) for lan, name in found.people]
+
+
+def admin_file_missing(settings: Settings) -> bool:
+    """True while there is no Admin list file, so `DA_ADMIN_IDS` is what decides (Z-1)."""
+    return not admins_file_path(settings).exists()

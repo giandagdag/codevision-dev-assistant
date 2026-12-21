@@ -689,3 +689,18 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   and the count edited from 29 to 30 with a comment, Z4; re-run with Home tests 111 passed). Ruff
   clean. The non-`test_da_` files (`tests/test_db_*.py` etc.) not re-run after step 10 (no db code
   changed except the step 11 blank-owner model change, covered by `test_da_models.py` in batch 4).
+- Code review round 1 (21 Dec): 6 Must fix, all fixed (code first, then tests; the new test file
+  `tests/test_da_g29_review_fixes.py` 4 pass, so no red run was seen for them):
+  (1) Owner unknown now also means "saved ID that no account has" (`_label`, `owner_label`,
+  `assign_owner`, `_owner_cell`); (2) `admins_available` reads the Admin list loader (file first);
+  (3) `can_open_inbox` uses the session role inside a signed-in request (the list file answers only
+  with no request); (4) G29-15 test added; (5) `da_home_web_server.py` docstring corrected (Z-4);
+  (6) Users tab: "The Admin list file could not be read: ..." prefix and a line while the file is
+  missing. Also fixed Should fix: `DA_ADMIN_IDS` fallback ignores case. Z4 test edits:
+  `test_da_g29_read_only.py` (banner text) and `test_da_g29_home_search.py:82` (label), both my own
+  G29 tests that pinned the old "raw ID" label. 265 tests pass over the G29 files and the Admin,
+  Inbox, routing and every-page files. NOT yet done: round 2 of the review; the full batches after
+  these edits (batches 2 to 5 must be re-run); Should fix left for Gian or round 2: idle timer and
+  polls (#194), tries-left hint, rule-list test on `create_app().server`, PDF-for-viewer test,
+  Pending filter. FYI left: sign-out `session_version`, change-password on a disabled account,
+  retired-setting line logged twice.

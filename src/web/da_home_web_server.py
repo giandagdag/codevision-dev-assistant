@@ -1,10 +1,9 @@
-"""A stand-in CodeVision shell, for running the Developer Assistant screen at home.
+"""The Developer Assistant app: the server to start at home and at work.
 
-Home only, never copied to work: at work CodeVision's own header, side menu and page routing are
-used. This file gives the page what CodeVision gives it (a header, a left menu, and a
-dcc.Location), so the page plugs in the same way. Since fix G29 it also gives the interim sign-in
-(`da_sign_in.py`): every address needs a session, and the header and menu follow the signed-in
-person. At work CodeVision's own single sign-on replaces that part.
+It gives the page what CodeVision gives it (a header, a left menu, and a dcc.Location), so the
+page plugs in the same way. Since fix G29 it also gives the interim sign-in (`da_sign_in.py`):
+every address needs a session, and the header and menu follow the signed-in person. When
+CodeVision's own single sign-on is wired in, that replaces the sign-in part only.
 
 Run: .venv\\Scripts\\python src\\web\\da_home_web_server.py   then open http://127.0.0.1:8050
 """

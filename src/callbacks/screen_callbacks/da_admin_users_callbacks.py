@@ -13,7 +13,7 @@ from dash.exceptions import PreventUpdate
 from agents.da_access_denied import admin_or_refuse
 from agents.da_current_user import acting_id
 from agents.da_users_actions import run_user_action
-from agents.da_users_list import admin_card, counts, filter_rows, user_rows
+from agents.da_users_list import admin_card, admin_file_missing, counts, filter_rows, user_rows
 from callbacks.screen_callbacks import da_admin_page_callbacks as admin_callbacks
 from configs.da_config import Settings
 from db_table_functions.da_db import open_db
@@ -37,7 +37,7 @@ def draw_users(settings: Settings, tab: str, search: str | None, status: str | N
     return (
         users.users_table(filter_rows(rows, search or "", status or "all")),
         users.chip_data(counts(rows)),
-        users.admins_card(error, people),
+        users.admins_card(error, people, admin_file_missing(settings)),
     )
 
 

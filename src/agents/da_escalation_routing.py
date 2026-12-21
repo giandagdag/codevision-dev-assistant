@@ -5,7 +5,7 @@ D-J), so callers pass `active.rulebook.policy.capabilities`, not the request's p
 """
 
 from agents.da_admin_access import is_admin
-from agents.da_admin_list import is_on_admin_list
+from agents.da_admin_list import is_on_admin_list, load_admin_list
 from agents.da_enhance_checks import lookup_capability
 from configs.da_config import Settings
 from pydantic_classes.da_escalation_models import ADMIN_LABEL, NOBODY, UNASSIGNED, Route
@@ -34,7 +34,8 @@ def is_configured() -> bool:
 
 
 def admins_available() -> bool:
-    return _settings is not None and bool(_settings.admin_ids)
+    # G29: the Admin list file first, DA_ADMIN_IDS only while the file is missing (same loader)
+    return _settings is not None and bool(load_admin_list(_settings).lan_ids)
 
 
 def is_admin_user(user_id: str) -> bool:

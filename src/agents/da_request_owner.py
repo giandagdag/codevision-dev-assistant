@@ -24,13 +24,14 @@ def owner_of(settings: Settings, request_id: str | None) -> str | None:
 
 
 def owner_label(settings: Settings, request_id: str | None) -> str:
-    """The owner's full name when an account has one, else the LAN ID; "" when unknown."""
+    """The owner's full name; "" when the owner is unknown: blank, or a saved ID that no account
+    has (an old row such as dev-home-01, spec: saved data from older versions)."""
     owner = owner_of(settings, request_id)
     if not owner:
         return ""
     with open_db(settings.db_path) as conn:
         account = get_account(conn, owner)
-    return (account["full_name"] if account else "") or owner
+    return (account["full_name"] or owner) if account else ""
 
 
 def may_change(settings: Settings, request_id: str | None, lan_id: str | None = None) -> bool:
