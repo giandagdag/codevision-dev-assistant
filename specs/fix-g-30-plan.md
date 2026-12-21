@@ -229,6 +229,13 @@ file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via 
   `check_layer_a` when the list file is in the round. Y4 and Y7 check changed entries only (Y9). 13 tests
   in `tests/test_da_g30_list.py`; 162 pass with the G30, build_checks, g3, g21, refine_merge files;
   ruff clean. `_agent_files()` in the loop was done in step 5 (no loop-level test yet).
+- Step 7 done: Y6 warning in `compute_warnings` (standard on, plan modifies the list file, a zone
+  covers it). W1 lines: `agent_lines` and `read_agent_files` in `da_agent_state.py` (the loop's
+  `_agent_files` now uses `read_agent_files`), `ApproachView.agent_lines` (default empty), drawn under the
+  file table in `da_approach_panel.py`, filled by `_agent_lines` in `da_approach_flow.py`. Y5 is the step 1
+  characterisation test (`.yaml` create refused). 6 tests in `tests/test_da_g30_approach.py`; 174 pass
+  with approach, build_loop and card tests; ruff clean. No flow-level test of `_agent_lines` (reference
+  folder wiring is covered by `read_agent_files` and `agent_lines` tests).
 - Step 1 done: `tests/test_da_g30_characterisation.py`, 16 tests green on the untouched code.
 - Open question for Gian: none that blocks. Known, not asked: PyYAML absent at home (see Findings).
   PR body must say: Y1 runs whatever the switch says; demo data sits in a test fixture folder.

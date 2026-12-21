@@ -21,6 +21,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from agents.da_agent_state import agent_lines, read_agent_files
 from agents.da_approach_agent import (
     ApproachContext,
     ApproachResult,
@@ -564,6 +565,19 @@ def _pinned_rules(settings: Settings, request_id: str) -> ArchRules:
     return get_rulebook_for_request(settings.db_path, request_id).rulebook.charter.arch_rules
 
 
+def _agent_lines(settings: Settings, approach: ApproachVersion | None, policy) -> list[str]:
+    """G30 W1: the agent of each workflow and step file in the plan, from the workspace copy."""
+    if approach is None or not policy.agent_standard_on:
+        return []
+    from agents.da_build_loop import resolve_reference_dir  # noqa: PLC0415 (avoids an import loop)
+
+    reference = resolve_reference_dir(settings)
+    if reference is None:
+        return []
+    paths = [item.path for item in approach.plan.files]
+    return agent_lines(paths, read_agent_files(reference, policy), policy)
+
+
 def _placement_view(
     settings: Settings,
     request_id: str,
@@ -577,13 +591,15 @@ def _placement_view(
     active = get_active_version(settings.db_path)
     active_rules = active.rulebook.charter.arch_rules if active else ArchRules()
     line = where_line(rules, active_rules)
+    lines = _agent_lines(settings, approach, pinned.policy)
     if approach is None or not rules.components:
-        return {"where_line": line}
+        return {"where_line": line, "agent_lines": lines}
     placements = resolved_placements(
         approach, state.placements if state else {}, rules, pinned.policy, record.kind == "new"
     )
     return {
         "where_line": line,
+        "agent_lines": lines,
         "arch_components": [c.name for c in rules.components],
         "placements": placements,
     }

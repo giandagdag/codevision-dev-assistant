@@ -25,6 +25,7 @@ from agents import da_test_expectations as expectations
 from agents import da_tester_review as tester
 from agents import da_tester_review_agent as tester_agent
 from agents.da_admin_modules import modules_by_capability
+from agents.da_agent_state import read_agent_files
 from agents.da_approach_checks import normalise_path
 from agents.da_approach_placement import resolved_placements
 from agents.da_arch_scan import architecture_warnings, scan_key
@@ -1181,19 +1182,8 @@ class _Run:
         policy = self.inp.policy
         if not policy.agent_standard_on:
             return {}
-        found: dict[str, str] = {}
-        patterns = [policy.agent_list_file, *policy.agent_workflow_files, *policy.agent_step_files]
-        for pattern in patterns:
-            try:
-                matches = list(self.reference.glob(pattern))
-            except (ValueError, NotImplementedError):  # an empty or absolute setting
-                continue
-            for file in matches:
-                if file.is_file():
-                    found[file.relative_to(self.reference).as_posix()] = file.read_text(
-                        encoding="utf-8", errors="replace"
-                    )
-        return found | {p: f.text for p, f in self.inp.code.items()}
+        found = read_agent_files(self.reference, policy)
+        return found |{p: f.text for p, f in self.inp.code.items()}
 
     def _architecture_warnings(
         self, generated: dict[str, str], current: dict[str, str]

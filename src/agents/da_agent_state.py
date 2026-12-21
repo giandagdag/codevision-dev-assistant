@@ -6,6 +6,7 @@ agent is "not found" and the state writes are not checked (a warning, never a fa
 """
 
 import ast
+from pathlib import Path
 
 from agents import da_agent_yaml
 from agents.da_agent_yaml import YamlLoadError, YamlMissing
@@ -40,6 +41,41 @@ def agent_for_module(dotted: str, entries: dict[str, dict], policy: Policy) -> s
         if entry.get(policy.agent_module_field) == dotted:
             return name
     return ""
+
+
+def read_agent_files(reference: Path, policy: Policy) -> dict[str, str]:
+    """The agent list and the workflow and step files of a CodeVision folder, by relative path."""
+    found: dict[str, str] = {}
+    for pattern in [policy.agent_list_file, *policy.agent_workflow_files, *policy.agent_step_files]:
+        try:
+            matches = list(reference.glob(pattern))
+        except (ValueError, NotImplementedError):  # an empty or absolute setting
+            continue
+        for file in matches:
+            if file.is_file():
+                found[file.relative_to(reference).as_posix()] = file.read_text(
+                    encoding="utf-8", errors="replace"
+                )
+    return found
+
+
+def agent_lines(paths: list[str], texts: dict[str, str], policy: Policy) -> list[str]:
+    """W1 on the Approach screen: "path: Agent: NAME (from the agent list)" per workflow and step
+    file in the plan. A file whose agent is not clear gets no line."""
+    entries = agent_entries(texts.get(policy.agent_list_file, ""), policy)
+    lines: list[str] = []
+    for path in paths:
+        low = normalise_path(path).lower()
+        if matches_any(low, policy.agent_workflow_files):
+            names = {agent_for_module(dotted_module(path), entries, policy)} - {""}
+        elif matches_any(low, policy.agent_step_files):
+            names = agents_using_step(path, texts, entries, policy)
+        else:
+            continue
+        if len(names) == 1:
+            (name,) = names
+            lines.append(f"{normalise_path(path)}: Agent: {name} (from the agent list)")
+    return lines
 
 
 def _imported_modules(tree: ast.AST) -> set[str]:
