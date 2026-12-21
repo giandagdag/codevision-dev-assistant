@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agents.da_agent_shape import shape_problems, shape_warnings
 from agents.da_agent_yaml import is_yaml_path, yaml_file_problems
 from agents.da_approach_checks import matches_any, normalise_path
 from agents.da_installed_packages import allowed
@@ -507,9 +508,18 @@ def agent_warnings(files: dict[str, str], context: LayerAContext) -> list[LayerA
     """G30: warnings that never fail a round (the Y2 note today; S7, S8, W5, Y8 in later steps)."""
     found: list[LayerAProblem] = []
     for path, text in files.items():
-        if _yaml_checked(path, context) and not _placement_problems(path, context):
-            notes = yaml_file_problems(text)[1]
-            found += [LayerAProblem(code="A13", path=path, text=note) for note in notes]
+        if _placement_problems(path, context):
+            continue
+        notes: list[tuple[str, str]] = []
+        if _yaml_checked(path, context):
+            notes += [("A13", note) for note in yaml_file_problems(text)[1]]
+        elif _is_workflow_file(path, context):
+            try:
+                tree = ast.parse(text)
+            except SyntaxError:  # A1 reports it
+                continue
+            notes += [("A11", note) for note in shape_warnings(tree, context.policy)]
+        found += [LayerAProblem(code=code, path=path, text=note) for code, note in notes]
     return found
 
 
@@ -532,7 +542,16 @@ def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerA
     if context.scan_exits:
         before = context.start_texts.get(path, "")
         found += [("A10", message) for message in _exit_call_problems(tree, text, before)]
+    if _is_workflow_file(path, context):
+        found += [("A11", message) for message in shape_problems(tree, context.policy)]
     return [problem(code, message) for code, message in found]
+
+
+def _is_workflow_file(path: str, context: LayerAContext) -> bool:
+    policy = context.policy
+    return policy.agent_standard_on and matches_any(
+        normalise_path(path).lower(), policy.agent_workflow_files
+    )
 
 
 def _is_main_guard(node: ast.AST) -> bool:

@@ -213,6 +213,10 @@ file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via 
   a YAML file is recorded by the step 1 test (standard off). After: 23 pass (yaml + characterisation),
   plus build_checks, g3_installed, refine_merge, g21_exit_scan, build_loop, load_errors green; ruff clean.
   Known: the real `yaml.safe_load` path is untested at home (PyYAML absent); a stand-in covers the load error.
+- Step 4 done: `agents/da_agent_shape.py` (S1 to S5 as A11 problems, S7 and S8 as warnings via
+  `agent_warnings`), hooked in `_check_one_file` and `agent_warnings`. 12 tests in
+  `tests/test_da_g30_shape.py` (G30-2, G30-3, S1 to S8, standard off, other file untouched) plus the
+  build_checks, g3, g21 and G30 files: 134 pass; ruff clean.
 - Step 1 done: `tests/test_da_g30_characterisation.py`, 16 tests green on the untouched code.
 - Open question for Gian: none that blocks. Known, not asked: PyYAML absent at home (see Findings).
   PR body must say: Y1 runs whatever the switch says; demo data sits in a test fixture folder.
