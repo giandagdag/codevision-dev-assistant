@@ -67,7 +67,13 @@ Max 3 steps per run; the run stops after step 3 and sets the Next line.
 This run builds steps 1 to 3 and stops (small-run rule), Next = "builder continue Phase G33 from step 4".
 
 ## Evidence
-(filled in as steps finish)
+- Step 1: `tests/test_da_g33_characterise.py` 37 passed on today's code; ruff clean. Commit ab3a550.
+- Step 2: red first: `pytest tests/test_da_reply_candidates.py` failed at import
+  (`cannot import name 'NOT_JSON' from 'agents.da_reply_reader'`). After the code: 62 passed
+  (new file plus characterisation). The R3 two-object characterisation test was edited on purpose
+  (first object before, last object now). No caller of `read_json_object` relies on the first
+  object: 227 passed (safety net, admin tagger, advisor, rule check, rule impact AI, G4 suggest)
+  and 41 passed (G25 switch, G13 own gap, G6 suggest, review, naming, cards). Ruff clean.
 
 ## Code review rounds
 (none yet)

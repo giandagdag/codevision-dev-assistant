@@ -77,7 +77,7 @@ def test_assumptions_read_today_s_shapes(text, record):
 
 
 def test_assumptions_cut_off_reply_fails_with_the_plain_message(record):
-    with pytest.raises(AssumeError, match="") as caught:
+    with pytest.raises(AssumeError) as caught:
         ask_assumptions(StubClient(cut_off(ASSUMED)), ["Q?"], record)
 
     assert str(caught.value) == ASSUME_FAILED
@@ -150,9 +150,9 @@ def test_read_json_object_with_words_around_the_json():
     assert read_json_object('Sure, here it is: {"a": "}"} Hope that helps.') == {"a": "}"}
 
 
-def test_read_json_object_two_objects_gives_the_first_today():
-    # G33 R3 changes this on purpose in step 2: the last object will win.
-    assert read_json_object('{"note": "x"} then {"a": 1}') == {"note": "x"}
+def test_read_json_object_two_objects_gives_the_last_since_g33_r3():
+    # Changed in G33 step 2 on purpose (R3): was the first object, {"note": "x"}.
+    assert read_json_object('{"note": "x"} then {"a": 1}') == {"a": 1}
 
 
 # --- Build code replies ---
