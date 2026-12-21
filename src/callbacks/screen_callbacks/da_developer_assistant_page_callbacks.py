@@ -1339,15 +1339,6 @@ def register_da_developer_assistant_page_callbacks(app) -> None:
         Input(PAGE_CONTENT_ID, "children"),
     )
 
-    # Fix G29 R-7: Assign owner on one row of the Everyone list (after the Enter script, so the
-    # older tests that count callbacks by place still hold).
-    app.callback(
-        Output({"type": home_search.ASSIGN_MESSAGE, "request": MATCH}, "children"),
-        Input({"type": home_search.ASSIGN_BUTTON, "request": MATCH}, "n_clicks"),
-        State({"type": home_search.ASSIGN_SELECT, "request": MATCH}, "value"),
-        prevent_initial_call=True,
-    )(assign_owner_click)
-
     # Phase 6: while a build runs the page redraws itself every 3 seconds (spec section 10).
     app.callback(
         Output(REFRESH_ID, "data", allow_duplicate=True),
@@ -1479,3 +1470,11 @@ def register_da_developer_assistant_page_callbacks(app) -> None:
         State(REFRESH_ID, "data"),
         prevent_initial_call=True,
     )(handle_where)
+    # Fix G29 R-7: Assign owner on one row of the Everyone list (last, so the older tests that
+    # count callbacks by place still hold).
+    app.callback(
+        Output({"type": home_search.ASSIGN_MESSAGE, "request": MATCH}, "children"),
+        Input({"type": home_search.ASSIGN_BUTTON, "request": MATCH}, "n_clicks"),
+        State({"type": home_search.ASSIGN_SELECT, "request": MATCH}, "value"),
+        prevent_initial_call=True,
+    )(assign_owner_click)

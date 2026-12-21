@@ -416,7 +416,8 @@ def test_register_attaches_the_workspace_hops():
     # then one more at the very end (Fix G17 step 4, spec A3: Next waits for a pick)
     # then Fix G22: the Choose button's light colour became its own callback (the first 8 hops
     # are the same as before, so this one makes it 9 workspace hops)
-    assert len(hops) == 9 + 3 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 3 + 3 + 1 + 1 + 1
+    # then Fix G29 step 11: one more at the end (Assign owner)
+    assert len(hops) == 9 + 3 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 3 + 3 + 1 + 1 + 1 + 1
     click_hop = hops[0]
     assert click_hop["prevent_initial_call"] is True
     assert click_hop["clientside_function"]["function_name"]

@@ -679,3 +679,13 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   (18 passed with the new file); ruff clean. README Home check line updated (no `?as=`, no
   `DA_SENIOR_IDS`). W-8 stays parked. Not done: a "catalog with a non-Admin senior" pack row beyond
   the seed catalog (its seniors are plain text, so it already is one).
+- Step 16 full batches (21 Dec, after step 15): batch 1 `tests/ops` 727 passed; batch 2 `test_da_a*`
+  927 passed, 1 skipped, 1 failed (`test_da_ai_lock.py`: calls `perform_action` with `settings=None`,
+  so the step 9 owner gate hit the missing database; Z4 edit: that one test lets `owner_or_refuse`
+  through, re-run 5 passed); batch 3 `[b-f]` 1036 passed, 2 xpassed; batch 4 `[g-q]` 1390 passed;
+  batch 5 `[r-z]` 1702 passed, 1 failed (`test_da_workspace_screen.py::
+  test_register_attaches_the_workspace_hops`: the step 11 Assign owner callback was registered in
+  the middle, which moved the hops; moved to the end of `register_da_developer_assistant_page_callbacks`
+  and the count edited from 29 to 30 with a comment, Z4; re-run with Home tests 111 passed). Ruff
+  clean. The non-`test_da_` files (`tests/test_db_*.py` etc.) not re-run after step 10 (no db code
+  changed except the step 11 blank-owner model change, covered by `test_da_models.py` in batch 4).
