@@ -128,13 +128,23 @@ file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via 
    **Red first:** G30-6 (a valid `.yaml` gives no A1) is written and run on the unchanged code first;
    the failing result (A1 syntax error) is pasted below, then the fix, then the pass. Tests G30-6,
    G30-7, G30-8 (real absent module), `.py` unchanged.
-4. **Agent shape (Part 1, A11, S7, S8).** `da_agent_shape.py`; hooked in `_check_one_file` when
+   **Callers of `LayerAContext(` (all steps that touch it, 4 to 6):** `da_build_loop.py:1157`
+   (changes, fills `agent_files`), `test_da_build_checks.py:49` (keywords) and `:272` (by position:
+   `[path], policy, contract, {"agents"}`), `test_da_g3_installed.py:20` (positions then keywords),
+   `test_da_refine_merge.py:205`, `test_da_g21_exit_scan.py:110` and `:115`
+   (`LayerAContext(**{**context.__dict__, ...})`). The new field `agent_files` goes **last** with a
+   default (`field(default_factory=dict)`), so every positional builder still works; no caller changes.
+4. **Agent shape (Part 1, A11, S7, S8).** Callers of `_check_one_file`: as step 3 (signature kept). `da_agent_shape.py`; hooked in `_check_one_file` when
    `agent_standard_on` and the path matches Workflow files (`matches_any`). Tests G30-2, G30-3, one
    test per piece S1 to S5 (one problem per missing piece, S6), S7, S8, standard off = nothing.
 5. **Agent name and state writes (Part 2, A12).** `da_agent_state.py` plus the W1 resolver.
+   A12 runs in `check_layer_a` over **all files of the round plus `agent_files`** (not in
+   `_check_one_file`, which sees one file), so a step file finds the workflow that imports it.
+   Callers: `check_layer_a` and `LayerAContext` as in step 3 and the list above; no new caller.
    Tests G30-4, G30-4b (two agents, one folder), G30-5, W3 non-literal key unchecked (W4), W5
    warning, "not found" warning with no A12.
-6. **Agent list entries (Y3, Y4, Y7, Y8, Y9).** In `da_agent_yaml.py`, run when the list file is in
+6. **Agent list entries (Y3, Y4, Y7, Y8, Y9).** Callers: `_layer_a` (`da_build_loop.py:1150-1175`,
+   the only code that fills `agent_files`, see D7), `check_layer_a` as in step 3. In `da_agent_yaml.py`, run when the list file is in
    the round and a workflow file is in the round or `agent_files`; compare entries with
    `start_texts[list]`. Loop fills `agent_files`. Tests G30-4c, G30-9, Y8 both sides, Y9 old faulty
    entry untouched, entry missing a required field.
@@ -183,3 +193,9 @@ file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via 
 - Z1 baseline (5 batches): pending.
 - Open question for Gian: none that blocks. Known, not asked: PyYAML absent at home (see Findings).
   PR body must say: Y1 runs whatever the switch says; demo data sits in a test fixture folder.
+- Plan review round 2: 1 Must fix (Callers lines missing on steps 4 to 6) and 2 Should fix (where A12
+  runs; ask Gian about the fixture folder). All three now fixed in the text above. **The cap is
+  reached (1 fix round), so per CLAUDE.md the builder stops here and asks Gian to confirm the plan
+  before any code is built.** Non-blocking questions for Gian: (a) demo agents in
+  `tests/fixtures/harbour_agents/` instead of the demo CodeVision folder; (b) Y1 (YAML check) runs
+  whatever the switch says.
