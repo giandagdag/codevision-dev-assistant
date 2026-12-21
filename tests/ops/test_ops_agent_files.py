@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 AGENTS = Path(__file__).resolve().parents[2] / ".claude" / "agents"
-EXPECTED = {"chief": "sonnet", "spec-writer": "opus", "builder": "sonnet",
+EXPECTED = {"chief": "sonnet", "spec-writer": "opus", "builder": "claude-opus-5-6",
             "status-digest": "haiku", "plan-reviewer": "opus", "code-reviewer": "opus"}
 
 

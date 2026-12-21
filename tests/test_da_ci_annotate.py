@@ -61,5 +61,5 @@ def test_ci_1_a_missing_file_never_fails_the_step(tmp_path):
 def test_ci_5_workflow_switches():
     text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "--junitxml=ci-junit.xml" in text and "--durations=15" in text
-    assert "timeout-minutes: 30" in text
+    assert "timeout-minutes: 45" in text
     assert "if: failure()" in text and "ci_annotate.py ci-junit.xml" in text

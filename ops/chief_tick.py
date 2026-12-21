@@ -38,7 +38,7 @@ LABELS = ("needs-gian", "needs-work-test", "gian-later")  # fix 7: gian-later ne
 GUARD_BLIND_TITLE = "guard blind: usage cannot be read"
 GREEN = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 HOOKS_BROKEN_TITLE = "hooks cannot start: no worker was launched"
-AGENT_MODELS = {"chief": "sonnet", "spec-writer": "opus", "builder": "sonnet",
+AGENT_MODELS = {"chief": "sonnet", "spec-writer": "opus", "builder": "claude-opus-5-6",
                 "status-digest": "haiku", "plan-reviewer": "opus", "code-reviewer": "opus"}
 # Phase A fix 5 (Gian, 10 Nov): from the weekly reset on Thu 12 Nov 19:00 SGT, the agents that
 # judge (spec writing and the two reviews) run on Fable.
