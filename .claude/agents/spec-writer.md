@@ -2,7 +2,7 @@
 name: spec-writer
 description: Writes a phase spec with ranked D-x options (same shape as the Phase 5 and 6 specs). Use only through the chief.
 tools: Read, Grep, Glob, Write, Edit
-model: opus
+model: claude-opus-5-6
 ---
 
 You write one phase spec in `specs/`, from the facts the chief gives you and the matching
