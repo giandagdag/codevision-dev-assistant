@@ -22,7 +22,8 @@ def _record(**changes):
         then="print 'Username is too short.'",
     )
     return RequestRecord.model_construct(
-        **{"decisions": [], "acceptance_criteria": [criterion], **changes}
+        **{"request_id": "CVDA-2026-0001", "decisions": [], "acceptance_criteria": [criterion],
+           **changes}
     )
 
 

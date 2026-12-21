@@ -91,5 +91,15 @@ This run builds steps 1 to 3 and stops (small-run rule), Next = "builder continu
   to a fence). Red first not shown for step 4 (tests were written after the code in this run). Passed:
   build checks, characterise 119; code judge, code tests, build checks 101; build agent 27. Ruff clean.
 
+- Step 5 (tests): batch 1 `tests/ops` 727 passed. Batch 2 `[a]` 928 passed, 1 skipped. Batch 3 `[b-f]` 1039
+  passed, 2 xpassed. Batch 4 `[g-q]` 1549 passed, 1 skipped, **1 failed**:
+  `test_da_g23_approach_decisions.py::test_an_old_request_can_accept_approach` (`'RequestRecord' object has no
+  attribute 'request_id'` at `da_tester_agent.py:247`). Cause: that test's `_record` helper uses
+  `model_construct` without `request_id`; the Tester now reads `record.request_id` for the log line (it already
+  did for `_log_rejected`). Real records always have it. Fixed the helper (`request_id` added); file re-run:
+  9 passed. Batch 5 split because the shell does not expand `[!d]`: `[r-z]` 1728 passed; `test_db_tbl_da_*`
+  120 passed (no `test_[!d]*`, `test_d[!a]*` other than db_tbl, or `test_da[!_]*` files exist). Ruff clean.
+  Smoke check passed.
+
 ## Code review rounds
 (none yet)
