@@ -25,7 +25,7 @@ def test_build_read_view_is_a_two_column_grid_of_cards(published_rulebook):
     main, side = build_view(published_rulebook).children
 
     cards = main.children + side.children
-    assert len(cards) == 7 and all(is_card(c) for c in cards)  # Limits ... Tests, Handoff
+    assert len(cards) == 8 and all(is_card(c) for c in cards)  # Limits ... Tests, Handoff, Agent standard
 
 
 def test_build_edit_view_is_the_same_card_grid(published_rulebook):

@@ -243,6 +243,11 @@ file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via 
   names only the test-plan and test-writing prompts, so `build_case_prompt` and `draft_test_case` get no
   guide (the plan above listed them: dropped). 8 tests in `tests/test_da_g30_tests.py`; 56 + 177 pass in the
   tester, build_agent, build_checks, golden, review and characterisation files; ruff clean.
+- Step 9 done (21 Dec): `tests/fixtures/harbour_agents/` (3 workflows, 3 steps, stub, formats, agent list with an
+  old faulty entry, one broken workflow) and `tests/test_da_g30_demo.py` (4 pass, G30-12 skips: no denylist here).
+  Final batches: (1) ops 727 pass; (2) `test_da_a*` 928 pass, 1 skip (one fail fixed first: card count 7 to 8 in
+  `test_da_admin_review1_layout.py`); (3) `[b-f]` 1036 pass, 2 xpass; (4) `[g-q]` 1487 pass, 1 skip;
+  (5) `[r-z]` 1703 pass + `test_db_tbl_da_*` 120 pass. Ruff clean, smoke check passed.
 - Step 1 done: `tests/test_da_g30_characterisation.py`, 16 tests green on the untouched code.
 - Open question for Gian: none that blocks. Known, not asked: PyYAML absent at home (see Findings).
   PR body must say: Y1 runs whatever the switch says; demo data sits in a test fixture folder.
