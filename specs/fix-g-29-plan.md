@@ -704,3 +704,17 @@ Runs build at most 3 steps each. Step 1 is the baseline and the checks.
   polls (#194), tries-left hint, rule-list test on `create_app().server`, PDF-for-viewer test,
   Pending filter. FYI left: sign-out `session_version`, change-password on a disabled account,
   retired-setting line logged twice.
+- Step 16 full batches at HEAD a482ad2 (21 Dec, after code review round 1 fixes): batch 1
+  `tests/ops` 727 passed (no `ops/` file touched since the step 16 first run); batch 2 `test_da_a*`
+  928 passed, 1 skipped, 0 failed; batch 3 `[b-f]` 1036 passed, 2 xpassed, 0 failed; batch 4
+  `[g-q]` 1394 passed, 0 failed; batch 5 `[r-z]` 1703 passed, 0 failed (pytest refuses the glob
+  `test_[!d]*`, so the non-`test_da_` files were run by name: `tests/test_db_tbl_*` 55 passed).
+  Ruff clean. Smoke check: items 1 to 42, "Smoke check passed."
+- Code review round 2 (21 Dec): 1 Must fix (the counts above were missing from the plan: fixed).
+  Should fix done: `NOT_SENIOR_MESSAGE` is now "The Inbox is for Admins." (W-7; Z4 edit of
+  `test_da_inbox.py:331` to match); the `register_da_inbox_page_callbacks` docstring says `?as=` is
+  gone; `assign_owner` on an unknown request ID says "No request with that ID.". Should fix parked
+  as G29-a in `specs/parked-items.md`: remove the dead `is_senior`, `is_inbox_admin` and
+  `catalog_senior_labels`. FYI left: one shared constant for the text "Owner unknown"; the
+  untracked `specs/parked-items.md.add` is not mine and not committed. After these edits 98 tests
+  pass (inbox, home search, review fixes, admin gates, inbox accounts); ruff clean.

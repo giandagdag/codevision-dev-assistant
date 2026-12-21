@@ -328,7 +328,7 @@ def test_overrule_take_over_and_close_lines(settings):
 def test_a_non_senior_cannot_act(settings):
     # G29 S-2: the acting person is the session's (here developer_id), not the `user` argument
     stranger = dataclasses.replace(settings, developer_id="dev-0099")
-    with pytest.raises(senior.SeniorActionError, match="capability seniors"):
+    with pytest.raises(senior.SeniorActionError, match="The Inbox is for Admins"):
         run_senior_action(stranger, MODE_TAKE_OVER, {"escalation_id": 1, "revision": 1,
                           "request_id": "CVDA-2026-0001"}, "dev-0099")  # fmt: skip
 

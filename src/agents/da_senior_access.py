@@ -15,7 +15,7 @@ from db_table_functions.db_tbl_da_rulebook import get_active_version
 
 logger = get_logger(__name__)
 
-NOT_SENIOR_MESSAGE = "This page is for capability seniors."
+NOT_SENIOR_MESSAGE = "The Inbox is for Admins."
 NOT_CONFIGURED_LINE = "Senior access is not configured yet (DA_SENIOR_SOURCE=codevision)."
 
 

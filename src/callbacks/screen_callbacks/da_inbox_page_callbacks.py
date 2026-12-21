@@ -295,8 +295,8 @@ def menu_and_banner(
 
 def register_da_inbox_page_callbacks(app, identify=None, keep_query=None) -> None:
     """`identify(search)` says who is looking; `keep_query(search)` is added to the row links.
-    Both default to plain work behaviour (the logged-in user, no extra query). Only the home
-    shell passes its own, to support `?as=<id>` (spec D-G)."""
+    Both default to plain work behaviour (the logged-in user, no extra query). They are kept
+    for tests only: the `?as=` switch is gone (G29 S-5)."""
     who = identify or default_identify
     keep = keep_query or (lambda _search: "")
     @app.callback(

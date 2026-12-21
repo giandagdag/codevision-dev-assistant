@@ -133,6 +133,8 @@ def assign_owner(settings: Settings, request_id: str, new_lan_id: str) -> str:
             "UPDATE da_requests SET developer_id = ? WHERE request_id = ? AND developer_id = ?",
             (account["lan_id"], request_id, old),
         ).rowcount
+    if before is None:
+        return "No request with that ID."
     if not done:
         return "This request already has an owner."
     add_admin_event(
