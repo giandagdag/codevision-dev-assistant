@@ -1162,6 +1162,7 @@ class _Run:
             contract=contract,
             codevision_modules=list_codevision_modules(self.reference / "src"),
             python_where=test_python(self.settings).where,
+            agent_files=self._agent_files(),
         )
         found = check_layer_a(generated, context)
         # G15 E3: calls between planned files need every file's current text, not only this round's
@@ -1173,6 +1174,26 @@ class _Run:
             rulebook_checks_applied=found.rulebook_checks_applied,
             warnings=found.warnings + self._architecture_warnings(generated, current),
         )
+
+    def _agent_files(self) -> dict[str, str]:
+        """G30 D7: the agent list and the workflow and step files for the agent checks. The
+        workspace copy first, then files written in earlier rounds on top. Empty when off."""
+        policy = self.inp.policy
+        if not policy.agent_standard_on:
+            return {}
+        found: dict[str, str] = {}
+        patterns = [policy.agent_list_file, *policy.agent_workflow_files, *policy.agent_step_files]
+        for pattern in patterns:
+            try:
+                matches = list(self.reference.glob(pattern))
+            except (ValueError, NotImplementedError):  # an empty or absolute setting
+                continue
+            for file in matches:
+                if file.is_file():
+                    found[file.relative_to(self.reference).as_posix()] = file.read_text(
+                        encoding="utf-8", errors="replace"
+                    )
+        return found | {p: f.text for p, f in self.inp.code.items()}
 
     def _architecture_warnings(
         self, generated: dict[str, str], current: dict[str, str]

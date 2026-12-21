@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from agents.da_agent_shape import shape_problems, shape_warnings
+from agents.da_agent_state import state_checks
 from agents.da_agent_yaml import is_yaml_path, yaml_file_problems
 from agents.da_approach_checks import matches_any, normalise_path
 from agents.da_installed_packages import allowed
@@ -486,6 +487,9 @@ class LayerAContext:
     # The text of each file before this run (an Enhance edits an existing file): an exit call on a
     # line it already had is not the AI's and is never flagged (G21 A5).
     start_texts: dict[str, str] = field(default_factory=dict)
+    # G30: the current text of the agent list and of workflow and step files that are not in this
+    # round (workspace copy, earlier rounds). The agent checks need them to find an agent.
+    agent_files: dict[str, str] = field(default_factory=dict)
 
 
 def check_layer_a(files: dict[str, str], context: LayerAContext) -> LayerAResult:
@@ -493,10 +497,14 @@ def check_layer_a(files: dict[str, str], context: LayerAContext) -> LayerAResult
     problems: list[LayerAProblem] = []
     for path, text in files.items():
         problems += _check_one_file(path, text, context)
+    warnings = agent_warnings(files, context)
+    if context.policy.agent_standard_on:  # A12 needs every file of the round, so it runs here
+        placed = {p: t for p, t in files.items() if not _placement_problems(p, context)}
+        state_problems, state_warnings = state_checks(placed, context.agent_files, context.policy)
+        problems += [LayerAProblem(code="A12", path=p, text=t) for p, t in state_problems]
+        warnings += [LayerAProblem(code="A12", path=p, text=t) for p, t in state_warnings]
     # A7: the rulebook has no plain-code rule today, so none run (plan P2).
-    return LayerAResult(
-        problems=problems, rulebook_checks_applied=0, warnings=agent_warnings(files, context)
-    )
+    return LayerAResult(problems=problems, rulebook_checks_applied=0, warnings=warnings)
 
 
 def _yaml_checked(path: str, context: LayerAContext) -> bool:
