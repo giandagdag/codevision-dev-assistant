@@ -202,6 +202,11 @@ file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via 
   (4) `test_da_[g-q]*` 1410 passed (includes the 16 new G30 tests); (5) `test_da_[r-z]*` 1703 passed,
   plus `tests/test_db_tbl_da_*.py` 55 + 65 passed (the glob `tests/test_[!d]*.py` matches no file, and
   `test_d[!a]*` matches only the `test_db_tbl_*` files, so batch 5 was run as these three commands).
+- Step 2 done (2a `0128574`, 2b `070dcf6`): Policy fields, checks, home seed on, Admin card. The two
+  switch-count tests (`test_da_admin_page.py`, `test_da_phase_10_admin.py`) now expect 7 (the new
+  "Agent standard on" switch). Read view shows values in outline chips (the label scan skips them).
+  **Step 3 note:** the home seed is now ON, so the step 1 `.yaml` A1 test must set
+  `agent_standard_on=False` on its policy copy when Y1 lands (Y1 follows the switch).
 - Step 1 done: `tests/test_da_g30_characterisation.py`, 16 tests green on the untouched code.
 - Open question for Gian: none that blocks. Known, not asked: PyYAML absent at home (see Findings).
   PR body must say: Y1 runs whatever the switch says; demo data sits in a test fixture folder.
