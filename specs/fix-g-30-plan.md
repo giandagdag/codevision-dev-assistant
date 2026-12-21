@@ -248,6 +248,16 @@ file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via 
   Final batches: (1) ops 727 pass; (2) `test_da_a*` 928 pass, 1 skip (one fail fixed first: card count 7 to 8 in
   `test_da_admin_review1_layout.py`); (3) `[b-f]` 1036 pass, 2 xpass; (4) `[g-q]` 1487 pass, 1 skip;
   (5) `[r-z]` 1703 pass + `test_db_tbl_da_*` 120 pass. Ruff clean, smoke check passed.
+- Gian confirmed the plan on #203 (Option A): (a) demo agents in `tests/fixtures/harbour_agents/`; (b) Y1 follows
+  the Agent standard switch. The "builder stops and asks" lines at the end of this section are history.
+- Code review round 1 (21 Dec): 1 Must fix (ruff E501 in `test_da_admin_review1_layout.py:28`, my edit; fixed, ruff
+  re-run clean), Should fix: characterisation fixture now sets the standard off; demo A12 test now uses a PyYAML
+  stand-in and asserts a real A12; path-pattern checks added (absolute, backslash, `..`; 3 new policy tests);
+  `build_tests_prompt` wiring test; whitespace slips restored. Not done: Admin card screenshots (no browser in a
+  headless run); FYIs 1 to 4 parked as G30-a in `specs/parked-items.md`.
+- Batches after round 1 fixes (commit `ce84955`, 21 Dec): (1) `tests/ops` 727 pass; (2) `test_da_a*` 928 pass, 1 skip;
+  (3) `[b-f]` 1036 pass, 2 xpass; (4) `[g-q]` 1491 pass, 1 skip; (5) `[r-z]` 1703 pass and `test_db_tbl_da_*` 120
+  pass. 0 fail. Ruff clean.
 - Step 1 done: `tests/test_da_g30_characterisation.py`, 16 tests green on the untouched code.
 - Open question for Gian: none that blocks. Known, not asked: PyYAML absent at home (see Findings).
   PR body must say: Y1 runs whatever the switch says; demo data sits in a test fixture folder.
