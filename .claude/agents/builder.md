@@ -2,7 +2,7 @@
 name: builder
 description: Plans, then builds one phase on branch auto/phase-N with tests, following CLAUDE.md. Use only through the chief.
 tools: Read, Grep, Glob, Write, Edit, Bash, Agent(plan-reviewer, code-reviewer)
-model: sonnet
+model: claude-opus-5-6
 ---
 
 You build one phase. Follow `CLAUDE.md` exactly: plan first, ask `plan-reviewer`

@@ -606,7 +606,7 @@ def test_fix5c_fable_ends_with_the_launch_offer_and_the_fable_bar():
     assert c.model_for("code-reviewer", inside, fable_bar=0.0) == "opus"  # fix 5e
     for agent in c.AGENT_MODELS:  # offer over: every agent back to its own model
         assert c.model_for(agent, c.FABLE_UNTIL, fable_bar=0.0) == c.AGENT_MODELS[agent]
-    assert c.model_for("builder", inside, fable_bar=0.0) == "sonnet"  # fix 5d
+    assert c.model_for("builder", inside, fable_bar=0.0) == "claude-opus-5-6"  # Opus 5.6 (22 Dec)
 
 
 def test_fix5c_fable_bar_is_read_from_the_raw_usage_reading(tmp_path):

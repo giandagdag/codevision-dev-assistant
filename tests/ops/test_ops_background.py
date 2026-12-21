@@ -212,7 +212,7 @@ def test_af4_a_finished_worker_is_recorded_once_then_the_chief_starts(status_fil
     assert "builder: Pytest: 120 passed. -> logs/workers/20270101-000000-builder.json" in log
     rows = ledger_rows()
     assert len(rows) == 2  # the builder's line and the chief's line
-    assert ",7,build,sonnet,10,10,11,10,9,3,,,,ok" in rows[0]
+    assert ",7,build,claude-opus-5-6,10,10,11,10,9,3,,,,ok" in rows[0]
     assert not c.running_path().exists() and not c.done_path().exists()
 
 
