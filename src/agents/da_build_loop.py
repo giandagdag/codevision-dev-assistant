@@ -25,6 +25,7 @@ from agents import da_test_expectations as expectations
 from agents import da_tester_review as tester
 from agents import da_tester_review_agent as tester_agent
 from agents.da_admin_modules import modules_by_capability
+from agents.da_agent_state import read_agent_files
 from agents.da_approach_checks import normalise_path
 from agents.da_approach_placement import resolved_placements
 from agents.da_arch_scan import architecture_warnings, scan_key
@@ -1162,6 +1163,7 @@ class _Run:
             contract=contract,
             codevision_modules=list_codevision_modules(self.reference / "src"),
             python_where=test_python(self.settings).where,
+            agent_files=self._agent_files(),
         )
         found = check_layer_a(generated, context)
         # G15 E3: calls between planned files need every file's current text, not only this round's
@@ -1171,8 +1173,17 @@ class _Run:
         return LayerAResult(
             problems=problems + found.problems,
             rulebook_checks_applied=found.rulebook_checks_applied,
-            warnings=self._architecture_warnings(generated, current),
+            warnings=found.warnings + self._architecture_warnings(generated, current),
         )
+
+    def _agent_files(self) -> dict[str, str]:
+        """G30 D7: the agent list and the workflow and step files for the agent checks. The
+        workspace copy first, then files written in earlier rounds on top. Empty when off."""
+        policy = self.inp.policy
+        if not policy.agent_standard_on:
+            return {}
+        found = read_agent_files(self.reference, policy)
+        return found | {p: f.text for p, f in self.inp.code.items()}
 
     def _architecture_warnings(
         self, generated: dict[str, str], current: dict[str, str]

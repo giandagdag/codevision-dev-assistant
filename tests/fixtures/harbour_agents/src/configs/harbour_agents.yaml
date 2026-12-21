@@ -1,0 +1,28 @@
+# Made-up Harbour Loans agent list (demo data only).
+harbour_agents:
+  RATE_LOOKUP:
+    enabled: true
+    description: >
+      Reads the made-up rate table
+      and returns the rate for a loan type.
+    module: harbour_flows.rate.flow_lookup
+    class: RateLookupFlow
+    keywords: [rate, interest, table]
+  RATE_CHECK:
+    enabled: true
+    description: Checks a quoted rate against the table.
+    module: harbour_flows.rate.flow_check
+    class: RateCheckFlow
+    needs: [RATE_LOOKUP]
+    keywords: [check, quote]
+  ANSWER_WRITER:
+    enabled: true
+    description: Writes the final answer from the other agents' results.
+    module: harbour_flows.answer.flow_writer
+    class: AnswerWriterFlow
+    keywords: [answer]
+  OLD_FAULTY:
+    enabled: true
+    description: An old entry whose class does not exist (Y9 must leave it alone).
+    module: harbour_flows.rate.flow_old
+    class: MissingClass

@@ -323,6 +323,12 @@ def compute_warnings(
                 f"Touches {zone.name}. A named senior becomes a required reviewer at the "
                 "pull request."
             )
+    # G30 Y6: the shared agent list, when a zone covers it.
+    list_file = normalise_path(policy.agent_list_file).lower()
+    if policy.agent_standard_on and any(
+        normalise_path(i.path).lower() == list_file and i.action == "modify" for i in reply.files
+    ) and any(matches_any(list_file, z.path_patterns) for z in policy.flag_review_zones):
+        warnings.append("Changes the shared agent list. A senior reviews it.")
     # Fix G5 P5: destructive data work is its own zone, whatever the paths are. Added here even if
     # a pinned rulebook has no such zone entry.
     if destructive and DESTRUCTIVE_ZONE not in {zone_key(zone) for zone in zones}:

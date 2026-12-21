@@ -4,6 +4,7 @@ import dash_mantine_components as dmc
 
 from agents.da_admin_forms import (
     ADVANCED_LIMIT_FIELDS,
+    AGENT_SWITCH,
     CORE_BUILD_FIELDS,
     LOCK_CHAT_SWITCH,
     field_bounds,
@@ -98,6 +99,7 @@ def build_view(
             else _zone_cards(policy.flag_review_zones),
             "🚩",
         ),
+        admin_card("Agent standard", _agent_card(policy, editable, draft), "🧩"),
         admin_card(
             "Protected files",
             list_table(  # edit keeps the table; the read view is chips, as in the demo
@@ -117,6 +119,67 @@ def build_view(
         admin_card("Can a request be handed off?", _severity_table(), "📤"),
     ]
     return card_grid(main, side)
+
+
+# Fix G30: plain labels for the Agent standard card (no field names on screen). List fields take
+# one item per line.
+AGENT_TEXT_LABELS = {
+    "agent_list_section": "Agents section",
+    "agent_state_class": "State class",
+    "agent_build_method": "Build method",
+    "agent_run_method": "Run method",
+    "agent_synthesizer": "Synthesizer agent",
+    "agent_list_file": "Agent list file",
+    "agent_module_field": "Module field",
+    "agent_class_field": "Class field",
+    "agent_prereq_field": "Prerequisites field",
+    "agent_enabled_field": "Enabled field",
+    "agent_llm_call": "LLM call to fake in tests",
+}
+AGENT_LIST_LABELS = {
+    "agent_workflow_files": "Workflow files",
+    "agent_step_files": "Step files",
+    "agent_result_keys": "Per-agent result keys",
+    "agent_reserved_keys": "Reserved state keys",
+    "agent_required_fields": "Required agent fields",
+}
+AGENT_REMINDER = "Also add the agent folders to Allowed folders."
+
+
+def _agent_card(policy: Policy, editable: bool, draft: dict | None):
+    switches = _draft(draft, "triggers", {})
+    on = bool(switches.get(AGENT_SWITCH, policy.agent_standard_on))
+    rows = [
+        dmc.Switch(
+            label="Agent standard on",
+            checked=on,
+            disabled=not editable,
+            id={"type": "adm-switch", "tab": TAB_BUILD, "name": AGENT_SWITCH},
+        )
+    ]
+    for name, label in AGENT_LIST_LABELS.items():
+        value = _draft(draft, name, getattr(policy, name))
+        text = value if isinstance(value, str) else "\n".join(value)
+        rows.append(_agent_box(name, label, text, editable, multiline=True))
+    for name, label in AGENT_TEXT_LABELS.items():
+        value = str(_draft(draft, name, getattr(policy, name)))
+        rows.append(_agent_box(name, label, value, editable))
+    rows.append(dmc.Text(AGENT_REMINDER, size="xs", c="dimmed"))
+    return dmc.Stack(rows, gap=4)
+
+
+def _agent_box(name: str, label: str, value: str, editable: bool, multiline: bool = False):
+    if not editable:
+        # The values are code names (paths, class names), so they sit in outline chips.
+        words = value.splitlines() if multiline else [value]
+        shown = word_chips([w for w in words if w], variant="outline")
+        return dmc.Stack([dmc.Text(f"{label}:", size="sm"), shown], gap=2)
+    box = dmc.Textarea if multiline else dmc.TextInput
+    extra = {"autosize": True, "minRows": 1, "description": "one per line"} if multiline else {}
+    return box(
+        label=label, value=value, id={"type": "adm-field", "tab": TAB_BUILD, "name": name},
+        size="xs", **extra,
+    )
 
 
 def _zone_cards(zones):
@@ -232,6 +295,7 @@ def _triggers(policy: Policy, editable: bool, draft: dict | None):
                 id={"type": "adm-switch", "tab": TAB_BUILD, "name": name},
             )
             for name, on in chosen.items()
+            if name != AGENT_SWITCH  # drawn in the Agent standard card
         ],
         gap=4,
     )

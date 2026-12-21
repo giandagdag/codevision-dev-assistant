@@ -13,6 +13,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agents.da_agent_list import agent_list_checks
+from agents.da_agent_shape import shape_problems, shape_warnings
+from agents.da_agent_state import state_checks
+from agents.da_agent_tests import fake_call_problems
+from agents.da_agent_yaml import is_yaml_path, yaml_file_problems
 from agents.da_approach_checks import matches_any, normalise_path
 from agents.da_installed_packages import allowed
 from agents.da_load_errors import EXITS, hide_sandbox, load_error_line, load_exit_frames
@@ -270,7 +275,11 @@ def find_test_methods(tree: ast.AST) -> dict[str, ast.FunctionDef]:
 
 
 def find_test_file_problems(
-    text: str, cases: list[TestCase], contract: Contract, policy: Policy
+    text: str,
+    cases: list[TestCase],
+    contract: Contract,
+    policy: Policy,
+    agent_llm_call: str = "",  # G30 T2: set when the plan holds an agent file ("" = no check)
 ) -> list[str]:
     """Parses; one method per accepted case with the right name and a docstring; imports only
     unittest, the allowed standard library and the contract; no outside files; no network."""
@@ -284,6 +293,7 @@ def find_test_file_problems(
         + _test_import_problems(tree, contract, policy)
         + _risky_call_problems(tree, "the test file")
         + _file_access_problems(tree)
+        + fake_call_problems(text, agent_llm_call)
     )
 
 
@@ -484,6 +494,9 @@ class LayerAContext:
     # The text of each file before this run (an Enhance edits an existing file): an exit call on a
     # line it already had is not the AI's and is never flagged (G21 A5).
     start_texts: dict[str, str] = field(default_factory=dict)
+    # G30: the current text of the agent list and of workflow and step files that are not in this
+    # round (workspace copy, earlier rounds). The agent checks need them to find an agent.
+    agent_files: dict[str, str] = field(default_factory=dict)
 
 
 def check_layer_a(files: dict[str, str], context: LayerAContext) -> LayerAResult:
@@ -491,8 +504,44 @@ def check_layer_a(files: dict[str, str], context: LayerAContext) -> LayerAResult
     problems: list[LayerAProblem] = []
     for path, text in files.items():
         problems += _check_one_file(path, text, context)
+    warnings = agent_warnings(files, context)
+    if context.policy.agent_standard_on:  # A12 needs every file of the round, so it runs here
+        placed = {p: t for p, t in files.items() if not _placement_problems(p, context)}
+        state_problems, state_warnings = state_checks(placed, context.agent_files, context.policy)
+        problems += [LayerAProblem(code="A12", path=p, text=t) for p, t in state_problems]
+        warnings += [LayerAProblem(code="A12", path=p, text=t) for p, t in state_warnings]
+        list_problems, list_warnings = agent_list_checks(
+            placed, context.agent_files, context.start_texts, context.policy
+        )
+        list_file = context.policy.agent_list_file
+        problems += [LayerAProblem(code="A13", path=list_file, text=t) for t in list_problems]
+        warnings += [LayerAProblem(code="A13", path=list_file, text=t) for t in list_warnings]
     # A7: the rulebook has no plain-code rule today, so none run (plan P2).
-    return LayerAResult(problems=problems, rulebook_checks_applied=0)
+    return LayerAResult(problems=problems, rulebook_checks_applied=0, warnings=warnings)
+
+
+def _yaml_checked(path: str, context: LayerAContext) -> bool:
+    """G30 Y1: with the Agent standard on, a .yaml/.yml file gets the YAML check, not ast.parse."""
+    return context.policy.agent_standard_on and is_yaml_path(path)
+
+
+def agent_warnings(files: dict[str, str], context: LayerAContext) -> list[LayerAProblem]:
+    """G30: warnings that never fail a round (the Y2 note today; S7, S8, W5, Y8 in later steps)."""
+    found: list[LayerAProblem] = []
+    for path, text in files.items():
+        if _placement_problems(path, context):
+            continue
+        notes: list[tuple[str, str]] = []
+        if _yaml_checked(path, context):
+            notes += [("A13", note) for note in yaml_file_problems(text)[1]]
+        elif _is_workflow_file(path, context):
+            try:
+                tree = ast.parse(text)
+            except SyntaxError:  # A1 reports it
+                continue
+            notes += [("A11", note) for note in shape_warnings(tree, context.policy)]
+        found += [LayerAProblem(code=code, path=path, text=note) for code, note in notes]
+    return found
 
 
 def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerAProblem]:
@@ -502,6 +551,8 @@ def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerA
     placement = _placement_problems(path, context)
     if placement:  # a file that must not be written is not worth reading further
         return [problem(code, text_) for code, text_ in placement]
+    if _yaml_checked(path, context):
+        return [problem("A13", message) for message in yaml_file_problems(text)[0]]
     try:
         tree = ast.parse(text)
     except SyntaxError as error:
@@ -512,7 +563,16 @@ def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerA
     if context.scan_exits:
         before = context.start_texts.get(path, "")
         found += [("A10", message) for message in _exit_call_problems(tree, text, before)]
+    if _is_workflow_file(path, context):
+        found += [("A11", message) for message in shape_problems(tree, context.policy)]
     return [problem(code, message) for code, message in found]
+
+
+def _is_workflow_file(path: str, context: LayerAContext) -> bool:
+    policy = context.policy
+    return policy.agent_standard_on and matches_any(
+        normalise_path(path).lower(), policy.agent_workflow_files
+    )
 
 
 def _is_main_guard(node: ast.AST) -> bool:

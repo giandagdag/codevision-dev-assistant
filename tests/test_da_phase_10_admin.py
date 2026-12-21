@@ -194,7 +194,7 @@ def test_10_47_the_build_tab_has_the_sixth_switch_and_the_advanced_limit(publish
     assert "handoff_summary_max_chars" in ADVANCED_LIMIT_FIELDS
     assert "Handoff summary max chars" in text  # plain label, not the field name (AF-2)
     switches = [c for c in walk(view) if type(c).__name__ == "Switch"]
-    assert len(switches) == 6
+    assert len(switches) == 7  # G30 added "Agent standard on"
 
 
 def test_the_sixth_switch_saves_into_the_policy_not_into_the_triggers(seed_rulebook):

@@ -322,6 +322,8 @@ class ApproachView(BaseModel):
     arch_components: list[str] = Field(default_factory=list)
     placements: dict[str, str] = Field(default_factory=dict)
     where_line: str = ""
+    # G30 W1: "path: Agent: NAME (from the agent list)" per workflow and step file in the plan.
+    agent_lines: list[str] = Field(default_factory=list)
     # G28 C1: the clash card at the review step (None = no clash), and whether the card may offer
     # "Change the criterion" (before the first build, and the clash is about an Approach decision).
     clash: Clash | None = None
