@@ -54,9 +54,9 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-- Fix G28 (Change the criterion goes back to Understand): in progress, spec `specs/fix-g-28.md`, plan `specs/fix-g-28-plan.md`, branch `phase-g-fix-28`, PR into `auto/phases-7-10`.
-- Fix G27 (Tester severity follows the rule, the best round is kept): merged, PR #190.
-- Fix G26 (code tests "Against the code" missing, never silent): merged, PR #184.
+- Fix G30 (agent standard checks): in progress, spec `specs/fix-g-30.md`, plan `specs/fix-g-30-plan.md`, branch `phase-g-fix-30`, PR into `auto/phases-7-10`.
+- Fix G29 (interim login): merged, PR #202.
+- Fix G28 (Change the criterion goes back to Understand): merged.
 "Review my code" (10b in the spec) comes later.
 Phases 10 (Handoff, Escalations inbox) and 11 (Admin console) are in `specs/redesign-2026-10-31.md`.
 

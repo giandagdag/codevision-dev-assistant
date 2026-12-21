@@ -187,6 +187,13 @@ file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via 
 
 ## Status
 
+- **Gian approved the plan on #203 (Option A), 21 Dec.** Decisions: (a) demo agents go in
+  `tests/fixtures/harbour_agents/`; (b) **Y1 follows the Agent standard switch**. This overrides the
+  "Interpretation, flagged" paragraph above: with the standard off, `.yaml`/`.yml` files go through
+  `ast.parse` exactly as today (A1 stays), so G30-1 holds for every file kind. With it on, they go
+  to the YAML check. Step 3 and its tests (G30-6 red-first uses the standard on) follow this.
+  The step 1 characterisation test records today's A1 on a `.yaml` file with the standard off.
+
 - Plan review round 1: 3 Must fix (no Current phase step; missing Callers lines for steps 3 to 6;
   Tester prompt arguments and callers), 4 Should fix. All fixed above (step 0, D6 to D8, callers in
   steps 2, 3, 7, 8, demo data in a fixture folder, red-first in step 3). Round 2 below.
