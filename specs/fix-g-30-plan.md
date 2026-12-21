@@ -197,7 +197,12 @@ file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via 
 - Plan review round 1: 3 Must fix (no Current phase step; missing Callers lines for steps 3 to 6;
   Tester prompt arguments and callers), 4 Should fix. All fixed above (step 0, D6 to D8, callers in
   steps 2, 3, 7, 8, demo data in a fixture folder, red-first in step 3). Round 2 below.
-- Z1 baseline (5 batches): pending.
+- Z1 baseline (5 batches, 21 Dec, after step 1; 0 failed anywhere): (1) `tests/ops` 727 passed;
+  (2) `test_da_a*` 928 passed, 1 skipped; (3) `test_da_[b-f]*` 1036 passed, 2 xpassed;
+  (4) `test_da_[g-q]*` 1410 passed (includes the 16 new G30 tests); (5) `test_da_[r-z]*` 1703 passed,
+  plus `tests/test_db_tbl_da_*.py` 55 + 65 passed (the glob `tests/test_[!d]*.py` matches no file, and
+  `test_d[!a]*` matches only the `test_db_tbl_*` files, so batch 5 was run as these three commands).
+- Step 1 done: `tests/test_da_g30_characterisation.py`, 16 tests green on the untouched code.
 - Open question for Gian: none that blocks. Known, not asked: PyYAML absent at home (see Findings).
   PR body must say: Y1 runs whatever the switch says; demo data sits in a test fixture folder.
 - Plan review round 2: 1 Must fix (Callers lines missing on steps 4 to 6) and 2 Should fix (where A12
