@@ -61,6 +61,20 @@ def test_no_call_set_means_no_check():
     assert fake_call_problems("x = 1\n", "") == []
 
 
+def test_the_build_tests_prompt_gets_the_guide_only_for_an_agent_plan(seed_rulebook):
+    from agents.da_build_agent import build_tests_prompt
+    from tests.da_build_play import make_context
+
+    context = make_context(seed_rulebook, agent_standard_on=True)
+    contract = Contract(files=[ContractFile(path=FLOW, items=[])])
+    plain = build_tests_prompt(context, contract)
+    context.approach.plan.files[0].path = FLOW
+    guided = build_tests_prompt(context, contract)
+
+    assert guided.startswith(plain[:200]) and guided != plain
+    assert CALL in guided and CALL not in plain
+
+
 def test_find_test_file_problems_only_checks_when_asked(on):
     contract = Contract(files=[ContractFile(path=FLOW, items=[])])
 

@@ -665,6 +665,14 @@ def _agent_standard_problems(policy: Policy) -> list[str]:
             problems.append(f"{label} has an empty line. Remove it.")
         if len({item.lower() for item in items}) != len(items):
             problems.append(f"{label} lists the same item more than once.")
+    paths = {
+        "Workflow files": policy.agent_workflow_files,
+        "Step files": policy.agent_step_files,
+        "Agent list file": [policy.agent_list_file] if policy.agent_list_file else [],
+    }
+    for label, patterns in paths.items():
+        if any(p.startswith(("/", "\\")) or "\\" in p or ".." in p.split("/") for p in patterns):
+            problems.append(f"{label} must be a path under src, with forward slashes and no '..'.")
     if not policy.agent_state_class.isidentifier():
         problems.append("State class must be a plain name (letters, digits and underscores).")
     if policy.agent_standard_on and not (policy.agent_workflow_files and policy.agent_step_files):

@@ -556,7 +556,7 @@ def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerA
     try:
         tree = ast.parse(text)
     except SyntaxError as error:
-        return [problem("A1",f"Syntax error on line {error.lineno}: {error.msg}.")]
+        return [problem("A1", f"Syntax error on line {error.lineno}: {error.msg}.")]
     found = [("A4", message) for message in _code_import_problems(tree, context)]
     found += [("A5", message) for message in _risky_call_problems(tree, "generated code")]
     found += [("A6", message) for message in _contract_problems(path, tree, context.contract)]

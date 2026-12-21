@@ -1183,7 +1183,7 @@ class _Run:
         if not policy.agent_standard_on:
             return {}
         found = read_agent_files(self.reference, policy)
-        return found |{p: f.text for p, f in self.inp.code.items()}
+        return found | {p: f.text for p, f in self.inp.code.items()}
 
     def _architecture_warnings(
         self, generated: dict[str, str], current: dict[str, str]

@@ -44,6 +44,9 @@ def test_the_policy_default_is_off():
         ({"agent_state_class": "formats.State"}, "State class must be a plain name"),
         ({"agent_workflow_files": []}, "Workflow files and Step files are filled"),
         ({"agent_step_files": []}, "Workflow files and Step files are filled"),
+        ({"agent_workflow_files": ["/abs/*.py"]}, "Workflow files must be a path under src"),
+        ({"agent_step_files": ["a/../b/*.py"]}, "Step files must be a path under src"),
+        ({"agent_list_file": "src\\configs\\x.yaml"}, "Agent list file must be a path under src"),
     ],
 )
 def test_bad_agent_standard_values_are_reported_in_plain_words(seed_rulebook, changes, words):

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from agents import da_agent_yaml as agent_yaml
 from agents import da_build_checks as checks
 from pydantic_classes.da_build_models import Contract, ContractFile
 
@@ -22,12 +23,12 @@ def policy(seed_rulebook):
     )
 
 
-def layer_a(policy, *names):
-    files = {n: (DEMO / n).read_text(encoding="utf-8") for n in names}
+def layer_a(policy, *names, agent_files=None, override=None):
+    files = {n: (DEMO / n).read_text(encoding="utf-8") for n in names} | (override or {})
     contract = Contract(files=[ContractFile(path=p, items=[]) for p in files])
     context = checks.LayerAContext(
         planned_paths=list(files), policy=policy, contract=contract,
-        codevision_modules={"harbour_flows", "harbour_steps"},
+        codevision_modules={"harbour_flows", "harbour_steps"}, agent_files=agent_files or {},
     )
     return checks.check_layer_a(files, context)
 
@@ -50,13 +51,23 @@ def test_the_broken_workflow_gets_a11(policy):
     assert {c for c, _ in codes(result)} == {"A11"}
 
 
-def test_the_demo_steps_write_only_under_their_own_agent(policy):
-    result = layer_a(policy, "src/harbour_flows/rate/flow_lookup.py",
-                     "src/harbour_flows/rate/flow_check.py",
-                     "src/harbour_steps/rate/step_lookup.py",
-                     "src/harbour_steps/rate/step_check.py")
+def test_the_demo_steps_write_only_under_their_own_agent(policy, monkeypatch):
+    # PyYAML is absent at home: a stand-in gives the entries the demo list file holds.
+    entries = {"harbour_agents": {
+        "RATE_LOOKUP": {"module": "harbour_flows.rate.flow_lookup"},
+        "RATE_CHECK": {"module": "harbour_flows.rate.flow_check"},
+    }}
+    monkeypatch.setattr(agent_yaml, "load_yaml_text", lambda text: entries)
+    names = ["src/harbour_flows/rate/flow_lookup.py", "src/harbour_flows/rate/flow_check.py",
+             "src/harbour_steps/rate/step_lookup.py", "src/harbour_steps/rate/step_check.py"]
+    listed = "src/configs/harbour_agents.yaml"
 
-    assert codes(result) == []
+    clean = layer_a(policy, *names, agent_files={listed: "x"})
+    wrong = layer_a(policy, *names[:3], agent_files={listed: "x"},
+                    override={names[2]: 'def run(state):\n    return {"step_results": {"x": 1}}\n'})
+
+    assert codes(clean) == []
+    assert [c for c, _ in codes(wrong)] == ["A12"]
 
 
 def test_the_demo_agent_list_has_no_tab_characters():

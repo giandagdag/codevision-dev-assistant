@@ -23,7 +23,8 @@ CLEAN = "def check(rate):\n    return rate > 0\n"
 
 @pytest.fixture
 def policy(seed_rulebook):
-    return seed_rulebook.policy
+    # The home seed has the standard on; these tests record the "off" behaviour (G30-1).
+    return seed_rulebook.policy.model_copy(update={"agent_standard_on": False})
 
 
 def run(policy, text, path=PATH, planned=None, contract=None, modules=("agents",)):
