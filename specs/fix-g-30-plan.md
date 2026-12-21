@@ -224,6 +224,11 @@ file name, push to `phase-g-fix-30`. At most 3 steps per run (SO: next text via 
   `tests/test_da_g30_state.py` (G30-4, 4b, 5, W4, W5, not found, two agents, off); 179 pass across
   the G30, build_loop, build_checks, g3, g21, refine_merge files; ruff clean. No loop-level test of
   `_agent_files` yet (step 6 adds one with the Harbour fixtures).
+- Step 6 done: new `agents/da_agent_list.py` (not inside `da_agent_yaml.py`: it needs `da_agent_state`,
+  which imports that file, so it would be a circular import). Y3, Y4, Y7, Y8, Y9 as A13, run from
+  `check_layer_a` when the list file is in the round. Y4 and Y7 check changed entries only (Y9). 13 tests
+  in `tests/test_da_g30_list.py`; 162 pass with the G30, build_checks, g3, g21, refine_merge files;
+  ruff clean. `_agent_files()` in the loop was done in step 5 (no loop-level test yet).
 - Step 1 done: `tests/test_da_g30_characterisation.py`, 16 tests green on the untouched code.
 - Open question for Gian: none that blocks. Known, not asked: PyYAML absent at home (see Findings).
   PR body must say: Y1 runs whatever the switch says; demo data sits in a test fixture folder.

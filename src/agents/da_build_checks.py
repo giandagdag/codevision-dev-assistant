@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agents.da_agent_list import agent_list_checks
 from agents.da_agent_shape import shape_problems, shape_warnings
 from agents.da_agent_state import state_checks
 from agents.da_agent_yaml import is_yaml_path, yaml_file_problems
@@ -503,6 +504,12 @@ def check_layer_a(files: dict[str, str], context: LayerAContext) -> LayerAResult
         state_problems, state_warnings = state_checks(placed, context.agent_files, context.policy)
         problems += [LayerAProblem(code="A12", path=p, text=t) for p, t in state_problems]
         warnings += [LayerAProblem(code="A12", path=p, text=t) for p, t in state_warnings]
+        list_problems, list_warnings = agent_list_checks(
+            placed, context.agent_files, context.start_texts, context.policy
+        )
+        list_file = context.policy.agent_list_file
+        problems += [LayerAProblem(code="A13", path=list_file, text=t) for t in list_problems]
+        warnings += [LayerAProblem(code="A13", path=list_file, text=t) for t in list_warnings]
     # A7: the rulebook has no plain-code rule today, so none run (plan P2).
     return LayerAResult(problems=problems, rulebook_checks_applied=0, warnings=warnings)
 
