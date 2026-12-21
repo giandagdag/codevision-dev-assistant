@@ -74,6 +74,16 @@ This run builds steps 1 to 3 and stops (small-run rule), Next = "builder continu
   (first object before, last object now). No caller of `read_json_object` relies on the first
   object: 227 passed (safety net, admin tagger, advisor, rule check, rule impact AI, G4 suggest)
   and 41 passed (G25 switch, G13 own gap, G6 suggest, review, naming, cards). Ruff clean.
+- Step 3: wired Understand, Understand assumptions, Approach (`load_json(text, check, step,
+  request_id)`), Discover (new `request_id=""`) and the Tester plan and case. Removed the now unused
+  `_load_json`, `_NOT_JSON` (Understand), `_load` (assumptions) and `_FENCED_REPLY` copies in
+  Approach and Discover. New `tests/test_da_g33_readers.py`: 22 passed (T1, T2, T4, T7 for every
+  reader). Existing suites: 501 passed (understand, discover, tester) and 775 passed (approach,
+  enhance, refine, build agent). Ruff clean.
+  Red first: NOT shown for step 3. `git stash` (to run the new tests on the old source) was refused
+  in dont-ask mode, and I did not work around it. The reader's own tests were shown red in step 2
+  (import error), and the GLM-style case cannot parse on the old code by construction (the old
+  readers only tried the whole reply and the think-stripped reply).
 
 ## Code review rounds
 (none yet)

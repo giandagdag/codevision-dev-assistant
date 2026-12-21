@@ -50,7 +50,6 @@ _FENCED_REPLY = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 _THINK_BLOCK = re.compile(r"^\s*<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
 # Some servers drop the opening tag: remove everything up to and including the first closing one.
 _THINK_TAIL = re.compile(r"^.*?</think>\s*", re.DOTALL | re.IGNORECASE)
-_NOT_JSON = object()
 
 
 @dataclass(frozen=True)
@@ -188,12 +187,13 @@ def parse_reply(
     text: str, record: RequestRecord, developer_text: str
 ) -> tuple[InterpreterReply | None, list[str]]:
     """Read the reply text as JSON in the agreed shape, then run the app checks."""
-    # The reply as it is first. Think text is cleaned only if that fails, so a hint that happens
-    # to contain "</think>" is never cut (P13).
-    data = _load_json(text)
-    if data is _NOT_JSON:
-        data = _load_json(strip_think_block(text))
-    if data is _NOT_JSON:
+    # Imported here because da_reply_reader imports strip_think_block from this file.
+    from agents.da_reply_reader import NOT_JSON, pick_json
+
+    # The reply as it is first, so a hint that holds "</think>" is never cut (P13). G33: then the
+    # cleaned reply, then the last JSON object after any plain reasoning text.
+    data = pick_json(text, InterpreterReply.model_validate, "understand", record.request_id)
+    if data is NOT_JSON:
         return None, ["The reply was not valid JSON. Reply with JSON only."]
     try:
         reply = InterpreterReply.model_validate(data)
@@ -201,18 +201,6 @@ def parse_reply(
         shape_problems = describe_validation_error(error)
         return None, [f"The reply has the wrong shape: {p}" for p in shape_problems]
     return reply, find_reply_problems(reply, record, developer_text)
-
-
-def _load_json(text: str):
-    """Trim, remove a whole-reply ```json fence, and parse. _NOT_JSON if it does not parse."""
-    text = text.strip()
-    fenced = _FENCED_REPLY.match(text)
-    if fenced:
-        text = fenced.group(1)
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        return _NOT_JSON
 
 
 def strip_think_block(text: str) -> str:

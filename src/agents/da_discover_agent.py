@@ -17,7 +17,7 @@ from agents.da_discover_checks import describe_shape_problems, find_discovery_pr
 from agents.da_llm_client import LLMClient, LLMClientError, LLMReply, get_llm_client
 from agents.da_problem_kinds import problem_kinds
 from agents.da_rejected_reply_log import write_rejected_reply
-from agents.da_understand_agent import strip_think_block
+from agents.da_reply_reader import NOT_JSON, pick_json
 from configs.da_config import Settings
 from da_logging import get_logger
 from pydantic_classes.da_discovery_models import (
@@ -43,7 +43,6 @@ MAX_ATTEMPTS = 2
 FALLBACK_EXPLANATION = "Found by search. Check the source before reuse."
 
 _PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
-_FENCED_REPLY = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 # A hit line in the prompt: "[3] path :: symbol (kind)".
 _HIT_LINE = re.compile(r"^\[(\d+)\] (\S+) :: (.*?) \(\w+\)$", re.MULTILINE)
 
@@ -137,7 +136,7 @@ def summarise_hits(
             logger.warning("Discover could not reach the AI (%s). Using plain results.", error)
             return fallback_summary(hits, provider, model, attempt, [str(error)])
         provider, model = llm_reply.provider, llm_reply.model
-        reply, problems = parse_reply(llm_reply.text, sent_ids)
+        reply, problems = parse_reply(llm_reply.text, sent_ids, record.request_id)
         if reply is not None and not problems:
             return DiscoverSummary(
                 reply.findings, reply.limitations, "ai", provider, model, attempt
@@ -150,15 +149,12 @@ def summarise_hits(
     return fallback_summary(hits, provider, model, MAX_ATTEMPTS, problems)
 
 
-def parse_reply(text: str, sent_hit_ids: set[int]) -> tuple[DiscoveryReply | None, list[str]]:
+def parse_reply(
+    text: str, sent_hit_ids: set[int], request_id: str = ""
+) -> tuple[DiscoveryReply | None, list[str]]:
     """Read the reply text as JSON in the agreed shape, then run the app checks."""
-    text = strip_think_block(text).strip()
-    fenced = _FENCED_REPLY.match(text)
-    if fenced:
-        text = fenced.group(1)
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
+    data = pick_json(text, DiscoveryReply.model_validate, "discover", request_id)
+    if data is NOT_JSON:
         return None, ["The reply was not valid JSON. Reply with JSON only."]
     try:
         reply = DiscoveryReply.model_validate(data)

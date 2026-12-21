@@ -232,10 +232,19 @@ def _split_not_covered(data, record: RequestRecord) -> tuple[object, list[str]]:
     return {**data, "cases": kept}, [w for w in words if w]
 
 
+def _plan_check(record: RequestRecord):
+    """The shape check for pick_json: the same cleaning as _parse_plan, then the model."""
+
+    def check(data) -> None:
+        TestPlanReply.model_validate(_split_not_covered(data, record)[0])
+
+    return check
+
+
 def _parse_plan(
     text: str, record: RequestRecord, developer_text: str
 ) -> tuple[TestPlanReply | None, list[str], list[str]]:
-    data = load_json(text)
+    data = load_json(text, _plan_check(record), "tester plan", record.request_id)
     if data is NOT_JSON:
         return None, ["The reply was not valid JSON. Reply with JSON only."], []
     data, not_covered = _split_not_covered(data, record)
@@ -249,7 +258,7 @@ def _parse_plan(
 def _parse_case(
     text: str, record: RequestRecord, developer_text: str
 ) -> tuple[TestCaseDraftReply | None, list[str]]:
-    data = load_json(text)
+    data = load_json(text, TestCaseDraftReply.model_validate, "tester case", record.request_id)
     if data is NOT_JSON:
         return None, ["The reply was not valid JSON. Reply with JSON only."]
     try:
