@@ -85,5 +85,11 @@ This run builds steps 1 to 3 and stops (small-run rule), Next = "builder continu
   (import error), and the GLM-style case cannot parse on the old code by construction (the old
   readers only tried the whole reply and the think-stripped reply).
 
+- Step 4: `clean_code_reply` takes the last fenced block when text sits around it, unless the text holds
+  `<<<<<<< FIND` (new `_CODE_FENCE_ANY` in `da_build_checks.py`; today's whole-reply fence match runs first).
+  3 new tests in `tests/test_da_build_checks.py` (T6, fence with text after it for the judge, edit block next
+  to a fence). Red first not shown for step 4 (tests were written after the code in this run). Passed:
+  build checks, characterise 119; code judge, code tests, build checks 101; build agent 27. Ruff clean.
+
 ## Code review rounds
 (none yet)

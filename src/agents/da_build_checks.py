@@ -733,6 +733,7 @@ def apply_edits(
 # --- reading the Generator's replies (plan P6, refined in step 7) ---
 
 _CODE_FENCE = re.compile(r"^```[A-Za-z]*\s*\n(.*?)\n?```$", re.DOTALL)
+_CODE_FENCE_ANY = re.compile(r"^```[A-Za-z]*[ \t]*\n(.*?)\n?```[ \t]*$", re.DOTALL | re.MULTILINE)
 _EDIT_BLOCK = re.compile(r"<<<<<<< FIND\n(.*?)\n=======\n(.*?)\n?>>>>>>> REPLACE", re.DOTALL)
 
 
@@ -743,6 +744,11 @@ def clean_code_reply(text: str) -> str:
     fenced = _CODE_FENCE.match(cleaned)
     if fenced:
         cleaned = fenced.group(1).strip("\n")
+    elif "<<<<<<< FIND" not in cleaned:
+        # Thinking-out-loud replies: text around a fence means the last fence is the answer.
+        blocks = _CODE_FENCE_ANY.findall(cleaned)
+        if blocks:
+            cleaned = blocks[-1].strip("\n")
     return cleaned + "\n" if cleaned else ""
 
 
