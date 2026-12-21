@@ -3,8 +3,9 @@
 from dash import Input, Output, State, ctx, no_update
 from dash.exceptions import PreventUpdate
 
-from agents.da_admin_access import is_admin
+from agents.da_access_denied import admin_or_refuse
 from agents.da_admin_index import index_dir
+from agents.da_current_user import acting_id
 from agents.da_index_builds import build_confirm_text, compare_builds, compare_text, read_manifest
 from agents.da_index_rollback import roll_back
 from callbacks.screen_callbacks.da_admin_page_callbacks import get_admin_settings
@@ -25,11 +26,11 @@ from layouts.da_admin_builds_panel import (
 
 def use_build(settings, value: str | None) -> str:
     """The confirmed "Use build K": refuses non-admins; the words come from roll_back."""
-    if not is_admin(settings, settings.developer_id):
+    if not admin_or_refuse(settings, "use_build"):
         raise PreventUpdate
     if not value:
         return "Pick a build first."
-    return roll_back(index_dir(), int(value), settings.developer_id)[1]
+    return roll_back(index_dir(), int(value), acting_id(settings))[1]
 
 
 def compare_action(first: str | None, second: str | None) -> str:

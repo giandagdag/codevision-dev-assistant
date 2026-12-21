@@ -17,6 +17,9 @@ from agents import da_build_flow as build_flow
 from agents import da_senior_actions as senior
 from agents import da_tester_flow as tester_flow
 from agents import da_workspace_flow as workspace_flow
+from agents.da_access_denied import admin_or_refuse, record_access_denied
+from agents.da_account_cards import account_cards
+from agents.da_current_user import NotAdmin, NotSignedIn, require_user
 from agents.da_discover_flow import get_discovery_view
 from agents.da_handoff_screen import get_handoff_box
 from agents.da_inbox import (
@@ -31,9 +34,10 @@ from agents.da_package_actions import installed_check_again, package_not_allowed
 from agents.da_refine_actions import get_refine_bar
 from agents.da_refine_screen import get_history, get_refine_build_panel, get_tagged_build
 from agents.da_rule_exception_actions import approve_exception, reject_exception
-from agents.da_senior_access import NOT_SENIOR_MESSAGE, can_open_inbox, is_inbox_admin, is_senior
+from agents.da_senior_access import NOT_SENIOR_MESSAGE, can_open_inbox
 from agents.da_senior_reopen import reopen_decisions
 from agents.da_understand_flow import get_understand_view
+from agents.da_users_actions import run_user_action
 from configs.da_config import Settings, load_settings
 from db_table_functions.da_db import DatabaseBusyError
 from db_table_functions.db_tbl_da_discovery import DiscoveryError
@@ -44,6 +48,7 @@ from layouts.da_developer_assistant_page import (
     render_workspace,
     replace_composer,
 )
+from layouts.da_inbox_accounts import ACCOUNT_BUTTON, ACCOUNT_REASON, account_section
 from layouts.da_inbox_page import (
     BANNER_ID,
     FILTER_MINE,
@@ -120,9 +125,8 @@ def get_inbox_settings() -> Settings:
 
 
 def default_identify(_search: str | None) -> str:
-    """Who is looking, at work: the logged-in user, and nobody else. The home shell passes its own
-    function instead (it may read `?as=`); no code here reads that query (spec D-G)."""
-    return get_inbox_settings().developer_id
+    """Who is looking: the signed-in person, and nobody else (G29 W-1). No code reads `?as=`."""
+    return require_user(get_inbox_settings())["lan_id"]
 
 
 @dataclass
@@ -143,16 +147,19 @@ def escalation_id_from(search: str | None) -> int | None:
 
 def inbox_view(
     settings: Settings, pathname: str | None, search: str | None, user: str,
-    mine: bool = True, show_closed: bool = False, link_extra: str = "",
+    mine: bool = True, show_closed: bool = False, link_extra: str = "", on_denied=None,
 ) -> InboxView:  # fmt: skip
-    """The whole inbox for this path: hidden elsewhere, the refusal for a non-senior, else the
-    list and (when a row is picked) the read-only request under the action bar. `link_extra` is
-    added to every row link (the home shell uses it to keep its `?as=` switch)."""
+    """The whole inbox for this path: hidden elsewhere, the no-access card for a non-senior, else
+    the list and (when a row is picked) the read-only request under the action bar. `link_extra`
+    is added to every row link. `on_denied(address)` is called when the card is shown (G29 W-7)."""
     if pathname != INBOX_PATH:
         return InboxView()
     shell = {**da_styles.PAGE}
     if not can_open_inbox(settings, user):
-        return InboxView(shell_style=shell, listing=[refusal_page()])
+        address = INBOX_PATH + (search if isinstance(search, str) else "")
+        if on_denied:
+            on_denied(address)
+        return InboxView(shell_style=shell, listing=[refusal_page(address)])
     try:
         return _senior_view(settings, search, user, mine, show_closed, link_extra, shell)
     except SHOWN_ERRORS as error:  # a busy database is a sentence, not a Dash error page
@@ -162,7 +169,8 @@ def inbox_view(
 def _senior_view(settings, search, user, mine, show_closed, link_extra, shell) -> InboxView:
     senior.route_pre_phase_10(settings)  # rows for escalations opened before this phase (10-32)
     rows = inbox_rows(settings, user, mine, show_closed)
-    view = InboxView(shell_style=shell, listing=inbox_list(rows, link_extra))
+    accounts = account_section(account_cards(settings))  # G29 A-5: same for both filters
+    view = InboxView(shell_style=shell, listing=[*accounts, *inbox_list(rows, link_extra)])
     picked = escalation_id_from(search)
     row = get_inbox_row(settings, picked) if picked else None
     if row is None:
@@ -226,9 +234,8 @@ def run_senior_action(
 ) -> str:  # fmt: skip
     """Do one action and return the green line. Raises SeniorActionError (or the stale error)
     with words the senior can read."""
-    package_mode = mode in (MODE_INSTALLED, MODE_NOT_ALLOWED)
-    # G13 K4: package asks are the Admin's; every other action stays with the seniors
-    if not (is_inbox_admin(settings, user) if package_mode else is_senior(settings, user)):
+    # G29 (A-7, S-2): every Inbox action is the Admin's; the role is the session's, not the file's
+    if not admin_or_refuse(settings, "run_senior_action"):
         raise senior.SeniorActionError(NOT_SENIOR_MESSAGE)
     if not target:
         raise senior.SeniorActionError("Open an escalation from the list first.")
@@ -288,8 +295,8 @@ def menu_and_banner(
 
 def register_da_inbox_page_callbacks(app, identify=None, keep_query=None) -> None:
     """`identify(search)` says who is looking; `keep_query(search)` is added to the row links.
-    Both default to plain work behaviour (the logged-in user, no extra query). Only the home
-    shell passes its own, to support `?as=<id>` (spec D-G)."""
+    Both default to plain work behaviour (the logged-in user, no extra query). They are kept
+    for tests only: the `?as=` switch is gone (G29 S-5)."""
     who = identify or default_identify
     keep = keep_query or (lambda _search: "")
     @app.callback(
@@ -309,6 +316,7 @@ def register_da_inbox_page_callbacks(app, identify=None, keep_query=None) -> Non
         view = inbox_view(
             settings, pathname, search, who(search),
             mine=filter_value == FILTER_MINE, show_closed=bool(closed), link_extra=keep(search),
+            on_denied=lambda address: record_access_denied(settings, f"opened {address}"),
         )  # fmt: skip
         return view.shell_style, view.listing, view.detail, view.findings, view.target
 
@@ -329,6 +337,41 @@ def register_da_inbox_page_callbacks(app, identify=None, keep_query=None) -> Non
         return label, [f"{banner}. ", dcc.Link("Open the Inbox", href=href)], {}
 
     _register_actions(app, who)
+    _register_account_actions(app)
+
+
+def decide_account(settings: Settings, action: str, lan_id: str, reason: str | None) -> tuple:
+    """(notice text, colour) for one Approve or Reject on an account card (A-5, A-6)."""
+    result = run_user_action(settings, action, lan_id, reason=reason or "")
+    if result.ok:
+        return f"{lan_id}: {result.message}", "green"
+    return result.message, "red"
+
+
+def _register_account_actions(app) -> None:
+    @app.callback(
+        Output(INBOX_NOTICE_ID, "children", allow_duplicate=True),
+        Output(INBOX_NOTICE_ID, "c", allow_duplicate=True),
+        Output(INBOX_REFRESH_ID, "data", allow_duplicate=True),
+        Input({"type": ACCOUNT_BUTTON, "action": ALL, "lan": ALL}, "n_clicks"),
+        State({"type": ACCOUNT_REASON, "lan": ALL}, "value"),
+        State({"type": ACCOUNT_REASON, "lan": ALL}, "id"),
+        State(INBOX_REFRESH_ID, "data"),
+        prevent_initial_call=True,
+    )
+    def on_account_button(_clicks, reasons, reason_ids, refresh):
+        triggered = ctx.triggered_id
+        if not isinstance(triggered, dict) or not ctx.triggered[0]["value"]:
+            raise PreventUpdate  # a redrawn button starts at 0 clicks: not a click
+        by_lan = dict(zip((i["lan"] for i in reason_ids), reasons, strict=True))
+        reason = by_lan.get(triggered["lan"])
+        settings = get_inbox_settings()
+        try:
+            text, colour = decide_account(settings, triggered["action"], triggered["lan"], reason)
+        except (NotAdmin, NotSignedIn):
+            record_access_denied(settings, f"{triggered['action']} account")
+            raise PreventUpdate from None
+        return text, colour, (refresh or 0) + 1
 
 
 def _register_actions(app, who) -> None:

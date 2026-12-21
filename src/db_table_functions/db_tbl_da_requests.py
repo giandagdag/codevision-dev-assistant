@@ -90,6 +90,8 @@ def insert_request(
 
     The caller sets up the tables and takes the write lock (begin_write) first.
     """
+    if not developer_id.strip():
+        raise ValueError("A new request needs an owner (developer_id).")
     pinned_version = get_active_version_number(conn)
     if pinned_version is None:
         raise RulebookError(
@@ -184,11 +186,12 @@ def list_requests(db_path: Path) -> list[Request]:
 
 
 def list_my_requests(db_path: Path, developer_id: str) -> list[Request]:
-    """Return one developer's requests, newest first (for "My recent requests")."""
+    """Return one developer's requests, newest first (for "My recent requests").
+    The LAN ID matches in any letter case (G29 R-1)."""
     with open_db(db_path) as conn:
         ensure_request_tables(conn)
         rows = conn.execute(
-            "SELECT * FROM da_requests WHERE developer_id = ?"
+            "SELECT * FROM da_requests WHERE developer_id = ? COLLATE NOCASE"
             " ORDER BY created_at DESC, request_id DESC",
             (developer_id,),
         ).fetchall()

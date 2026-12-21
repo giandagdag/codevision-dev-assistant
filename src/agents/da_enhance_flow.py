@@ -22,6 +22,7 @@ from agents.da_approach_checks import normalise_path
 from agents.da_build_agent import AIResult, get_build_client
 from agents.da_code_graph import file_module, load_graph
 from agents.da_code_impact_graph import impact_of, with_catalog_tags
+from agents.da_current_user import acting_id
 from agents.da_enhance_agent import TODAY_ROLE, draft_today
 from agents.da_enhance_checks import (
     NO_CANDIDATES_TEXT,
@@ -204,7 +205,7 @@ def start_enhance_request(
     now = now or datetime.now(UTC)
     with _write_transaction(settings.db_path) as conn:
         request = insert_request(
-            conn, NEW_REQUEST_TITLE, developer_id or settings.developer_id, now
+            conn, NEW_REQUEST_TITLE, developer_id or acting_id(settings), now
         )
         tx = _Tx(conn, request.request_id, now)
         tx.audit("developer", "request_created", {"rulebook_version": request.rulebook_version})

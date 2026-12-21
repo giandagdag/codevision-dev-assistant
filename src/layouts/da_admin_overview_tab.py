@@ -104,6 +104,8 @@ def _areas_table(areas):
 def _jump_label(item) -> str:
     if item.filter == "review_queue":
         return "Open Review queue"
+    if item.filter == "pending":  # G29 A-10: the account requests row
+        return "Open Users"
     return "Assign" if item.filter else f"Open {item.area}"
 
 

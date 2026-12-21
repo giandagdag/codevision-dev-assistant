@@ -10,7 +10,7 @@ import dash_mantine_components as dmc
 from dash import dcc, html
 
 from agents.da_inbox import UNASSIGNED_HEADING, InboxRow
-from agents.da_senior_access import NOT_SENIOR_MESSAGE
+from layouts.da_no_access import no_access_card
 from pydantic_classes.da_escalation_models import UNASSIGNED
 from styles import da_styles
 from web import da_web_components as parts
@@ -108,8 +108,8 @@ def inbox_shell() -> html.Div:
                     dmc.SegmentedControl(
                         id=INBOX_FILTER_ID,
                         data=[
-                            {"value": FILTER_MINE, "label": "Mine"},
-                            {"value": FILTER_ALL, "label": "All"},
+                            {"value": FILTER_MINE, "label": "Assigned to me"},
+                            {"value": FILTER_ALL, "label": "All Admins"},
                         ],
                         value=FILTER_MINE,
                     ),
@@ -161,8 +161,8 @@ def _action_dialog() -> dmc.Modal:
     )
 
 
-def refusal_page() -> html.Div:
-    return html.Div(dmc.Text(NOT_SENIOR_MESSAGE, c="red"), style=da_styles.PAGE)
+def refusal_page(address: str = "") -> html.Div:
+    return no_access_card(address)  # G29 W-7: the same card as the Admin console
 
 
 def inbox_list(rows: list[InboxRow], link_extra: str = "") -> list:

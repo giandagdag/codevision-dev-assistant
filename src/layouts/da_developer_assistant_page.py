@@ -231,8 +231,16 @@ def layout() -> list:
 # --- Home ---
 
 
-def render_home(requests: list[Request], notes: dict[str, str] | None = None) -> list:
-    """`notes` (Phase 10): the words after a status pill, by request ID ("with <label>")."""
+def render_home(
+    requests: list[Request],
+    notes: dict[str, str] | None = None,
+    above_list: list | None = None,
+    list_title: str = "My recent requests",
+    list_body=None,
+) -> list:
+    """`notes` (Phase 10): the words after a status pill, by request ID ("with <label>").
+    Fix G29: `above_list` (search box, switch, result), `list_title` and `list_body` (the Everyone
+    table) replace the plain list when given."""
     return [
         dmc.Title("Developer Assistant", order=2, c=da_styles.NAVY),
         dmc.Text("Start a new change, or get your own code reviewed.", c=da_styles.MUTED, mb="md"),
@@ -261,8 +269,9 @@ def render_home(requests: list[Request], notes: dict[str, str] | None = None) ->
         ),
         dmc.Paper(
             [
-                dmc.Text("My recent requests", fw=700, c=da_styles.NAVY, mb="sm"),
-                _requests_table(requests, notes or {}),
+                dmc.Text(list_title, fw=700, c=da_styles.NAVY, mb="sm"),
+                *(above_list or []),
+                list_body if list_body is not None else _requests_table(requests, notes or {}),
             ],
             withBorder=True,
             radius="md",

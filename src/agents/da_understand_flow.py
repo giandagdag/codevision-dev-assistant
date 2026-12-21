@@ -24,6 +24,7 @@ from agents import da_understand_advice as advice
 from agents import da_understand_rules as rules
 from agents.da_advice_reword import new_wording
 from agents.da_advisor_agent import AdvisorResult
+from agents.da_current_user import acting_id
 from agents.da_destructive import pending_for
 from agents.da_enhance_checks import (
     available_symbols,
@@ -318,7 +319,7 @@ def create_understand_request(
     """
     text = _accept_developer_text(first_message)
     now = now or datetime.now(UTC)
-    developer_id = developer_id or settings.developer_id
+    developer_id = developer_id or acting_id(settings)
     with _write_transaction(settings.db_path) as conn:
         request = open_new_request(conn, developer_id, text, now)
     logger.info("Created Understand request %s", request.request_id)
@@ -798,7 +799,7 @@ def _rule_check_ran(conn: sqlite3.Connection, request_id: str) -> bool:
 
 def list_my_requests(settings: Settings, developer_id: str | None = None) -> list[Request]:
     """The developer's requests, newest first, for "My recent requests"."""
-    developer_id = developer_id or settings.developer_id
+    developer_id = developer_id or acting_id(settings)
     return db_tbl_da_requests.list_my_requests(settings.db_path, developer_id)
 
 

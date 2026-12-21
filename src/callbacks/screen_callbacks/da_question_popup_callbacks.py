@@ -22,6 +22,7 @@ from agents.da_question_popup import (
     popup_questions,
 )
 from agents.da_refine_questions import answer_revision_question, revision_questions
+from agents.da_request_owner import owner_or_refuse
 from agents.da_understand_answers import popup_back, popup_next
 from db_table_functions.da_db import DatabaseBusyError
 from db_table_functions.db_tbl_da_understand import (
@@ -152,6 +153,8 @@ def handle_popup(next_clicks, back_clicks, option, text, state, refresh, setting
 
 def perform_popup(settings, trigger, option, text, state, refresh, key=""):
     state = state or {}
+    if not owner_or_refuse(settings, state.get("request_id"), "perform_popup"):  # G29 R-5
+        raise PreventUpdate
     return locked_call(
         state.get("request_id"),
         lambda: _perform_popup(settings, trigger, option, text, state, refresh, key),

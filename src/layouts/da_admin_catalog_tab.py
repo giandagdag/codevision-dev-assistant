@@ -9,6 +9,7 @@ from dash_iconify import DashIconify
 from agents.da_admin_forms import capability_rows
 from agents.da_admin_index import read_health
 from agents.da_admin_job import read_status, step_title
+from agents.da_admin_list import load_admin_list
 from agents.da_admin_modules import (
     SHOWN_MODULES,
     matches_search,
@@ -33,6 +34,7 @@ from agents.da_admin_tag_store import last_tagged, read_tags
 from agents.da_advice_decisions import card_id
 from agents.da_advice_suggestions import SUGGESTION_TITLE
 from agents.da_capability_suggest_job import BUTTON as SUGGEST_BUTTON
+from configs.da_config import load_settings
 from layouts.da_admin_arch_bar import arch_report_bar
 from layouts.da_admin_card import admin_card
 from layouts.da_admin_catalog_meaning import CAP_MEANING_ID, SEARCH_PLACEHOLDER
@@ -146,14 +148,20 @@ def catalog_view(
     modules: list[str] | None = None,
     missing_backup: bool = False,
     panel: dict | None = None,
+    admins: tuple | None = None,
 ):
     """The catalog table (editable) with the Unassigned queue under it (read view only).
     `modules` is every indexed path (da_admin_modules.module_paths). `panel` opens the patterns
-    side panel ({"kind": "patterns", "index": n}) or the pop-up ({"kind": "modules"})."""
+    side panel ({"kind": "patterns", "index": n}) or the pop-up ({"kind": "modules"}).
+    `admins` is the Admin list people (LAN ID, name); None reads the file now (G29 A-8)."""
     policy = version.rulebook.policy
     rows = _draft(draft, CATALOG_TABLE, capability_rows(policy))
     paths = modules or []
     if editable:
+        admins = _admins(admins)
+        senior_kinds = {
+            col: senior_options(admins, [r.get(col, "") for r in rows]) for col in SENIOR_COLUMNS
+        }
         table = html.Div(
             [
                 list_table(
@@ -163,7 +171,9 @@ def catalog_view(
                     rows,
                     editable,
                     movable=True,
-                    kinds={"path_patterns": PATTERNS, "kind": list(CAPABILITY_KINDS)},
+                    kinds={
+                        "path_patterns": PATTERNS, "kind": list(CAPABILITY_KINDS), **senior_kinds,
+                    },
                     widths=CATALOG_WIDTHS,
                     input_height=CATALOG_INPUT_HEIGHT,
                     add_label="+ Add capability",
@@ -199,7 +209,8 @@ def catalog_view(
                 ),
                 html.Div(id=CAP_MEANING_ID),
                 html.Div(
-                    catalog_list(policy.capabilities, paths, "", missing_backup), id=CAP_LIST_ID
+                    catalog_list(policy.capabilities, paths, "", missing_backup, admins),
+                    id=CAP_LIST_ID,
                 ),
             ]
         )
@@ -304,9 +315,34 @@ MODULE_TABLE = "capmodule"  # the Add module picker: one row, a capability and a
 MODULE_COLUMNS = ("capability", "path")
 
 
-def catalog_list(capabilities, paths: list[str], search: str = "", missing_backup: bool = False):
+SENIOR_COLUMNS = ("named_senior", "backup_senior")
+
+
+def _admins(admins: tuple | None) -> tuple:
+    """The Admin list people, read now unless the caller already has them (page draw, D3b)."""
+    return load_admin_list(load_settings()).people if admins is None else admins
+
+
+def senior_options(admins: tuple, saved: list[str]) -> list[dict]:
+    """G29 A-8: the Admins as "Full name (LAN ID)". A saved person who is not on the list stays
+    as an option marked "(Not an Admin)", so opening the editor and saving never drops them."""
+    data = [{"value": lan_id, "label": f"{name} ({lan_id})"} for lan_id, name in admins]
+    known = {lan_id for lan_id, _ in admins}
+    for value in dict.fromkeys(v.strip() for v in saved if v and v.strip()):
+        if value not in known:
+            mark = "" if value.upper() in known else " (Not an Admin)"
+            data.append({"value": value, "label": value + mark})
+    return data
+
+
+def catalog_list(
+    capabilities, paths: list[str], search: str = "", missing_backup: bool = False,
+    admins: tuple | None = None,
+):  # fmt: skip
     """The read-only catalog: one row per capability with its module chips (max 6, then +N more).
-    A module claimed by two capabilities shows "×2". Search matches name, description or module."""
+    A module claimed by two capabilities shows "×2". Search matches name, description or module.
+    A senior who is not on the Admin list gets a "Not an Admin" pill (G29 A-8)."""
+    known = {lan_id for lan_id, _ in _admins(admins)}
     by_capability = modules_by_capability(list(capabilities), paths)
     counts = share_counts(by_capability)
     summaries = {p: str(e.get("summary", "")) for p, e in read_tags().items()}  # fix 11-2 tooltips
@@ -332,9 +368,9 @@ def catalog_list(capabilities, paths: list[str], search: str = "", missing_backu
                 [
                     dmc.TableTd(dmc.Text(c.name, fw=600, size="sm")),
                     dmc.TableTd(dmc.Text(c.description, size="sm")),
-                    dmc.TableTd(_person(c.named_senior)),
+                    dmc.TableTd(_senior_cell(c.named_senior, known)),
                     dmc.TableTd(
-                        _person(c.backup_senior)
+                        _senior_cell(c.backup_senior, known)
                         if c.backup_senior.strip()
                         else dmc.Badge(
                             backup, variant="light", style=admin_styles.pill_style("amber")
@@ -403,6 +439,14 @@ def _chip(label: str, summary: str):
     """A module chip; the AI summary (when the scan has one) shows as a tooltip."""
     badge = dmc.Badge(label, variant="outline", tt="none")
     return dmc.Tooltip(badge, label=summary, multiline=True, w=260) if summary else badge
+
+
+def _senior_cell(name: str, known: set[str]):
+    person = _person(name)
+    if not name.strip() or name.strip().upper() in known:
+        return person
+    pill = dmc.Badge("Not an Admin", variant="light", style=admin_styles.pill_style("amber"))
+    return dmc.Stack([person, pill], gap=2, align="flex-start")
 
 
 def _person(name: str):
@@ -908,8 +952,9 @@ def _suggestion_card(sug, capability_names: list[str], disabled: bool, dialog_op
     return dmc.Paper(parts, withBorder=True, p="sm", mb="xs")
 
 
-def _suggestion_dialog(sug):
-    """Name and description to edit, senior and backup senior (empty allowed), then Save."""
+def _suggestion_dialog(sug, admins: tuple | None = None):
+    """Name and description to edit, senior and backup senior (Admins, empty allowed), then Save."""
+    options = senior_options(_admins(admins), [])
 
     def field(name: str, label: str, value: str = ""):
         return dmc.TextInput(
@@ -919,12 +964,18 @@ def _suggestion_dialog(sug):
             id={"type": QUEUE_NOTE_TYPE, "uid": f"{card_key(sug)}|{name}"},
         )
 
+    def senior(name: str, label: str):
+        return dmc.Select(
+            label=label, data=options, value=None, size="xs", searchable=True, clearable=True,
+            id={"type": QUEUE_NOTE_TYPE, "uid": f"{card_key(sug)}|{name}"},
+        )  # fmt: skip
+
     return dmc.Alert(
         [
             field("name", "Capability name", sug.name),
             field("desc", "Description", sug.description),
-            field("named", "Named senior"),
-            field("backup", "Backup senior (optional)"),
+            senior("named", "Named senior"),
+            senior("backup", "Backup senior (optional)"),
             dmc.Group(
                 [
                     dmc.Button(

@@ -45,13 +45,13 @@ def all_text(node) -> str:
     return "\n".join(parts)
 
 
-def test_the_console_has_8_tabs_with_overview_first(published_rulebook):
+def test_the_console_has_9_tabs_with_overview_first(published_rulebook):  # G29 A-1: Users is last
     page = admin_page(published_rulebook)
 
     tabs = next(c for c in walk(page) if type(c).__name__ == "Tabs")
     labels = [c.children for c in walk(tabs) if type(c).__name__ == "TabsTab"]
-    assert len(labels) == 8
-    assert labels[0] == "Overview"
+    assert len(labels) == 9
+    assert labels[0] == "Overview" and labels[-1] == "Users"
     assert tabs.value == TAB_OVERVIEW
     assert [label for _, label, _ in ADMIN_TABS] == labels
 
@@ -69,7 +69,7 @@ def test_anyone_else_sees_only_the_refusal(make_settings, published_rulebook):
 
     text = all_text(admin_content(settings, ADMIN_PATH))
 
-    assert "core team" in text
+    assert "You don't have access to this page" in text  # G29 W-7
     assert "Project charter" not in text
     assert published_rulebook.rulebook.charter.purpose not in text
 
@@ -77,7 +77,7 @@ def test_anyone_else_sees_only_the_refusal(make_settings, published_rulebook):
 def test_an_empty_admin_list_lets_nobody_in(make_settings, published_rulebook):
     settings = make_settings(developer_id="admin-0001")
 
-    assert "core team" in all_text(admin_content(settings, ADMIN_PATH))
+    assert "have access" in all_text(admin_content(settings, ADMIN_PATH))
 
 
 def test_other_paths_show_no_admin_content_and_admin_hides_the_developer_page(make_settings):
@@ -194,4 +194,4 @@ def test_the_console_makes_no_ai_call():
 
 
 def test_refusal_page_builds():
-    assert "core team" in all_text(refusal_page())
+    assert "have access" in all_text(refusal_page())

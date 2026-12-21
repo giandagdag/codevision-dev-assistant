@@ -4,13 +4,14 @@ in agents/da_arch_report.py."""
 from dash import ALL, Input, Output, State, ctx, dcc
 from dash.exceptions import PreventUpdate
 
-from agents.da_admin_access import is_admin
+from agents.da_access_denied import admin_or_refuse
 from agents.da_arch_report import (
     latest_run,
     pdf_download_data,
     start_arch_report,
     summary_line,
 )
+from agents.da_current_user import acting_id
 from callbacks.screen_callbacks.da_admin_page_callbacks import get_admin_settings
 from layouts.da_admin_arch_bar import ARCH_NOTE_TYPE, ARCH_PDF_TYPE, ARCH_RUN_TYPE
 from layouts.da_admin_page import DATA_VERSION_ID, IMPACT_FILE_ID
@@ -18,14 +19,14 @@ from layouts.da_admin_page import DATA_VERSION_ID, IMPACT_FILE_ID
 
 def run_action(settings) -> str:
     """The note under the buttons after Run: why it did not start, or that it did."""
-    if not is_admin(settings, settings.developer_id):
+    if not admin_or_refuse(settings, "run_action"):
         raise PreventUpdate
-    return start_arch_report(settings, settings.developer_id)[1]
+    return start_arch_report(settings, acting_id(settings))[1]
 
 
 def pdf_action(settings):
     """The dcc.Download data for the newest run, or None when nothing has run yet."""
-    if not is_admin(settings, settings.developer_id):
+    if not admin_or_refuse(settings, "pdf_action"):
         raise PreventUpdate
     found = pdf_download_data(settings.db_path)
     return dcc.send_bytes(found[0], found[1]) if found else None

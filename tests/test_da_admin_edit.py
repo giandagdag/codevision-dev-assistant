@@ -39,7 +39,7 @@ def test_edit_shows_inputs_and_the_other_tabs_are_greyed(make_settings, publishe
     assert greyed.count(False) == 1
     open_tabs = [name for (name, _, _), off in zip(ADMIN_TABS, greyed, strict=True) if not off]
     assert open_tabs == ["build"]
-    assert tabs_disabled(None) == [False] * 8
+    assert tabs_disabled(None) == [False] * 9  # G29: the Users tab is the ninth
 
 
 def test_cancel_writes_nothing_and_goes_back_to_the_view(make_settings, published_rulebook):

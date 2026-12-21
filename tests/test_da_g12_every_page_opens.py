@@ -43,7 +43,9 @@ def test_g12_1_every_admin_tab_opens(make_settings):
 
 
 def test_g12_1_inbox_opens(make_settings):
-    senior = make_settings(senior_ids=("sen-0001",), developer_id="sen-0001")
+    senior = make_settings(
+        senior_ids=("sen-0001",), admin_ids=("sen-0001",), developer_id="sen-0001"
+    )
     build_old_data_pack(senior)
     view = inbox_view(senior, INBOX_PATH, "", "sen-0001")
     assert view.listing and "could not be drawn" not in all_text(view.listing)
@@ -66,8 +68,10 @@ def test_g12_f2_rulebook_versions_from_before_and_after_upgrade_h_read(settings)
 
 @pytest.mark.parametrize("label", ["long_snippets", "missing_kind", "plain_options"])
 def test_g12_f2_inbox_opens_an_old_request(make_settings, label):
-    senior = make_settings(senior_ids=("sen-0001",), developer_id="sen-0001")
-    pack = build_old_data_pack(senior)
+    senior = make_settings(
+        senior_ids=("sen-0001",), admin_ids=("sen-0001",), developer_id="sen-0001"
+    )
+    pack =build_old_data_pack(senior)
     escalation_id = open_escalation(senior, pack[label])
 
     view = inbox_view(senior, INBOX_PATH, f"?escalation={escalation_id}", "sen-0001")
