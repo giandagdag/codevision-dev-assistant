@@ -5,6 +5,7 @@ import pytest
 
 from agents import da_ai_lock
 from agents.da_ai_lock import BUSY_MESSAGE, TIME_LIMIT, AiBusyError, ai_turn
+from callbacks.screen_callbacks import da_developer_assistant_page_callbacks as page_callbacks
 from callbacks.screen_callbacks.da_developer_assistant_page_callbacks import (
     perform_action,
     perform_finding_action,
@@ -42,7 +43,10 @@ def test_lock_is_released_when_the_ai_call_raises():
     assert not da_ai_lock.is_busy(RID)
 
 
-def test_a_forced_second_call_is_refused_with_a_plain_message():
+def test_a_forced_second_call_is_refused_with_a_plain_message(monkeypatch):
+    # G29 R-5: the owner check reads the request from the database; this test has no database
+    # (settings None) and is about the busy message only, so the owner check is let through.
+    monkeypatch.setattr(page_callbacks, "owner_or_refuse", lambda *args: True)
     with ai_turn(RID):
         with pytest.raises(AiBusyError, match="still working"):
             with ai_turn(RID):
