@@ -32,6 +32,41 @@ def lock_buttons(component) -> None:
     lock_buttons(getattr(component, "children", None))
 
 
+# Fix G29 R-4: every kind of component that lets a person press, type or pick something.
+VIEWER_CONTROL_TYPES = frozenset(
+    {
+        "Button", "ActionIcon", "Textarea", "TextInput", "PasswordInput", "Input", "NumberInput",
+        "Select", "NativeSelect", "MultiSelect", "Checkbox", "CheckboxGroup", "Radio",
+        "RadioGroup", "Switch", "SegmentedControl", "Chip", "ChipGroup", "Upload", "FileInput",
+    }
+)  # fmt: skip
+# What stays on for a viewer: the PDF download buttons and the "See findings" jump (both only read).
+VIEWER_KEEP_IDS = ("da-tests-report-download", "da-tester-see-findings")
+
+
+def _is_kept_for_viewer(component) -> bool:
+    component_id = getattr(component, "id", None)
+    name = component_id.get("type") if isinstance(component_id, dict) else component_id
+    return name in VIEWER_KEEP_IDS or str(getattr(component, "children", "")).startswith("Download")
+
+
+def lock_for_viewer(component) -> None:
+    """Fix G29 R-4: someone else's request. Disable every control under `component` with no
+    exception but the PDF downloads and the view jumps. Tabs, links and text are not controls, so
+    they stay as they are. `lock_buttons` is untouched: it is the busy lock of the owner's page."""
+    if component is None or isinstance(component, (str, int, float)):
+        return
+    if isinstance(component, (list, tuple)):
+        for part in component:
+            lock_for_viewer(part)
+        return
+    kind = type(component).__name__
+    if kind in VIEWER_CONTROL_TYPES and "disabled" in getattr(component, "_prop_names", ()):
+        if not _is_kept_for_viewer(component):
+            component.disabled = True
+    lock_for_viewer(getattr(component, "children", None))
+
+
 def is_step_button(button) -> bool:
     """G16 C9: a button that moves the request on (Confirm, Build, Dispute, Send ... my senior,
     Accept test plan). Show details, downloads, copy and the tabs are not on the list."""

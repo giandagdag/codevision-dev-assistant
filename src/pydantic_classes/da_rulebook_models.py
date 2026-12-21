@@ -446,6 +446,29 @@ class Policy(_RulebookPart):
     index_exclusions: list[IndexExclusion] = Field(default_factory=list)
     # Fix 11-3 (D-D): Singapore time of the Nightly Delta job, 24-hour HH:MM.
     index_nightly_time: str = Field(default="02:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    # Fix G30 (agent standard). The text defaults are made-up Harbour Loans values: the bank's real
+    # ones are typed in Admin at work only. Off by default, so older versions behave as before.
+    agent_standard_on: bool = False
+    agent_workflow_files: list[str] = Field(
+        default_factory=lambda: ["src/harbour_flows/*/flow_*.py"]
+    )
+    agent_step_files: list[str] = Field(default_factory=lambda: ["src/harbour_steps/*/*.py"])
+    agent_list_section: str = "harbour_agents"
+    agent_state_class: str = "HarbourState"
+    agent_build_method: str = "_build_graph"
+    agent_run_method: str = "run"
+    agent_result_keys: list[str] = Field(default_factory=lambda: ["step_results", "answer_parts"])
+    agent_reserved_keys: list[str] = Field(default_factory=lambda: ["question", "answer"])
+    agent_synthesizer: str = "ANSWER_WRITER"
+    agent_list_file: str = "src/configs/harbour_agents.yaml"
+    agent_module_field: str = "module"
+    agent_class_field: str = "class"
+    agent_prereq_field: str = "needs"
+    agent_enabled_field: str = "enabled"
+    agent_required_fields: list[str] = Field(
+        default_factory=lambda: ["enabled", "description", "module", "class"]
+    )
+    agent_llm_call: str = "harbour_tools.ask_model"
 
     @field_validator("escalation_triggers")
     @classmethod
@@ -538,6 +561,7 @@ def find_rulebook_problems(rulebook: Rulebook) -> list[str]:
         *_zone_name_problems(rulebook.policy),
         *_capability_problems(rulebook.policy),
         *_sonar_map_problems(rulebook.policy),
+        *_agent_standard_problems(rulebook.policy),
         *_rule_id_problems(rulebook.rules),
         *_advice_id_problems(rulebook.design_advice),
     ]
@@ -621,6 +645,40 @@ def _zone_name_problems(policy: Policy) -> list[str]:
         if key in seen:
             problems.append(f"Flag-for-review zone '{zone.name}' is listed more than once.")
         seen.add(key)
+    return problems
+
+
+AGENT_LIST_FIELDS = {
+    "agent_workflow_files": "Workflow files",
+    "agent_step_files": "Step files",
+    "agent_result_keys": "Per-agent result keys",
+    "agent_reserved_keys": "Reserved state keys",
+    "agent_required_fields": "Required agent fields",
+}
+
+
+def _agent_standard_problems(policy: Policy) -> list[str]:
+    problems = []
+    for name, label in AGENT_LIST_FIELDS.items():
+        items = [item.strip() for item in getattr(policy, name)]
+        if any(not item for item in items):
+            problems.append(f"{label} has an empty line. Remove it.")
+        if len({item.lower() for item in items}) != len(items):
+            problems.append(f"{label} lists the same item more than once.")
+    paths = {
+        "Workflow files": policy.agent_workflow_files,
+        "Step files": policy.agent_step_files,
+        "Agent list file": [policy.agent_list_file] if policy.agent_list_file else [],
+    }
+    for label, patterns in paths.items():
+        if any(p.startswith(("/", "\\")) or "\\" in p or ".." in p.split("/") for p in patterns):
+            problems.append(f"{label} must be a path under src, with forward slashes and no '..'.")
+    if not policy.agent_state_class.isidentifier():
+        problems.append("State class must be a plain name (letters, digits and underscores).")
+    if policy.agent_standard_on and not (policy.agent_workflow_files and policy.agent_step_files):
+        problems.append(
+            "Agent standard can only be on when Workflow files and Step files are filled."
+        )
     return problems
 
 

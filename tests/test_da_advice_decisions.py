@@ -13,6 +13,7 @@ from agents.da_advice_suggestions import dismissed_keys, suggested_rules
 from agents.da_advisor_checks import how_matches
 from agents.da_advisor_rules import rule_backed_advice
 from callbacks.screen_callbacks.da_admin_page_callbacks import run_queue_action
+from configs.da_config import DEFAULT_DEVELOPER_ID
 from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_audit import ensure_audit_table, insert_audit_event
 from db_table_functions.db_tbl_da_requests import create_request
@@ -43,7 +44,7 @@ def card_db(db_path, make_settings):
                      "output_consumer": "program"},
                     now - timedelta(days=1),
                 )  # fmt: skip
-    return make_settings()
+    return make_settings(admin_ids=(DEFAULT_DEVELOPER_ID,))  # G29 S-2: queue actions are Admin's
 
 
 def _cards(settings, directory):

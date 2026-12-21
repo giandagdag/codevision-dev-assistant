@@ -147,7 +147,7 @@ def test_rebuild_click_passes_the_settings_provider_not_the_environment(monkeypa
         return True, "ok"
 
     settings = type("S", (), {"developer_id": "a1", "llm_provider": "onprem", "db_path": "x"})()
-    monkeypatch.setattr(admin_cb, "is_admin", lambda *_: True)
+    monkeypatch.setattr(admin_cb, "admin_or_refuse", lambda *_: True)  # G29: the gate moved
     monkeypatch.setattr(admin_cb, "get_active_version", lambda _db: type(
         "V", (), {"rulebook": type("R", (), {"policy": None})()})())
     monkeypatch.setattr(admin_cb, "start_rebuild", fake_start)

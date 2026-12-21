@@ -146,6 +146,7 @@ def _file_plan(view: ApproachView, approach: ApproachVersion, check: CheckResult
                 dmc.Text(plan.summary, size="sm", mb=6), plan.full_text.get("summary", "")
             ),
             dmc.Table([head, dmc.TableTbody(rows)]),
+            *[dmc.Text(line, size="xs", c=da_styles.MUTED) for line in view.agent_lines],
             dmc.Text(
                 f"{count} {noun}, limit {view.file_limit}",
                 size="xs",

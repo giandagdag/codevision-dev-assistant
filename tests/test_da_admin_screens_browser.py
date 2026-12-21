@@ -105,7 +105,7 @@ def test_af20_sixteen_screenshots_are_saved(make_live_page, live):
         else:
             # Overview and History have no edit view: the second picture is the whole page.
             page.screenshot(path=str(OUT / f"{stem}-full.png"), full_page=True)
-    assert len(list(OUT.glob("*.png"))) == 16
+    assert len(list(OUT.glob("*.png"))) == 18  # G29: two pictures for each of the 9 tabs
 
 
 def test_ag16_fix2_screenshots_are_saved(make_live_page, live):

@@ -19,6 +19,7 @@ from agents.da_escalation_flow import request_triggers
 from agents.da_escalation_triggers import dispute as dispute_trigger
 from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_approach import read_approach_versions
+from db_table_functions.db_tbl_da_audit import worse_round_line
 from db_table_functions.db_tbl_da_build import (
     BuildError,
     ensure_build_tables,
@@ -194,8 +195,9 @@ def get_tester_view(settings, request_id: str) -> TesterView:
         rounds = read_rounds(conn, request_id, number)
         run = read_build_run(conn, request_id, number)
         unable_total = count_unable_reviews(conn, request_id)
+        worse_line = worse_round_line(conn, request_id, number)
     if not reviews:
-        return TesterView(label=run.label if run else "")
+        return TesterView(label=run.label if run else "", worse_line=worse_line)
     review = reviews[-1]
     ran = bool(rounds) and review.round == rounds[-1].round
     label = _label(review, actions) if ran else (run.label if run else "")
@@ -217,6 +219,7 @@ def get_tester_view(settings, request_id: str) -> TesterView:
     )
     return TesterView(
         reason=reason,
+        worse_line=worse_line,
         review=review,
         label=label,
         rows=rows,

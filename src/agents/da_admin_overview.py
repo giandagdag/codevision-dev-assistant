@@ -9,6 +9,7 @@ pointing at it is green.
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from agents.da_account_cards import pending_count
 from agents.da_admin_catalog import queue_rows
 from agents.da_admin_diff import (
     AREA_BUILD,
@@ -21,6 +22,7 @@ from agents.da_admin_diff import (
     build_timeline,
 )
 from agents.da_admin_forms import capabilities_without_backup
+from agents.da_admin_list import load_admin_list
 from agents.da_admin_starter import starter_at_work
 from agents.da_admin_suggestions import suggestions
 from agents.da_admin_tag_cards import ai_cards
@@ -52,6 +54,8 @@ NOTHING_TO_DO = "Nothing needs attention."
 NEVER_CHANGED = "not changed since v1"
 MISSING_BACKUP_FILTER = "missing_backup"
 REVIEW_QUEUE_FILTER = "review_queue"  # the jump button opens the Review queue view (Fix G4 L7)
+AREA_USERS = "Users"  # fix G29 A-10: the label of the Users tab
+PENDING_FILTER = "pending"  # opens the Users tab on the Pending chip once the address can say so
 
 
 @dataclass(frozen=True)
@@ -88,11 +92,36 @@ def build_overview(settings, now: datetime | None = None) -> Overview | None:
     if active is None:
         return None
     waiting = [row.waiting_since for row in queue_rows(settings)]
-    return overview_from(
+    overview = overview_from(
         active, waiting, build_timeline(settings.db_path), now, open_escalations(settings),
         len(ai_cards()) + len(suggestions()), len(starter_at_work(active.rulebook)),
         list_stopped(settings),
     )
+    # Appended here, not in attention_items: that function's exact-list tests stay as they are
+    overview.attention.extend(account_items(settings, active.rulebook.policy))
+    return overview
+
+
+def account_items(settings, policy) -> list[AttentionItem]:
+    """G29 A-10: two info rows, each only when its count is above 0. Reads the accounts and the
+    Admin list when the Overview draws (never on a click, D3b)."""
+    items = []
+    waiting = pending_count(settings)
+    if waiting:
+        noun = "account request" if waiting == 1 else "account requests"
+        items.append(AttentionItem(AREA_USERS, LEVEL_INFO, f"{waiting} {noun} to approve.",
+                                   PENDING_FILTER))  # fmt: skip
+    admins = load_admin_list(settings).lan_ids
+    def not_admin(name: str) -> bool:
+        return bool(name.strip()) and name.strip().upper() not in admins
+
+    need = sum(
+        1 for c in policy.capabilities if not_admin(c.named_senior) or not_admin(c.backup_senior)
+    )
+    if need:
+        noun = "capability needs" if need == 1 else "capabilities need"
+        items.append(AttentionItem(AREA_CATALOG, LEVEL_INFO, f"{need} {noun} an Admin senior."))
+    return items
 
 
 def open_escalations(settings) -> list[EscalationRow]:

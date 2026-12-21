@@ -21,6 +21,8 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from agents.da_agent_state import agent_lines, read_agent_files
+from agents.da_agent_tests import agent_test_guide
 from agents.da_approach_agent import (
     ApproachContext,
     ApproachResult,
@@ -37,6 +39,7 @@ from agents.da_approach_checks import (
     compute_gate,
     compute_warnings,
     custom_answer_problem,
+    decision_clashes,
     decision_conflicts,
     folder_for_tests,
     gate_problem_lines,
@@ -83,8 +86,16 @@ from db_table_functions.db_tbl_da_approach import (
     read_latest_plan,
     save_approach_state,
 )
-from db_table_functions.db_tbl_da_audit import ensure_audit_table, insert_audit_event
-from db_table_functions.db_tbl_da_build import ensure_build_tables, read_frozen_files
+from db_table_functions.db_tbl_da_audit import (
+    discover_skip_covers,
+    ensure_audit_table,
+    insert_audit_event,
+)
+from db_table_functions.db_tbl_da_build import (
+    ensure_build_tables,
+    read_build_state,
+    read_frozen_files,
+)
 from db_table_functions.db_tbl_da_discovery import count_rounds, read_latest_result
 from db_table_functions.db_tbl_da_enhance import ensure_enhance_tables, read_accepted_net
 from db_table_functions.db_tbl_da_handoff import refuse_if_locked
@@ -110,6 +121,7 @@ from pydantic_classes.da_approach_models import (
     ApproachStep,
     ApproachVersion,
     ApproachView,
+    Clash,
     DraftAnswer,
     TestCase,
     TestPlanVersion,
@@ -162,6 +174,15 @@ ACCEPT_PLAN_KEY = "accept_plan"
 CHANGE_APPROACH_KEY = "change_approach"
 KEEP_KEY = "keep"
 DISCARD_KEY = "discard"
+# Fix G28 C1: the clash card at the review step, and its confirm.
+CHANGE_DECISION_KEY = "change_decision"
+CHANGE_DECISION_OPTION = "Change the decision"
+CHANGE_CRITERION_KEY = "change_criterion"
+CHANGE_CRITERION_OPTION = "Change the criterion"
+GO_UNDERSTAND_KEY = "go_understand"
+GO_UNDERSTAND_OPTION = "Go back to Understand"
+CRITERION_CANCEL_KEY = "criterion_cancel"
+CRITERION_CANCEL_OPTION = "Cancel"
 
 HELP_PREFIX = "Help requested: "
 ESCALATED_PREFIX = "Escalated in Approach: "
@@ -545,6 +566,19 @@ def _pinned_rules(settings: Settings, request_id: str) -> ArchRules:
     return get_rulebook_for_request(settings.db_path, request_id).rulebook.charter.arch_rules
 
 
+def _agent_lines(settings: Settings, approach: ApproachVersion | None, policy) -> list[str]:
+    """G30 W1: the agent of each workflow and step file in the plan, from the workspace copy."""
+    if approach is None or not policy.agent_standard_on:
+        return []
+    from agents.da_build_loop import resolve_reference_dir  # noqa: PLC0415 (avoids an import loop)
+
+    reference = resolve_reference_dir(settings)
+    if reference is None:
+        return []
+    paths = [item.path for item in approach.plan.files]
+    return agent_lines(paths, read_agent_files(reference, policy), policy)
+
+
 def _placement_view(
     settings: Settings,
     request_id: str,
@@ -558,13 +592,15 @@ def _placement_view(
     active = get_active_version(settings.db_path)
     active_rules = active.rulebook.charter.arch_rules if active else ArchRules()
     line = where_line(rules, active_rules)
+    lines = _agent_lines(settings, approach, pinned.policy)
     if approach is None or not rules.components:
-        return {"where_line": line}
+        return {"where_line": line, "agent_lines": lines}
     placements = resolved_placements(
         approach, state.placements if state else {}, rules, pinned.policy, record.kind == "new"
     )
     return {
         "where_line": line,
+        "agent_lines": lines,
         "arch_components": [c.name for c in rules.components],
         "placements": placements,
     }
@@ -583,6 +619,76 @@ def request_change(
         raise ApproachError(CAP_MESSAGE)
     _open_change_box(settings, request_id, base_revision, now, CHANGE_OPTION, False)
     return get_approach_view(settings, request_id)
+
+
+def request_change_decision(
+    settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
+) -> ApproachView:
+    """G28 C1, "Change the decision" on the clash card: opens the change box at the review step,
+    the same box typing + Send reaches. It counts toward the 3 changes like any change."""
+    now = now or datetime.now(UTC)
+    snap = _snapshot(settings, request_id, base_revision)
+    _require_step(snap, "review")
+    if snap.state.change_count >= MAX_CHANGES:
+        raise ApproachError(CAP_MESSAGE)
+    _open_change_box(settings, request_id, base_revision, now, CHANGE_DECISION_OPTION, False)
+    return get_approach_view(settings, request_id)
+
+
+def ask_criterion_change(
+    settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
+) -> ApproachView:
+    """G28 C1, "Change the criterion": nothing changes yet. The chat says what going back to
+    Understand does, and the step waits for "Go back to Understand" or "Cancel"."""
+    now = now or datetime.now(UTC)
+    _require_step(_snapshot(settings, request_id, base_revision), "review")
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        clash, allowed = _clash_offer(turn.conn, turn.request, turn.state.step)
+        if clash is None or not allowed:
+            raise ApproachError(
+                "Change the criterion is only possible before the first build, "
+                "when a design decision clashes with a criterion."
+            )
+        turn.say("developer", CHANGE_CRITERION_OPTION)
+        turn.state.step = "criterion_confirm"
+        turn.say(
+            "assistant",
+            f"This takes the request back to Understand so you can change {clash.criterion_id}. "
+            f"Your design answers are kept, except {clash.decision_label}. "
+            "The build plan will be made again.",
+        )
+    return get_approach_view(settings, request_id)
+
+
+def cancel_criterion_question(
+    settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
+) -> ApproachView:
+    """Cancel on the "Go back to Understand?" question: back to the review step, nothing saved."""
+    now = now or datetime.now(UTC)
+    _require_step(_snapshot(settings, request_id, base_revision), "criterion_confirm")
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        turn.say("developer", CRITERION_CANCEL_OPTION)
+        turn.state.step = "review"
+        turn.say("assistant", "Nothing changed. Back to your approach.")
+    return get_approach_view(settings, request_id)
+
+
+def _clash_offer(
+    conn: sqlite3.Connection, request: Request, step: str
+) -> tuple[Clash | None, bool]:
+    """G28 C1: the clash the card names, and whether it may offer "Change the criterion":
+    only for a clash with an Approach decision (an Understand decision cannot be asked again
+    here, #192 item 4), at Approach or Ready to build, and before any build row exists."""
+    if step not in ("review", "criterion_confirm"):
+        return None, False
+    record = read_confirmed_record(conn, request.request_id, request.version)
+    clashes = decision_clashes(record, read_latest_approach(conn, request.request_id))
+    if not clashes:
+        return None, False
+    clash = next((c for c in clashes if c.from_approach), clashes[0])
+    before_build = read_build_state(conn, request.request_id) is None
+    open_status = request.status in (STATUS_APPROACH_PROPOSED, STATUS_READY_TO_BUILD)
+    return clash, clash.from_approach and open_status and before_build
 
 
 def request_plan_change(
@@ -769,11 +875,20 @@ def get_approach_view(settings: Settings, request_id: str) -> ApproachView:
         frozen = (
             read_frozen_files(conn, request_id, approach.approach_version) if approach else {}
         )
+        clash, can_change_criterion = _clash_offer(
+            conn, request, state.step if state else "start"
+        )
     contract_file = frozen.get("contract")
     error_lines, error_note = how_errors_are_reported(contract_file.text if contract_file else None)
     file_limit = _policy(settings, request_id).max_files
     step: ApproachStep = state.step if state else "start"
     buttons, prompt, note = _screen_for(step, state, failed, approach, _developer_cases(plan))
+    if clash is not None and step == "review":  # G28 C1: the card; Accept stays, still blocked
+        extra = [(CHANGE_DECISION_KEY, CHANGE_DECISION_OPTION)]
+        if can_change_criterion:
+            extra.append((CHANGE_CRITERION_KEY, CHANGE_CRITERION_OPTION))
+        buttons = [*buttons[:1], *extra, *buttons[1:]]
+        note = f"{clash.sentence} Accept approach stays blocked until they match."
     if again:  # Fix G7 D1: the index came after Discovery, so a new search may find reuse
         buttons = [*buttons, (SEARCH_AGAIN_KEY, SEARCH_AGAIN_OPTION)]
         note = f"{note}. {INDEX_NOW_AVAILABLE_LINE}" if note else INDEX_NOW_AVAILABLE_LINE
@@ -805,6 +920,8 @@ def get_approach_view(settings: Settings, request_id: str) -> ApproachView:
         safety_net_cases=net.net.cases if net else [],
         error_lines=error_lines,
         error_note=error_note,
+        clash=clash if step == "review" else None,
+        can_change_criterion=can_change_criterion and step == "review",
         **_placement_view(settings, request_id, approach, state, record),
     )
 
@@ -1052,7 +1169,10 @@ def _run_tester(
         if revision is not None:
             wanted = [c for c in snap.record.acceptance_criteria if c.id in revision.needs_cases]
             asked = snap.record.model_copy(update={"acceptance_criteria": wanted})
-        result = write_test_plan(client, asked, decisions, snap.developer_text)
+        guide = agent_test_guide(
+            _policy(settings, request_id), [f.path for f in snap.approach.plan.files]
+        )
+        result = write_test_plan(client, asked, decisions, snap.developer_text, guide)
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         if say_button:
             turn.say("developer", say_button)
@@ -1374,6 +1494,7 @@ def _version_details(version: ApproachVersion) -> dict:
 def _gate(conn: sqlite3.Connection, request: Request, state: ApproachState | None):
     request_id = request.request_id
     confirmed_round = confirmed_discovery_round(conn, request_id)
+    round_version = confirmed_round_record_version(conn, request_id, confirmed_round)
     return compute_gate(
         read_confirmed_record(conn, request_id, request.version),
         request.version,
@@ -1382,9 +1503,12 @@ def _gate(conn: sqlite3.Connection, request: Request, state: ApproachState | Non
         confirmed_round,
         state,
         read_latest_plan(conn, request_id),
-        confirmed_round_record_version(conn, request_id, confirmed_round),
+        round_version,
         # Phase 9: read for every request; compute_gate only asks for it when the kind is not new.
         net_accepted=read_accepted_net(conn, request_id, request.version) is not None,
+        kept_round_covers_request=discover_skip_covers(
+            conn, request_id, round_version, request.version
+        ),
     )
 
 
@@ -1494,6 +1618,9 @@ def _screen_for(
         )
     if step == "limit_reason":
         return [*change, (HELP_KEY, HELP_BUTTON)], prompt, note
+    if step == "criterion_confirm":  # G28 C1
+        go = (GO_UNDERSTAND_KEY, GO_UNDERSTAND_OPTION)
+        return [go, (CRITERION_CANCEL_KEY, CRITERION_CANCEL_OPTION)], "", ""
     if step == "tests_pending":
         return [(WRITE_PLAN_KEY, WRITE_PLAN_OPTION), (HELP_KEY, HELP_BUTTON)], "", ""
     if step == "tests":

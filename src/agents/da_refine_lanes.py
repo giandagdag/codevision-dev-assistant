@@ -353,7 +353,7 @@ def revise(
         state = _load_state(conn, request_id, base_revision)
         _require_step(state, STEP_REQ_REVISE, STEP_REQ_CHECKPOINT)
         rulebook = get_rulebook_for_request(settings.db_path, request_id).rulebook
-        context = _context(conn, request, rulebook)
+        context = _context(conn, request, rulebook, latest_approach=bool(state.criterion_change))
         versions = read_all_records(conn, request_id)
         # G24 V1: after a failed check the After comes from the recorded Actual, never from the AI.
         plain, unread = (
@@ -591,10 +591,9 @@ def confirm_revision(
         tx.request = update_request(conn, request_id, now=now, version=record.version)
         # An enhance request: the safety net goes along to the new version (Phase 9, test 9-44).
         carry_net_forward(conn, old, record, diff, now)
-        tx.say(
-            "assistant",
-            f"Version {record.version} is saved. I will search for reusable code again.",
-        )
+        # G28 C4: a criterion change decides next whether Discover runs, so it promises nothing
+        again = "" if state.criterion_change else " I will search for reusable code again."
+        tx.say("assistant", f"Version {record.version} is saved.{again}")
         tx.set(step=STEP_REQ_DISCOVER, pending_record=None)
         return _save(tx, base_revision)
 
@@ -724,17 +723,22 @@ def _read_context(
         return _context(conn, request, rulebook), request.status
 
 
-def _context(conn: sqlite3.Connection, request: Request, rulebook) -> RefineContext:
+def _context(
+    conn: sqlite3.Connection, request: Request, rulebook, latest_approach: bool = False
+) -> RefineContext:
+    """`latest_approach` (Fix G28): a "Change the criterion" has no accepted approach yet, so the
+    newest saved one is used. Only `revise` passes it, and only for that change."""
     request_id = request.request_id
     record = read_confirmed_record(conn, request_id, request.version)
     if record is None:
         raise RefineError("There is no confirmed request record to refine.")
-    approach_state = read_approach_state(conn, request_id)
-    wanted = approach_state.accepted_approach_version if approach_state else 0
-    approach = next(
-        (v for v in read_approach_versions(conn, request_id) if v.approach_version == wanted),
-        None,
-    )
+    versions = read_approach_versions(conn, request_id)
+    if latest_approach:
+        approach = max(versions, key=lambda v: v.approach_version, default=None)
+    else:
+        approach_state = read_approach_state(conn, request_id)
+        wanted = approach_state.accepted_approach_version if approach_state else 0
+        approach = next((v for v in versions if v.approach_version == wanted), None)
     if approach is None:
         raise RefineError("There is no accepted approach to refine.")
     plan = read_latest_plan(conn, request_id)

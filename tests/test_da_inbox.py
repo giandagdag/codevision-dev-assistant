@@ -3,7 +3,7 @@
 bubble, pills)."""
 
 import ast
-import logging
+import dataclasses
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -116,7 +116,7 @@ def drawable(settings, **kwargs):
 
 @pytest.fixture
 def settings(make_settings):
-    return make_settings(senior_ids=("ann", "bob"), developer_id="ann")
+    return make_settings(senior_ids=("ann", "bob"), admin_ids=("ann", "bob"), developer_id="ann")
 
 
 # --- 10-55 / 10-56: the count, the menu, the banner (plain functions) ---
@@ -165,7 +165,7 @@ def test_10_33_a_senior_sees_the_list_and_anyone_else_the_refusal(settings):
     other = inbox_view(settings, INBOX_PATH, "", "dev-0099")
 
     assert request_id in texts(mine.listing)
-    assert "This page is for capability seniors." in texts(other.listing)
+    assert "You don't have access to this page" in texts(other.listing)  # G29 W-7
     assert request_id not in texts(other.listing)
     assert other.detail == [] and other.target is None
 
@@ -178,12 +178,11 @@ def test_a_senior_in_the_catalog_gets_in_without_the_env_list(make_settings, pub
     assert "capability seniors" not in texts(inbox_view(settings, INBOX_PATH, "", named).listing)
 
 
-def test_10_33_codevision_source_lets_nobody_in_and_logs_the_line(make_settings, caplog):
+def test_10_33_a_senior_who_is_no_admin_gets_the_no_access_card(make_settings):
+    # G29 A-7: the Inbox is Admin only, so DA_SENIOR_SOURCE no longer lets anybody in or logs
     settings = make_settings(senior_source="codevision", senior_ids=("ann",))
-    with caplog.at_level(logging.WARNING):
-        view = inbox_view(settings, INBOX_PATH, "", "ann")
-    assert "capability seniors" in texts(view.listing)
-    assert "Senior access is not configured yet" in caplog.text
+    view = inbox_view(settings, INBOX_PATH, "", "ann")
+    assert "have access" in texts(view.listing)  # G29 W-7: the no-access card
 
 
 def test_other_paths_draw_nothing_and_stay_hidden(settings):
@@ -327,8 +326,10 @@ def test_overrule_take_over_and_close_lines(settings):
 
 
 def test_a_non_senior_cannot_act(settings):
-    with pytest.raises(senior.SeniorActionError, match="capability seniors"):
-        run_senior_action(settings, MODE_TAKE_OVER, {"escalation_id": 1, "revision": 1,
+    # G29 S-2: the acting person is the session's (here developer_id), not the `user` argument
+    stranger = dataclasses.replace(settings, developer_id="dev-0099")
+    with pytest.raises(senior.SeniorActionError, match="The Inbox is for Admins"):
+        run_senior_action(stranger, MODE_TAKE_OVER, {"escalation_id": 1, "revision": 1,
                           "request_id": "CVDA-2026-0001"}, "dev-0099")  # fmt: skip
 
 
@@ -353,13 +354,11 @@ def test_the_work_code_never_reads_the_as_switch(settings, monkeypatch):
         assert '"as"' not in text and "'as'" not in text, path
 
 
-def test_the_home_shell_reads_the_as_switch(settings, monkeypatch):
+def test_the_home_shell_no_longer_has_the_as_switch():
+    # G29 S-5 / Z-4: the pretend-user switch is gone.
     from web import da_home_web_server as shell
 
-    monkeypatch.setattr(shell, "get_settings", lambda: settings)
-    assert shell.as_user("?escalation=3&as=bob") == "bob"
-    assert shell.as_user("?escalation=3") == "ann"
-    assert shell.keep_as("?as=bob") == "&as=bob" and shell.keep_as("") == ""
+    assert not hasattr(shell, "as_user") and not hasattr(shell, "keep_as")
 
 
 # --- the developer side: waiting line, senior bubble, pills ---

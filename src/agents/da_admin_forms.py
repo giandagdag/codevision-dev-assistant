@@ -94,6 +94,29 @@ ADVANCED_LIMIT_FIELDS: tuple[str, ...] = (
 # yes/no field, not a trigger (it is taken out of the trigger rows when the form is saved).
 LOCK_CHAT_SWITCH = "escalation_lock_chat"
 _MODEL_FIELDS = ("generator_model", "tester_model", "tagger_model")
+# Fix G30: the Agent standard card. The on/off switch rides in the trigger switches like the lock
+# switch above and is taken out of them on save. Lists are one item per line; the rest is text.
+AGENT_SWITCH = "agent_standard_on"
+AGENT_LIST_FORM_FIELDS = (
+    "agent_workflow_files",
+    "agent_step_files",
+    "agent_result_keys",
+    "agent_reserved_keys",
+    "agent_required_fields",
+)
+AGENT_TEXT_FORM_FIELDS = (
+    "agent_list_section",
+    "agent_state_class",
+    "agent_build_method",
+    "agent_run_method",
+    "agent_synthesizer",
+    "agent_list_file",
+    "agent_module_field",
+    "agent_class_field",
+    "agent_prereq_field",
+    "agent_enabled_field",
+    "agent_llm_call",
+)
 # Repository and index (Phase 11c): the four editable Policy fields (spec 11).
 REPO_LIST_FIELDS = ("allowed_folders", "workspace_markers")
 REPO_NUMBER_FIELD = "workspace_max_file_kb"
@@ -324,7 +347,16 @@ def _policy_from_build_form(current: Policy, form: dict) -> Policy:
         if LOCK_CHAT_SWITCH in switches:
             data[LOCK_CHAT_SWITCH] = bool(switches.pop(LOCK_CHAT_SWITCH))
             form = {**form, "triggers": switches}
+        if AGENT_SWITCH in switches:
+            data[AGENT_SWITCH] = bool(switches.pop(AGENT_SWITCH))
+            form = {**form, "triggers": switches}
         data["escalation_triggers"] = _trigger_rows(form["triggers"])
+    for name in AGENT_LIST_FORM_FIELDS:
+        if name in form:
+            data[name] = _clean_list(form[name])
+    for name in AGENT_TEXT_FORM_FIELDS:
+        if name in form:
+            data[name] = str(form[name] or "").strip()
     if "zones" in form:
         data["flag_review_zones"] = _zone_rows(form["zones"])
     if "protected_files" in form:

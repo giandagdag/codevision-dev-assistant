@@ -136,6 +136,20 @@ class PendingRepro(_Shape):
     failure: str = ""
 
 
+class CriterionChangeMark(_Shape):
+    """Fix G28 C3: this Refine state is a "Change the criterion" taken from Approach, before any
+    build. (`CriterionChange` above is a diff item; this is the marker.) `prefill` is the text the
+    box starts with."""
+
+    from_status: str  # APPROACH_PROPOSED or READY_TO_BUILD: where Cancel the change goes back to
+    criterion_id: str
+    decision_label: str
+    decision_text: str
+    from_record_version: int = Field(ge=1)
+    approach_version: int = Field(ge=0)
+    prefill: str = ""
+
+
 class RefineState(_Shape):
     """One row per request (da_refine_state). Its own revision, for the stale check (F1)."""
 
@@ -177,6 +191,9 @@ class RefineState(_Shape):
     check_failed: bool = False
     # Fix G10 A9: design advice on the changed parts (shown, never blocks).
     check_advice: list[AdviceItem] = Field(default_factory=list)
+    # Fix G28: set while the request is back in Understand to change one criterion. An old saved
+    # row has no such field and reads None.
+    criterion_change: CriterionChangeMark | None = None
 
 
 class RefineRow(_Shape):

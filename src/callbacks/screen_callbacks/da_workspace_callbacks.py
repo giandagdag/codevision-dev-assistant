@@ -24,6 +24,7 @@ from agents import da_build_runner as build_runner
 from agents import da_enhance_flow as enhance_flow
 from agents import da_refine_flow as refine_flow
 from agents import da_workspace_flow as flow
+from agents.da_request_owner import owner_or_refuse
 from callbacks.screen_callbacks.da_handoff_callbacks import ready_from_facts
 from da_logging import get_logger
 from db_table_functions.da_db import DatabaseBusyError
@@ -114,6 +115,8 @@ def handle_workspace_event(settings, event, ctx, refresh):
     if not event or not ctx:
         raise PreventUpdate
     request_id, revision = ctx["request_id"], ctx["ws_revision"]
+    if not owner_or_refuse(settings, request_id, "handle_workspace_event"):  # G29 R-5
+        raise PreventUpdate
     try:
         return _dispatch(settings, event, request_id, revision, refresh or 0, ctx)
     except ValidationError:
@@ -269,6 +272,8 @@ def finish_workspace_write(settings, report, event, ctx, refresh):
     """Hop 4. The browser ran the job. ONE write. Returns (refresh, message)."""
     if not report or not event or not ctx:
         raise PreventUpdate
+    if not owner_or_refuse(settings, ctx.get("request_id"), "finish_workspace_write"):  # R-5
+        raise PreventUpdate  # also covers _finish_restore_write and _finish_build_write
     try:
         if event.get("kind") == "build_write":
             return _finish_build_write(settings, report, ctx, refresh)

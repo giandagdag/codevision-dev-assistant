@@ -481,6 +481,29 @@ def old_checkpoint_refine_state(request_id: str) -> dict:
     }  # fmt: skip
 
 
+def old_must_fix_on_fyi_rule_request(settings) -> str:
+    """G27 (old-data row): a review saved before G27 holds a Must fix that cites CV-PY-001, a rule
+    now at FYI/Should fix. G27 caps only new findings, so it must read back as saved. Saved with
+    the review insert (the old shape is the same). It is a row of the pack (Gian, issue 191)."""
+    from db_table_functions.db_tbl_da_build import ensure_build_tables
+    from db_table_functions.db_tbl_da_tester import insert_review
+    from pydantic_classes.da_tester_models import Finding, ReviewRecord
+    from tests.da_build_play import ready_with_workspace
+
+    request_id = ready_with_workspace(settings)[0]
+    old = Finding(
+        finding_id="F-1", check=5, severity="must_fix", file="src/a.py", line=3,
+        quote="x = 1", cites="CV-PY-001", message="Old finding.",
+    )  # fmt: skip
+    review = ReviewRecord(
+        request_id=request_id, build_number=1, round=1, review_number=1, findings=[old]
+    )
+    with open_db(settings.db_path) as conn:
+        ensure_build_tables(conn)
+        insert_review(conn, review, T0)
+    return request_id
+
+
 def build_old_data_pack(settings) -> dict[str, str]:
     """Label -> request ID for every request in the pack (rulebook versions are added last)."""
     pack = _requests_of_the_pack(settings)
@@ -498,5 +521,6 @@ def _requests_of_the_pack(settings) -> dict[str, str]:
         "plain_options": plain_option_approach_request(settings),
         "long_snippets": long_snippet_request(settings),
         "missing_kind": missing_kind_request(settings),
+        "must_fix_on_fyi_rule": old_must_fix_on_fyi_rule_request(settings),
         **status_requests(settings),
     }

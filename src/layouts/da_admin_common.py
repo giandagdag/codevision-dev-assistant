@@ -21,6 +21,7 @@ TAB_UI = "ui"
 TAB_CODING = "coding"
 TAB_BUILD = "build"
 TAB_HISTORY = "history"
+TAB_USERS = "users"  # fix G29 A-1: the last tab; its address key is "users"
 
 # (id, label, the phase that builds it). Overview comes first (spec section 3).
 ADMIN_TABS: tuple[tuple[str, str, str], ...] = (
@@ -32,6 +33,7 @@ ADMIN_TABS: tuple[tuple[str, str, str], ...] = (
     (TAB_CODING, "Coding standards", "11b"),
     (TAB_BUILD, "Build and test", "11a"),
     (TAB_HISTORY, "Version history", "11a"),
+    (TAB_USERS, "Users", "G29"),
 )
 
 GOTO_TYPE = "adm-goto"
@@ -184,6 +186,7 @@ def _plain(text: str) -> str:
 CODE_COLUMNS = ("good_example", "bad_example", "code")  # drawn in a code box in the read view
 READONLY = "readonly"  # a cell kind: a disabled input that is still read back like any cell
 PAT_TYPE = "adm-pat"  # id type of the patterns panel and Add modules buttons
+CLEARABLE_COLUMNS = ("named_senior", "backup_senior")  # G29 A-8: an empty senior is allowed
 PATTERNS = "patterns"  # a cell kind: a count chip that opens the patterns side panel
 
 
@@ -316,8 +319,9 @@ def _table_row(
                 )
             elif kind:
                 widget = dmc.Select(
-                    data=kind, value=value or None, id=cell_id, size="xs", searchable=True, **extra
-                )
+                    data=kind, value=value or None, id=cell_id, size="xs", searchable=True,
+                    clearable=col in CLEARABLE_COLUMNS, **extra,
+                )  # fmt: skip
             elif input_height:
                 widget = dmc.Textarea(value=value, id=cell_id, autosize=False, size="xs", **extra)
             else:

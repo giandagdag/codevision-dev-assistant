@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from agents import da_tester_review as tester
+from agents.da_account_cards import pending_count
 from agents.da_escalation_routing import is_admin_user
 from agents.da_senior_access import can_open_inbox
 from configs.da_config import Settings
@@ -106,7 +107,8 @@ def senior_open_count(settings: Settings, user_id: str) -> int:
     """0 for a non-senior, so the menu and the banner stay hidden for developers."""
     if not can_open_inbox(settings, user_id):
         return 0
-    return open_count(_read_rows(settings), user_id)
+    # G29 A-5: an account request waiting for an Admin counts for every Admin
+    return open_count(_read_rows(settings), user_id) + pending_count(settings)
 
 
 def inbox_rows(

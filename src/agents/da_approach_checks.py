@@ -29,6 +29,7 @@ from pydantic_classes.da_approach_models import (
     ApproachReply,
     ApproachState,
     ApproachVersion,
+    Clash,
     GateCheck,
     TestCaseReply,
     TestPlanReply,
@@ -322,6 +323,12 @@ def compute_warnings(
                 f"Touches {zone.name}. A named senior becomes a required reviewer at the "
                 "pull request."
             )
+    # G30 Y6: the shared agent list, when a zone covers it.
+    list_file = normalise_path(policy.agent_list_file).lower()
+    if policy.agent_standard_on and any(
+        normalise_path(i.path).lower() == list_file and i.action == "modify" for i in reply.files
+    ) and any(matches_any(list_file, z.path_patterns) for z in policy.flag_review_zones):
+        warnings.append("Changes the shared agent list. A senior reviews it.")
     # Fix G5 P5: destructive data work is its own zone, whatever the paths are. Added here even if
     # a pinned rulebook has no such zone entry.
     if destructive and DESTRUCTIVE_ZONE not in {zone_key(zone) for zone in zones}:
@@ -421,8 +428,13 @@ def _decision_result(text: str) -> str:
 
 
 def decision_conflicts(record: RequestRecord, approach: ApproachVersion | None) -> list[str]:
-    """One plain sentence per accepted failure criterion whose quoted result differs from the
-    result a "for all failures" style decision names. Plain code, no AI. Decisions are numbered
+    """One plain sentence per clash: see `decision_clashes`."""
+    return [clash.sentence for clash in decision_clashes(record, approach)]
+
+
+def decision_clashes(record: RequestRecord, approach: ApproachVersion | None) -> list[Clash]:
+    """One clash per accepted failure criterion whose quoted result differs from the result a
+    "for all failures" style decision names. Plain code, no AI. Decisions are numbered
     DD-1.. over the Understand decisions first, then the Approach ones.
     Approved by Gian on #175 (Option B): a request whose approach version was saved before G23
     went live (or has no saved date) is never checked, so an old request is not blocked."""
@@ -432,6 +444,7 @@ def decision_conflicts(record: RequestRecord, approach: ApproachVersion | None) 
     # Approach decisions are DD-1.. on every other screen; the Understand ones get their own label
     labelled = [(f"Understand decision {n}", d) for n, d in enumerate(record.decisions, 1)]
     labelled += [(f"DD-{n}", d) for n, d in enumerate(approach.decisions if approach else [], 1)]
+    approach_labels = {label for label, _d in labelled if label.startswith("DD-")}
     found = []
     for label, d in labelled:
         # the trigger words may sit in the question; the result is read from the choice only
@@ -446,8 +459,16 @@ def decision_conflicts(record: RequestRecord, approach: ApproachVersion | None) 
             expected = (quoted.group(1) or quoted.group(2)).strip()
             if expected.lower().rstrip(".") != result.lower().rstrip("."):
                 found.append(
-                    f"{label} says every failure prints {result}, but "
-                    f"{criterion.id} expects '{expected}'."
+                    Clash(
+                        decision_label=label,
+                        decision_text=d.choice,
+                        criterion_id=criterion.id,
+                        from_approach=label in approach_labels,
+                        sentence=(
+                            f"{label} says every failure prints {result}, but "
+                            f"{criterion.id} expects '{expected}'."
+                        ),
+                    )
                 )
     return found
 
@@ -504,6 +525,7 @@ def compute_gate(
     plan: TestPlanVersion | None,
     confirmed_round_record_version: int | None = None,
     net_accepted: bool = False,
+    kept_round_covers_request: bool = False,
 ) -> list[GateCheck]:
     """The 4 checks. A false check carries a plain sentence saying why.
 
@@ -512,7 +534,11 @@ def compute_gate(
 
     `confirmed_round_record_version` is the request version the confirmed Discover round was
     built from (N2). None means the caller has no such round to compare, so only the round
-    numbers are checked."""
+    numbers are checked.
+
+    `kept_round_covers_request` (Fix G28, #192 item 2): a `discover_skipped` audit row links the
+    version of that round to this request version (only criteria changed), so the kept round is
+    not "built from an older version"."""
     checks = []
     ok = approach is not None and approach.record_version == request_version
     checks.append(
@@ -530,6 +556,7 @@ def compute_gate(
     stale_record = (
         confirmed_round_record_version is not None
         and confirmed_round_record_version != request_version
+        and not kept_round_covers_request
     )
     checks.append(
         GateCheck(

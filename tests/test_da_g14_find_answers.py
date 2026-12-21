@@ -81,7 +81,8 @@ def test_a_find_click_draws_the_line_under_the_button_even_with_no_cards(
     name = get_active_version(db_path).rulebook.policy.capabilities[0].name
     action = {"type": "q", "action": "find_related", "uid": 0, "cap": name, "state": ""}
 
-    content = page.run_queue_action(make_settings(admin_ids=(ADMIN,)), action, {}, {}, 1)
+    admin = make_settings(admin_ids=(ADMIN,), developer_id=ADMIN)  # G29: the session user acts
+    content = page.run_queue_action(admin, action, {}, {}, 1)
 
     assert all_text(content).count("Zero, said so.") == 1
     assert FIND_RESULT.get() is None
@@ -94,7 +95,7 @@ def test_a_find_run_with_cards_moves_to_the_review_queue_and_zero_cards_stays(
     monkeypatch.setattr(rebuild, "running_since", lambda: None)
     name = get_active_version(db_path).rulebook.policy.capabilities[0].name
     action = {"type": "q", "action": "find_related", "uid": 0, "cap": name, "state": ""}
-    settings = make_settings(admin_ids=(ADMIN,))
+    settings = make_settings(admin_ids=(ADMIN,), developer_id=ADMIN)
 
     monkeypatch.setattr(page, "_find_related", lambda *_: {"line": "Two.", "cards": 2})
     moved = {}
@@ -129,6 +130,7 @@ def test_a_find_run_with_cards_also_shows_the_line_on_top_of_the_queue(
     name = get_active_version(db_path).rulebook.policy.capabilities[0].name
     action = {"type": "q", "action": "find_related", "uid": 0, "cap": name, "state": ""}
 
-    content = page.run_queue_action(make_settings(admin_ids=(ADMIN,)), action, {}, {}, 1, {})
+    admin = make_settings(admin_ids=(ADMIN,), developer_id=ADMIN)  # G29: the session user acts
+    content = page.run_queue_action(admin, action, {}, {}, 1, {})
 
     assert all_text(content).count("Found two.") == 2  # on top, and under the button

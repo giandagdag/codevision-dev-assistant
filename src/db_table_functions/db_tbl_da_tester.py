@@ -15,6 +15,7 @@ import sqlite3
 from datetime import datetime
 
 from db_table_functions.da_db import to_db_time
+from db_table_functions.db_tbl_da_audit import written_round_limit
 from pydantic_classes.da_tester_models import (
     CheckResult,
     Finding,
@@ -206,7 +207,8 @@ def read_reviews(
         " ORDER BY review_number",
         (request_id, build_number),
     ).fetchall()
-    return [_to_review(conn, row) for row in rows]
+    limit = written_round_limit(conn, request_id, build_number)
+    return [_to_review(conn, row) for row in rows if limit is None or row["round"] <= limit]
 
 
 def unable_review_numbers(conn: sqlite3.Connection, request_id: str) -> list[int]:

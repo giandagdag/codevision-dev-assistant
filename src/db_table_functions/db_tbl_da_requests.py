@@ -90,6 +90,8 @@ def insert_request(
 
     The caller sets up the tables and takes the write lock (begin_write) first.
     """
+    if not developer_id.strip():
+        raise ValueError("A new request needs an owner (developer_id).")
     pinned_version = get_active_version_number(conn)
     if pinned_version is None:
         raise RulebookError(
@@ -132,18 +134,20 @@ def update_request(
     title: str | None = None,
     status: str | None = None,
     version: int | None = None,
+    criterion_change: bool = False,
 ) -> Request:
     """Change a request's title, status or version on the caller's connection, and return it.
 
     A status change must be a move in the spec 3.1 table. Staying on the same status is not a
     move, so it is not checked. The caller writes the matching audit event in the same
-    transaction (rule R6).
+    transaction (rule R6). `criterion_change` (Fix G28) also allows the three "Change the
+    criterion" moves; only agents/da_criterion_change.py passes it.
     """
     current = read_request(conn, request_id)
     if current is None:
         raise RequestNotFoundError(f"Request {request_id} does not exist.")
     if status is not None and status != current.status:
-        check_status_move(current.status, status)
+        check_status_move(current.status, status, criterion_change)
     changes = {"title": title, "status": status, "version": version}
     data = current.model_dump() | {k: v for k, v in changes.items() if v is not None}
     # Built through the model again, so an empty title or version 0 is refused before saving.
@@ -182,11 +186,12 @@ def list_requests(db_path: Path) -> list[Request]:
 
 
 def list_my_requests(db_path: Path, developer_id: str) -> list[Request]:
-    """Return one developer's requests, newest first (for "My recent requests")."""
+    """Return one developer's requests, newest first (for "My recent requests").
+    The LAN ID matches in any letter case (G29 R-1)."""
     with open_db(db_path) as conn:
         ensure_request_tables(conn)
         rows = conn.execute(
-            "SELECT * FROM da_requests WHERE developer_id = ?"
+            "SELECT * FROM da_requests WHERE developer_id = ? COLLATE NOCASE"
             " ORDER BY created_at DESC, request_id DESC",
             (developer_id,),
         ).fetchall()

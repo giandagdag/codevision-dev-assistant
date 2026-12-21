@@ -7,6 +7,8 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
+from da_logging import get_logger
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ENV_FILE = PROJECT_ROOT / ".env"
 
@@ -108,6 +110,17 @@ class Settings:
     # embedder starts a helper process with them. Empty python = the DA's own.
     codevision_src: str = ""
     codevision_python: str = ""
+    # Fix G29 (interim sign-in). The setup code and the key never print (repr=False) and are never
+    # logged. Empty setup code = Admin self-sign-up is off.
+    admin_setup_code: str = field(default="", repr=False)
+    admins_file: Path | None = None
+    session_idle_minutes: int = 30
+    cookie_secure: bool = False
+    secret_key: str = field(default="", repr=False)
+
+
+# Fix G29 (Z-3): people sign in now, so these are no longer read by the app.
+RETIRED_SETTINGS = ("DA_DEVELOPER_ID", "DA_SENIOR_IDS", "DA_SENIOR_SOURCE")
 
 
 def load_settings(
@@ -133,6 +146,11 @@ def load_settings(
             f"DA_LLM_PROVIDER is '{provider}', which is not allowed. "
             f"Use one of: {', '.join(ALLOWED_PROVIDERS)}. Set it in your .env file."
         )
+
+    for name in RETIRED_SETTINGS:
+        if read(name):
+            # The name only, never the value.
+            get_logger("da_config").warning("%s is no longer used: people sign in now.", name)
 
     return Settings(
         llm_provider=provider,
@@ -190,6 +208,13 @@ def load_settings(
         sonar_language=read("DA_SONAR_LANGUAGE", "py"),
         codevision_src=read("DA_CODEVISION_SRC"),
         codevision_python=read("DA_CODEVISION_PYTHON"),
+        admin_setup_code=read("DA_ADMIN_SETUP_CODE"),
+        admins_file=_parse_folder(read("DA_ADMINS_FILE")),
+        session_idle_minutes=_parse_whole_number(
+            "DA_SESSION_IDLE_MINUTES", read("DA_SESSION_IDLE_MINUTES"), 30, 1, 1440
+        ),
+        cookie_secure=read("DA_COOKIE_SECURE", "false").lower() == "true",
+        secret_key=read("DA_SECRET_KEY"),
     )
 
 

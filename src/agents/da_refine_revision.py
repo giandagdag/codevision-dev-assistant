@@ -63,6 +63,10 @@ from pydantic_classes.da_approach_models import CHANGE_LIMIT
 from pydantic_classes.da_models import STATUS_APPROACH_PROPOSED, STATUS_DISCOVERY_CONFIRMED
 from pydantic_classes.da_refine_models import RecordDiff, RefineState
 
+OPEN_DECISION_LINE = (
+    "\nOpen design decision: {label} (\"{text}\") clashed with {criterion}, which the developer "
+    "changed. Do not reuse that answer: raise it again as a design choice."
+)
 FINDINGS_LINE = (
     "Discover ran again on the new version. Check the findings, then press Findings look right."
 )
@@ -157,9 +161,14 @@ def start_revision_approach(
     if plan is None:
         raise RefineError("There is no changed record to plan from.")
     pinned = get_rulebook_for_request(settings.db_path, request_id)
-    context = _context(
-        pinned, snap, decisions=snap.state.decisions, change_text=diff_text(plan.diff)
-    )
+    mark = refine.criterion_change
+    decisions, change_text = snap.state.decisions, diff_text(plan.diff)
+    if mark:  # G28 C5: the clashing decision is asked again, the others are kept
+        decisions = [d for n, d in enumerate(decisions, 1) if f"DD-{n}" != mark.decision_label]
+        change_text += OPEN_DECISION_LINE.format(
+            label=mark.decision_label, criterion=mark.criterion_id, text=mark.decision_text
+        )
+    context = _context(pinned, snap, decisions=decisions, change_text=change_text)
     result = _generate(settings, CHANGE, context, generator)
     with _write_transaction(settings.db_path) as conn:
         state = _load_state(conn, request_id, base_revision)
@@ -174,6 +183,9 @@ def start_revision_approach(
         approach_state = snap.state
         if approach_state.revision != approach_revision:
             raise StaleRevisionError(STALE_MESSAGE)
+        if mark:  # a new Accept and a new test plan are needed
+            approach_state.decisions = decisions
+            approach_state.accepted_approach_version = 0
         version = _new_version(
             snap, pinned, result, CHANGE, snap.approach.approach_version + 1,
             approach_state.decisions, source="revision",
@@ -196,7 +208,7 @@ def start_revision_approach(
         if approach_state.pending_choices:
             turn.say("assistant", _ask_text(approach_state.pending_choices[0]))
         save_approach_state(conn, approach_state, approach_revision, now)
-        tx.set(step=STEP_REQ_PLAN)
+        tx.set(step=STEP_REQ_PLAN, criterion_change=None)
         return save_refine_state(conn, tx.state, base_revision, now)
 
 
