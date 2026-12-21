@@ -102,4 +102,8 @@ This run builds steps 1 to 3 and stops (small-run rule), Next = "builder continu
   Smoke check passed.
 
 ## Code review rounds
-(none yet)
+Round 1: PASS, 0 Must fix. Should fix: (1) Markdown/fence-holding unwrapped file in R4: parked as G33-a in
+`specs/parked-items.md`, the spec fixes R4 as written. (2) Step 4 red-first: not shown, because `git stash` is refused
+here; by reading the old code, `clean_code_reply` only matched a whole-reply fence, so the T6 and judge tests
+return the full text with fences on it and fail. (3) PR body carries the open reading for Gian. FYI items parked
+in G33-a.
