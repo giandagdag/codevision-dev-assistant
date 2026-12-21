@@ -124,7 +124,8 @@ def test_a15_6b_a_launched_worker_closes_the_issue_and_rewrites_next(status_file
     assert tick(status_file, gh, Chief(launch_builder)) == "ran"
     assert gh.closed == [33]
     assert gh.comment_calls == [["issue", "comment", "33", "--body", c.CLOSED_BY_TICK]]
-    assert "- Next: check the builder result (answer to #33 acted on)" in \
+    # A16 N2 wording
+    assert "- Next: check the builder result (#33 closed)" in \
         status_file.read_text(encoding="utf-8")
 
 
