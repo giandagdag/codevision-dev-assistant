@@ -15,7 +15,7 @@ from pydantic_classes.da_rule_conflict_models import Gap, RuleConflict
 TITLE_LIMIT = 80
 TEXT_LIMIT = 1000
 LIST_ITEM_LIMIT = 300
-LIST_LENGTH_LIMIT = 12
+LIST_LENGTH_LIMIT = 20
 HINT_LIMIT = 200
 QUESTION_COUNT = 4
 

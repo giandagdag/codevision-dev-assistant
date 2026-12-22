@@ -185,8 +185,9 @@ def _apply_op(criteria: list[AcceptanceCriterion], op: CriterionOp, number: int)
 def _criteria_problems(
     criteria: list[AcceptanceCriterion], original: list[AcceptanceCriterion]
 ) -> list[str]:
-    """The Phase 2D checks: at most 12, an observable 'then', no repeats. Criteria the revision
-    did not add or change were checked when they were confirmed and are not judged again."""
+    """The Phase 2D checks: at most LIST_LENGTH_LIMIT, an observable 'then', no repeats. Criteria
+    the revision did not add or change were checked when they were confirmed and are not judged
+    again."""
     before = {item.id: item for item in original}
     touched = {item.id for item in criteria if before.get(item.id) != item}
     problems = []

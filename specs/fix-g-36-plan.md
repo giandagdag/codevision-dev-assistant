@@ -232,3 +232,9 @@ to another answer while the call runs.
   (step 5); the design advice sees these decisions where it reads the out-of-scope lines (step 3, adds
   `da_advisor_rules.py` and `da_advisor_agent.py` to the touch list); `_apply_answers` sets the round flag before it
   stores the check (step 7).
+- **Step 1 red first** (`tests/test_da_g36_limits.py`, untouched source): 8 failed, 1 passed. Sample: `List should have at
+  most 12 items after validation, not 20`. (The one that passed is the prompt test: it reads the constant, and
+  prompt and constant still both said 12.) **Green after the change:** all 9 pass.
+- **Step 1 checks:** the eight related test files, `tests/ops` and the `test_da_[g-q]*` batch (1604 passed, 1
+  skipped) are green, ruff clean. The full batches are run at the end of each builder run, not after each step,
+  because one full round takes hours; every step runs all test files that use what it changes.

@@ -25,6 +25,7 @@ from da_logging import get_logger
 from pydantic_classes.da_request_record_models import (
     INTERPRETER_FIELDS,
     LIST_FIELDS,
+    LIST_LENGTH_LIMIT,
     TEXT_FIELDS,
     InterpreterReply,
     RequestRecord,
@@ -124,6 +125,7 @@ def build_prompt(
         "allowed_fields": ", ".join(INTERPRETER_FIELDS),
         "text_fields": ", ".join(TEXT_FIELDS),
         "list_fields": ", ".join(LIST_FIELDS),
+        "list_limit": str(LIST_LENGTH_LIMIT),
     }
     template = PROMPT_FILE.read_text(encoding="utf-8")
     # One pass over the template only, so text inside the answer that looks like a

@@ -28,4 +28,5 @@ Rules:
   person sees when it is refused.
 - "expect" must be something visible, for example a message, a saved value or a rejected file. Not
   "it works".
-- At most 30 cases.
+- At most 30 cases. Cover every criterion once first. Add second and third cases only while the
+  total stays within 30.
