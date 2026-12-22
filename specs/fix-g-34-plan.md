@@ -104,3 +104,11 @@ writes them again at each run) and the stray `specs/parked-items.md.add`.
   `docs/g34-header-1920.png`, `docs/g34-sign-in-1366.png` and `docs/g34-sign-in-no-logos-1366.png`. The
   logos in them are plain grey blocks and the person is made up. The batches of this step are the final
   ones, after code review.
+- **Code review round 1 (22 Dec): PASS, 0 Must fix, 0 Should fix, 3 FYI.** Z5: no behaviour changes that
+  the spec does not name. The FYIs, not changed: `ops/work_queue.json` has an edit in the working copy
+  that is not from this fix (it is in no commit); the UOB logo has no width limit on the sign-in bar; and
+  the header can wrap in a window much narrower than 1366 px. Check the last two with the real logos.
+- **Final batches on ce91765 (all code and docs, G34-7):** `tests/ops` 735 passed; `test_da_a*` 928
+  passed, 1 skipped; `test_da_[b-f]*` 1039 passed, 2 xpassed; `test_da_[g-q]*` 1595 passed, 1 skipped
+  (the G12 safety net is in this one); `test_da_[r-z]*` 1728 passed; `test_d[!a]*` 120 passed. Total 6145
+  passed, 2 skipped, 2 xpassed, 0 failed. Ruff clean, smoke check passed.
