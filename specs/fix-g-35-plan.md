@@ -120,6 +120,10 @@ G35-a), this plan. **Not in any commit:** `docs/g16-card-*.png` (a browser test 
   the docstring example is added to the limits; the pattern is slow only on extreme replies (1.9 s for
   28,000 characters of unclosed glued fences), not changed. The spec asks for one code review, so no
   second round was run on this repair.
+- **Final batches on 36cb435 (all code, G35-4, 23 Dec):** `tests/ops` 735 passed; `test_da_a*` 928 passed, 1
+  skipped; `test_da_[b-f]*` 1068 passed, 2 xpassed; `test_da_[g-q]*` 1595 passed, 1 skipped;
+  `test_da_[r-s]*` 1107 passed; `test_da_[t-z]*` 621 passed; `test_d[!a]*` 120 passed. Total 6174 passed, 2
+  skipped, 2 xpassed, 0 failed. Ruff clean, smoke check passed.
 - Plan review round 1: 1 Must fix (plain Python with a line-start fence in its docstring changed, which
   the spec does not name), fixed in item 6. Both Should fix (bare fence, no block found) and the FYIs taken.
 - Plan review round 2: APPROVED, 0 Must fix. Its Should fix (a blank line after a bare fence) and FYIs taken.
