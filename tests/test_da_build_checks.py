@@ -673,6 +673,11 @@ def test_g35_3_a_fence_that_is_only_mentioned_does_not_open_a_block(before):
     assert checks.clean_code_reply(f"{before}x = 1\n```") == "x = 1\n"
 
 
+@pytest.mark.parametrize("before", ["Done \ud83d", "-" * 10_000], ids=["half emoji", "long line"])
+def test_g35_3_text_that_python_cannot_even_parse_does_not_crash(before):
+    assert checks.clean_code_reply(f"{before}\n```python\nx = 1\n```") == "x = 1\n"
+
+
 def test_g35_3_two_blocks_with_windows_line_endings_do_not_crash():
     text = "```python\r\nold = 0\r\n```\r\nThen:\r\n```python\r\nx = 1\r\n```"
     assert checks.clean_code_reply(text).startswith("old = 0")

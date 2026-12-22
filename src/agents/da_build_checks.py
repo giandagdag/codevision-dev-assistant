@@ -770,8 +770,8 @@ def clean_code_reply(text: str) -> str:
 def _is_python(text: str) -> bool:
     try:
         ast.parse(text)
-    except SyntaxError:
-        return False
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return False  # half an emoji is a ValueError; a very long line of dashes a MemoryError
     return True
 
 

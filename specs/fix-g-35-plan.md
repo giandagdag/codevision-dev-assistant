@@ -87,6 +87,11 @@ G35-a), this plan. **Not in any commit:** `docs/g16-card-*.png` (a browser test 
   left-edge line that ends in an opening fence, is cut to that block. It looks the same as a sentence.
 - From F1: a sentence that ends in a bare fence without meaning it, then a line of text, then a block
   whose fence has no language word: the text between is read as the code. The fences cannot tell.
+- From F1 and "the last block still wins": an extra block glued to a sentence **after** the real code, for
+  example "Run it: ```bash" with a command, is now taken as the answer. Before G35 the real code came back.
+  An extra block whose fence is on its own line was already taken before G35. A later line that only ends
+  in a bare fence, then text and one more fence, does the same.
+- As today: a glued `python` block whose docstring holds a left-edge `python` example gives only the example.
 - As today: an indented sentence (a list item, for example) before a glued fence, and a glued fence with
   Windows line endings, are not read.
 
@@ -102,6 +107,19 @@ G35-a), this plan. **Not in any commit:** `docs/g16-card-*.png` (a browser test 
   `AssertionError: assert 'The empty li...nx = 1\n```\n' == 'x = 1\n'` (T1, the sentence stays in the code).
 - **Green after the change:** the two test files 137 passed; with the G33, code test and judge files 214
   passed. Ruff clean.
+- **Full batches on b936f1c** (22 to 23 Dec): `tests/ops` 735 passed; `test_da_a*` 928 passed, 1 skipped;
+  `test_da_[b-f]*` 1066 passed, 2 xpassed (the 27 new tests are here); `test_da_[g-q]*` 1595 passed, 1
+  skipped (the G12 safety net is in this one); `test_da_[r-s]*` 1107 passed; `test_da_[t-z]*` 621 passed;
+  `test_d[!a]*` 120 passed. Total 6172 passed, 2 skipped, 2 xpassed, 0 failed. Ruff clean, smoke check
+  passed.
+- **Code review round 1 (23 Dec): 1 Must fix, 1 Should fix, 3 FYI.** Must fix: `_is_python` caught only
+  `SyntaxError`, so half an emoji (`UnicodeEncodeError`) or a very long line of dashes (`MemoryError`) in the
+  reply raised an error, where the old reader returned the code. Red first: the new test
+  `test_g35_3_text_that_python_cannot_even_parse_does_not_crash` failed in both cases (2 failed, those two
+  errors); fixed by catching them. Should fix: two more shapes added to the known limits and to G35-a. FYIs:
+  the docstring example is added to the limits; the pattern is slow only on extreme replies (1.9 s for
+  28,000 characters of unclosed glued fences), not changed. The spec asks for one code review, so no
+  second round was run on this repair.
 - Plan review round 1: 1 Must fix (plain Python with a line-start fence in its docstring changed, which
   the spec does not name), fixed in item 6. Both Should fix (bare fence, no block found) and the FYIs taken.
 - Plan review round 2: APPROVED, 0 Must fix. Its Should fix (a blank line after a bare fence) and FYIs taken.
