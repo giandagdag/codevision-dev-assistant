@@ -63,7 +63,9 @@ def rulebook_text(rulebook: Rulebook) -> str:
 
 
 def texts_of(record: RequestRecord) -> dict[str, str]:
-    """The places a conflict can point at: SUMMARY, each AC-n and each DD-n."""
+    """The places a conflict can point at: SUMMARY, each AC-n and each DD-n. A "Not needed" gap
+    saved as a decision (Fix G36 E1) is left out, as an out-of-scope line is. The DD numbers do
+    not move."""
     places = {
         SUMMARY: "\n".join(
             [record.title, record.objective, record.expected_behaviour, *record.functional_flow]
@@ -72,7 +74,8 @@ def texts_of(record: RequestRecord) -> dict[str, str]:
     for item in record.acceptance_criteria:
         places[item.id] = f"{item.given}\n{item.when}\n{item.then}"
     for number, decision in enumerate(record.decisions, 1):
-        places[f"DD-{number}"] = f"{decision.question}\n{decision.choice}"
+        if not decision.gap_not_needed:
+            places[f"DD-{number}"] = f"{decision.question}\n{decision.choice}"
     return places
 
 
@@ -456,7 +459,7 @@ def value_covered(gap: Gap, record: RequestRecord, rulebook: Rulebook) -> bool:
            for n in _NUMBER_IN_TEXT.findall(c.given)):  # fmt: skip
         return True
     shared = (words & _NUMBER_KIND) - {"number", "numeric", "value", "amount", "integer"}
-    for line in [*record.out_of_scope, *rulebook.charter.out_of_scope]:
+    for line in [*record.left_out, *rulebook.charter.out_of_scope]:
         line_words = _stems(line)
         if line_words & _BIG_WORDS and (line_words & words & (shared | {"number", "value"})):
             return True

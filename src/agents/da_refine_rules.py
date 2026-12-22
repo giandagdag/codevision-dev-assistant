@@ -32,7 +32,6 @@ from db_table_functions.db_tbl_da_refine import RefineError
 from pydantic_classes.da_escalation_models import ExceptionAsk
 from pydantic_classes.da_models import STATUS_ESCALATION, STATUS_REVISION
 from pydantic_classes.da_refine_models import RefineState
-from pydantic_classes.da_request_record_models import LIST_LENGTH_LIMIT
 
 KEY_PREFIX = "rc:"  # then the action and the number, for example "rc:use:1"
 ACTIONS = {
@@ -159,10 +158,7 @@ def perform_rule_button(
     elif action == "no":
         gap = _pick(gaps, number, len(conflicts))
         reason = _reason(text, rules.NOT_NEEDED_NEEDS_REASON)
-        if len(record.out_of_scope) >= LIST_LENGTH_LIMIT:
-            raise RefineError(rules.NO_ROOM_MESSAGE)
-        line = rules.not_needed_line(gap, reason)
-        record = record.model_copy(update={"out_of_scope": [*record.out_of_scope, line]})
+        record, _ = rules.with_not_needed(record, gap, reason, now)
         audit = ("gap_not_needed", {"gap": number, "reason": reason})
     elif action != "again":
         raise RefineError("That is not one of the choices.")

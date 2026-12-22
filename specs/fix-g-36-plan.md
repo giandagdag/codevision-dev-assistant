@@ -245,3 +245,8 @@ to another answer while the call runs.
   list: steps 3 to 7 need the same request).
 - **Step 2 checks:** all files named in the step's caller lists plus the g12, g13, g16, g17, g23, g24, g25,
   understand, rule and safety net tests: 802 passed. Ruff clean.
+- **Step 3 red first** (`tests/test_da_g36_not_needed.py`, source of step 2): 8 failed, 2 passed. Sample: `The
+  out-of-scope list is full. Please remove an item first.` in all three places. **Green after the change:** 10
+  passed. Two more files than the touch list, as the plan review asked: `da_advisor_rules.py:174` and
+  `da_advisor_agent.py:50` read the new `RequestRecord.left_out` (out-of-scope lines plus these decisions).
+- **Step 3 checks:** advice, rule, understand, g23, g24, g25, g28, refine and g36 tests: 867 passed. Ruff clean.

@@ -69,7 +69,6 @@ from configs.da_config import Settings
 from db_table_functions.db_tbl_da_understand import UnderstandError
 from pydantic_classes.da_models import STATUS_ESCALATION
 from pydantic_classes.da_request_record_models import (
-    LIST_LENGTH_LIMIT,
     Decision,
     RequestRecord,
     UnderstandSession,
@@ -352,7 +351,7 @@ def _build(
                 record, line, senior = _apply_decision(record, question, answer, now)
             else:
                 record, line, senior = _apply_one(
-                    session, record, question, answer.option, answer.text, trial
+                    session, record, question, answer.option, answer.text, trial, now
                 )
         except UnderstandError as error:
             raise CardProblem(question.key, str(error)) from error
@@ -424,13 +423,15 @@ def _apply_advice(settings, session, record, questions: list[Question], client):
     return record, settled, events, failed
 
 
-def _apply_one(session, record, question: Question, option: str, text: str, trial: bool = False):
+def _apply_one(
+    session, record, question: Question, option: str, text: str, trial: bool, now: datetime
+):
     """(new record, the line for the message, (conflict, reason) when a senior is asked)."""
     if question.kind == ADVICE:  # the record changes later, in _apply_advice (it needs the AI)
         return record, f"{question.key.split(':', 1)[1]} → {option}", None
     if question.kind == CONFLICT:
         return _apply_conflict(session, record, question, option, text)
-    return _apply_gap(session, record, question, option, text, trial)
+    return _apply_gap(session, record, question, option, text, trial, now)
 
 
 def _apply_conflict(session, record, question: Question, option: str, text: str):
@@ -460,7 +461,10 @@ def _apply_conflict(session, record, question: Question, option: str, text: str)
     return record, f"{conflict.criterion} → {option}: {chosen.fix}", None
 
 
-def _apply_gap(session, record, question: Question, option: str, text: str, trial: bool = False):
+def _apply_gap(
+    session, record, question: Question, option: str, text: str, trial: bool = False,
+    now: datetime | None = None,
+):  # fmt: skip
     gap = next((g for g in rules.open_gaps(session) if f"{GAP}:{g.case}" == question.key), None)
     if gap is None:
         raise UnderstandError(NOT_FOUND)
@@ -475,10 +479,7 @@ def _apply_gap(session, record, question: Question, option: str, text: str, tria
     if option == OWN_ANSWER and not rules.is_given_when_then(text):
         option = NOT_NEEDED  # P7-1 fallback: plain words nobody could turn into a criterion
     if option == NOT_NEEDED:
-        if len(record.out_of_scope) >= LIST_LENGTH_LIMIT:
-            raise UnderstandError(rules.NO_ROOM_MESSAGE)
-        line = rules.not_needed_line(gap, text)
-        record = record.model_copy(update={"out_of_scope": [*record.out_of_scope, line]})
+        record, _ = rules.with_not_needed(record, gap, text, now or datetime.now(UTC))
         return record, f"{gap.case} → Not needed: {text}", None
     chosen = gap if option == ADD_CRITERION else replace(gap, suggested_criterion=text)
     covered = rules.duplicate_of(record, chosen.suggested_criterion)

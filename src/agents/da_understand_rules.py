@@ -5,6 +5,7 @@ reads that result: the lines that block Confirm, the buttons, and what a button 
 """
 
 import re
+from datetime import datetime
 
 from agents.da_rule_check_agent import COULD_NOT_RUN
 from agents.da_rule_conflicts import (
@@ -15,10 +16,13 @@ from agents.da_rule_conflicts import (
     same_criterion,
 )
 from pydantic_classes.da_request_record_models import (
+    GAP_QUESTION_PREFIX,
     LIST_ITEM_LIMIT,
     LIST_LENGTH_LIMIT,
+    NOT_NEEDED_LINE,
     AcceptanceCriterion,
     AutoReword,
+    Decision,
     RequestRecord,
     UnderstandSession,
 )
@@ -35,12 +39,10 @@ EXCEPTION_NEEDS_REASON = (
 TRY_AGAIN_OPTION = "Try again"
 ADD_CRITERION_PREFIX = "Add this criterion "  # then the gap's number
 NOT_NEEDED_PREFIX = "Not needed "  # then the number; the box holds the reason
-NOT_NEEDED_LINE = "Not needed: "
 NOT_NEEDED_NEEDS_REASON = (
     f"Type the reason in the box first (at least {EXCEPTION_MIN_CHARS} characters), "
     "then press Not needed."
 )
-NO_ROOM_MESSAGE = "The out-of-scope list is full. Please remove an item first."
 NO_CRITERION_MESSAGE = "This gap has no usable criterion. Please change it yourself."
 FULL_LIST_MESSAGE = (  # Fix G36 B1
     f"The acceptance criteria list is full ({LIST_LENGTH_LIMIT} of {LIST_LENGTH_LIMIT}). "
@@ -212,6 +214,23 @@ def with_gap_criterion(record: RequestRecord, gap: Gap) -> RequestRecord:
 def not_needed_line(gap: Gap, reason: str) -> str:
     """The out-of-scope line that records a gap the developer says is not needed."""
     return f"{NOT_NEEDED_LINE}{gap.case}: {reason}"[:LIST_ITEM_LIMIT]
+
+
+def with_not_needed(
+    record: RequestRecord, gap: Gap, reason: str, now: datetime
+) -> tuple[RequestRecord, str]:
+    """Fix G36 E1: the record that says this gap is not needed, and the field that changed. An
+    out-of-scope line, or a decision when that list is full, so the answer is never refused."""
+    if len(record.out_of_scope) < LIST_LENGTH_LIMIT:
+        lines = [*record.out_of_scope, not_needed_line(gap, reason)]
+        return record.model_copy(update={"out_of_scope": lines}), "out_of_scope"
+    decision = Decision(
+        # the case comes first: the next check finds the answered gap by it
+        question=f"{GAP_QUESTION_PREFIX}{gap.case}: {gap.question}"[:LIST_ITEM_LIMIT],
+        choice=f"{NOT_NEEDED_LINE}{reason}"[:LIST_ITEM_LIMIT],
+        decided_at=now,
+    )
+    return record.model_copy(update={"decisions": [*record.decisions, decision]}), "decisions"
 
 
 def with_wording(record: RequestRecord, conflict: RuleConflict) -> tuple[RequestRecord, str]:

@@ -118,7 +118,6 @@ from pydantic_classes.da_models import (
     display_status,
 )
 from pydantic_classes.da_request_record_models import (
-    LIST_LENGTH_LIMIT,
     QUESTION_COUNT,
     TEXT_LIMIT,
     AssumedCase,
@@ -1876,7 +1875,8 @@ def gap_not_needed(
     now: datetime | None = None,
 ) -> UnderstandView:
     """Fix G9 F1c: the developer says a gap is not needed (the box holds the reason). It is
-    recorded as an out-of-scope line, so the check never asks about it again."""
+    recorded as an out-of-scope line (a decision when that list is full), so the check never asks
+    about it again."""
     now = now or datetime.now(UTC)
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         session = turn.session
@@ -1889,15 +1889,10 @@ def gap_not_needed(
         if len(text) < rules.EXCEPTION_MIN_CHARS:
             raise UnderstandError(rules.NOT_NEEDED_NEEDS_REASON)
         text = _accept_developer_text(text)
-        line = rules.not_needed_line(gap, text)
-        if len(session.record.out_of_scope) >= LIST_LENGTH_LIMIT:
-            raise UnderstandError(rules.NO_ROOM_MESSAGE)
         turn.say("developer", f"{option}: {text}")
-        session.record = session.record.model_copy(
-            update={"out_of_scope": [*session.record.out_of_scope, line]}
-        )
+        session.record, field = rules.with_not_needed(session.record, gap, text, now)
         session.gaps = [g for g in session.gaps if g != gap]
-        session.last_changed_fields = ["out_of_scope"]
+        session.last_changed_fields = [field]
         number = option.removeprefix(rules.NOT_NEEDED_PREFIX)
         turn.audit("developer", "gap_not_needed", {"gap": number, "reason": text})
         _run_gate(turn)
