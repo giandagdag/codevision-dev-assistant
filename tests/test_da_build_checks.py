@@ -607,6 +607,77 @@ def test_clean_code_reply_leaves_edit_blocks_next_to_a_fence_alone():
     assert checks.clean_code_reply(text).startswith("Note:")
 
 
+# Fix G35: an opening fence glued to the end of a sentence (made-up replies).
+SENTENCE = "The empty list needs its own check — here is the file"
+GLUED = [f"{SENTENCE}:```python\n", f"{SENTENCE}:```\n", f"{SENTENCE}: ```python\n"]
+
+
+@pytest.mark.parametrize("opening", GLUED)
+@pytest.mark.parametrize("after", ["", "\nThat covers every case — done."])
+def test_g35_1_a_fence_glued_to_a_sentence_gives_only_the_code(opening, after):
+    """T1 and T2."""
+    assert checks.clean_code_reply(f"{opening}x = 1\n```{after}") == "x = 1\n"
+
+
+@pytest.mark.parametrize("opening", GLUED)
+def test_g35_2_a_glued_final_block_wins_over_a_draft(opening):
+    """T3: today the old draft came back with no error."""
+    text = f"First try:\n```python\nold = 0\n```\n{opening}x = 1\n```\nDone."
+    assert checks.clean_code_reply(text) == "x = 1\n"
+
+
+@pytest.mark.parametrize("opening", [*GLUED, f"{SENTENCE}:\n```python\n"])
+def test_g35_2_the_last_of_two_blocks_wins_when_the_first_is_at_the_top(opening):
+    """T4."""
+    assert checks.clean_code_reply(f"```python\nold = 0\n```\n{opening}x = 1\n```") == "x = 1\n"
+
+
+def test_g35_3_a_whole_fenced_file_with_a_fenced_example_stays_complete():
+    """T5."""
+    code = '"""Reads a list.\n\n```python\nread([])\n```\n"""\n\ndef read(rows):\n    return rows\n'
+    assert checks.clean_code_reply(f"```python\n{code}```") == code
+
+
+def test_g35_3_cut_off_and_edit_block_replies_are_read_as_before():
+    """T6."""
+    for text in ("```python\nx = 1", f"{SENTENCE}: ```python\nx = 1"):
+        assert checks.clean_code_reply(text) == text + "\n"
+    edit = "<<<<<<< FIND\n{0}\n=======\nnew\n>>>>>>> REPLACE"
+    two = f"```\n{edit.format('a')}\n```\n{SENTENCE}: ```\n{edit.format('b')}\n```"
+    assert [e.find for e in checks.parse_edit_blocks(two)] == ["a", "b"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'def f():\n    """Example:\n\n    ```python\n    f()\n    ```\n    """\n',
+        '"""Reply shape: ```json\n{}\n```\n"""\nx = 1\n',
+        "prompt: |\n  Reply with ```json\n  {}\n  ```\nname: demo\n",
+    ],
+)
+def test_g35_3_a_file_with_no_outer_fence_is_not_cut_to_its_example(text):
+    assert checks.clean_code_reply(text) == text
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "I will call ```read(rows)```\n```python\n",
+        "I must end with ```\n```python\n",
+        "I must end with ```\n\n```\n",
+        "I must end with ```\n```\n",
+        "I must end with ```\nSo here it is:\n```python\n",
+    ],
+)
+def test_g35_3_a_fence_that_is_only_mentioned_does_not_open_a_block(before):
+    assert checks.clean_code_reply(f"{before}x = 1\n```") == "x = 1\n"
+
+
+def test_g35_3_two_blocks_with_windows_line_endings_do_not_crash():
+    text = "```python\r\nold = 0\r\n```\r\nThen:\r\n```python\r\nx = 1\r\n```"
+    assert checks.clean_code_reply(text).startswith("old = 0")
+
+
 def test_parse_edit_blocks_reads_every_block_and_allows_an_empty_replacement():
     reply = (
         "Here you go:\n"

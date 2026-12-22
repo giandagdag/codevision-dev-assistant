@@ -272,6 +272,21 @@ def test_a_code_fence_and_a_think_block_around_the_code_are_removed(context):
     assert result.value.text == "x = 1\n"
 
 
+@pytest.mark.parametrize("fence", ["```python", "```", " ```python"])
+def test_g35_1_a_fence_glued_to_a_sentence_is_accepted_on_the_first_try(
+    fake_client, context, fake_contract, fence
+):
+    """T7: made-up text around the fake provider's own test file."""
+    tests = agent.write_tests(fake_client, context, fake_contract).value
+    opening = f"One method per case — here is the file:{fence}\n"
+
+    written = agent.write_tests(StubClient(f"{opening}{tests}```"), context, fake_contract)
+    code = agent.write_code(StubClient(f"{opening}x = 1\n```"), context, "prompt", "create")
+
+    assert (written.ok, written.attempts, written.value) == (True, 1, tests)
+    assert (code.ok, code.attempts, code.value.text) == (True, 1, "x = 1\n")
+
+
 def test_an_empty_reply_is_retried_once_with_a_note_then_gives_up(context):
     stub = StubClient("   ", "")
 

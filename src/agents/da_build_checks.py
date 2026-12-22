@@ -733,23 +733,46 @@ def apply_edits(
 # --- reading the Generator's replies (plan P6, refined in step 7) ---
 
 _CODE_FENCE = re.compile(r"^```[A-Za-z]*\s*\n(.*?)\n?```$", re.DOTALL)
-_CODE_FENCE_ANY = re.compile(r"^```[A-Za-z]*[ \t]*\n(.*?)\n?```[ \t]*$", re.DOTALL | re.MULTILINE)
+_FENCED_BLOCK = r"```[A-Za-z]*[ \t]*\n(.*?)\n?```[ \t]*$"
+_CODE_FENCE_LINE = re.compile("^" + _FENCED_BLOCK, re.DOTALL | re.MULTILINE)
+# G35: a sentence in front of the opening fence. It starts at the left edge (an example inside a
+# docstring is indented), holds no other fence, and the next fence must not be an opening one
+# (then the sentence only mentioned a fence).
+_SENTENCE = (
+    r"(?!\s)(?:(?!```)[^\n])+"
+    r"(?!```[A-Za-z]*[ \t]*\n(?:\s*```|(?:(?!```).)*^```[A-Za-z]))"
+)
+_CODE_FENCE_ANY = re.compile(f"^(?:{_SENTENCE})?{_FENCED_BLOCK}", re.DOTALL | re.MULTILINE)
 _EDIT_BLOCK = re.compile(r"<<<<<<< FIND\n(.*?)\n=======\n(.*?)\n?>>>>>>> REPLACE", re.DOTALL)
 
 
 def clean_code_reply(text: str) -> str:
-    """The reply as plain code: a leading think block and a whole-reply code fence are removed.
-    Empty text stays empty."""
-    cleaned = strip_think_block(text).strip()
-    fenced = _CODE_FENCE.match(cleaned)
-    if fenced:
-        cleaned = fenced.group(1).strip("\n")
-    elif "<<<<<<< FIND" not in cleaned:
+    """The reply as plain code: a leading think block, a whole-reply code fence and text around the
+    last code fence are removed. Empty text stays empty."""
+    reply = strip_think_block(text).strip()
+    fenced = _CODE_FENCE.match(reply)
+    code = fenced.group(1).strip("\n") if fenced else reply
+    blocks = []
+    if "<<<<<<< FIND" in reply:
+        pass  # edit blocks are read as they are
+    elif not fenced:
         # Thinking-out-loud replies: text around a fence means the last fence is the answer.
-        blocks = _CODE_FENCE_ANY.findall(cleaned)
-        if blocks:
-            cleaned = blocks[-1].strip("\n")
-    return cleaned + "\n" if cleaned else ""
+        # Plain Python may end a docstring line with a fence, so there a sentence never counts.
+        pattern = _CODE_FENCE_LINE if _is_python(code) else _CODE_FENCE_ANY
+        blocks = pattern.findall(reply)
+    elif re.search("^```", code, re.MULTILINE) and not _is_python(code):
+        blocks = _CODE_FENCE_ANY.findall(reply)  # G35: two blocks, the first at the very top
+    if blocks:
+        code = blocks[-1].strip("\n")
+    return code + "\n" if code else ""
+
+
+def _is_python(text: str) -> bool:
+    try:
+        ast.parse(text)
+    except SyntaxError:
+        return False
+    return True
 
 
 def parse_edit_blocks(text: str) -> list[FileEdit]:

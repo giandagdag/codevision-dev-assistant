@@ -55,9 +55,9 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-- Fix G34 (logos in the header and on the sign-in pages): in progress, branch `phase-g-fix-34`.
+- Fix G35 (read a code fence glued to a sentence): in progress, branch `phase-g-fix-35`.
+- Fix G34 (logos in the header and on the sign-in pages): merged, PR #217.
 - Fix G32 (sign-in follow-ups): merged, PR #215.
-- Fix G33 (read AI replies that think out loud): merged, PR #209.
 "Review my code" (10b in the spec) comes later.
 Phases 10 (Handoff, Escalations inbox) and 11 (Admin console) are in `specs/redesign-2026-10-31.md`.
 
