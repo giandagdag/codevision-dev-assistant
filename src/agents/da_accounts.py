@@ -35,6 +35,7 @@ MAX_REASON_LENGTH = 200
 SINGAPORE = timezone(timedelta(hours=8), "SGT")
 
 PENDING, ACTIVE, REJECTED, DISABLED = "pending", "active", "rejected", "disabled"
+AUTO_ACTIVATED = "sign-in (Admin list)"  # decided_by of an account turned active at sign-in (G32)
 
 # The same text for an unknown LAN ID and a wrong password (S-6). Never says which one was wrong.
 WRONG_MESSAGE = "That LAN ID or password is not right. {left} tries left before the account locks."
@@ -176,6 +177,8 @@ def check_sign_in(
             )
         if not check_password_hash(row["password_hash"], password):
             return _wrong_password(conn, row, moment)
+        if row["status"] == PENDING and _turn_active_on_admin_list(settings, conn, row, moment):
+            row = get_account(conn, lan_id)
         if row["status"] != ACTIVE:
             return _not_active(row)
         update_account(conn, lan_id, {
@@ -186,6 +189,21 @@ def check_sign_in(
             session_version=row["session_version"],
             must_change_password=bool(row["must_change_password"]),
         )
+
+
+def _turn_active_on_admin_list(settings: Settings, conn, row, moment: datetime) -> bool:
+    """G32 F1: a pending account on the Admin list, after a right password, turns active. Only the
+    pending status moves (rejected and disabled never do); a lost race changes nothing."""
+    lan_id = row["lan_id"]
+    if not is_on_admin_list(settings, lan_id):
+        return False
+    changes = {"status": ACTIVE, "reject_reason": "", "decided_by": AUTO_ACTIVATED,
+               "decided_at": to_db_time(moment)}
+    if not update_account_if_status(conn, lan_id, PENDING, changes):
+        return False
+    text = f"{lan_id} turned active at sign-in: on the Admin list"
+    _audit("account_auto_activated", lan_id, text, row["full_name"])
+    return True
 
 
 def _wrong_password(conn, row, moment: datetime) -> SignInResult:
