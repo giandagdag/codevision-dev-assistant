@@ -441,6 +441,17 @@ _BIG_DEFAULT = 100  # a gap about a "very large number" with no example: this or
 _NUMBER_IN_TEXT = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?")
 
 
+_THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}\b)")
+
+
+def values_in(text: str) -> set[str]:
+    """Fix G36 C3a: every number (10.0 = 10, 1,000 = 1000) and every quoted value in the text."""
+    found = _NUMBER_IN_TEXT.findall(_THOUSANDS.sub("", text))
+    # "f" writes 30 and not 3E+1: the AI is told which value it lost
+    numbers = {format(Decimal(n).normalize(), "f") for n in found}
+    return numbers | {m.group()[1:-1].strip() for m in _RESULT_QUOTE.finditer(text)}
+
+
 def _stems(text: str) -> set[str]:
     found = re.findall(r"[a-z]+", text.lower())
     return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in found}

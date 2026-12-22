@@ -269,3 +269,11 @@ to another answer while the call runs.
 - **Step 4 checks:** `tests/test_da_g36_full_list.py` is new (T2, T3, T6 second half, T7, T8, RX-n); this is new
   behaviour, so there is no red-first run. The f1, question popup, understand, g13, g16, g17, g23, g24, g25, g36,
   rule, record model and advice tests: 598 passed. Ruff clean.
+- **Step 5, how it was built where the plan left room.** `propose_merge` also takes the request ID, for the
+  rejected-reply log. When he picked a criterion, only that one is sent to the AI. The number check is the new
+  `values_in` in `da_rule_conflicts.py` (10.0 = 10, and 1,000 = 1000). Three files more than the touch list: that one,
+  `da_fake_onprem_server.py` (the pretend work server answers the new prompt with the scripted reply) and its test,
+  which lists every scripted step. No existing function changed, so there are no callers to check.
+- **Step 5 checks:** `tests/test_da_g36_merge.py` is new (T3a engine side). Its first run found one real mistake: the
+  retry note named a lost 30 as "3E+1", which the AI could not have understood; fixed. With the pretend server, rule
+  conflict and Understand agent tests all green. Ruff clean.

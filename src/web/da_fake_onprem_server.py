@@ -45,6 +45,7 @@ from agents.da_enhance_agent import (  # noqa: E402
     NET_MARKER,
     TODAY_MARKER,
 )
+from agents.da_merge_criteria import MARKER as MERGE_MARKER  # noqa: E402
 from agents.da_refine_agent import (  # noqa: E402
     LANE_MARKER,
     OWN_TEST_MARKER,
@@ -172,6 +173,8 @@ def reply_text(prompt: str, mode: str) -> str:
         return ScriptedUnderstandClient("advisor").complete(prompt).text
     if prompt.startswith(REWORD_MARKER):
         return ScriptedUnderstandClient("advice_reword").complete(prompt).text
+    if prompt.startswith(MERGE_MARKER):  # Fix G36
+        return ScriptedUnderstandClient("merge_criteria").complete(prompt).text
     approach = _approach_reply(prompt, mode)
     if approach is not None:
         # bad-json is bad on every try here, as in Discover, so the failure paths can be seen.

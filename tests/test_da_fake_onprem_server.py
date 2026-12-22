@@ -98,7 +98,10 @@ def test_every_script_step_is_reached_by_its_own_prompt(seed_rulebook, make_sett
     # "rule_check" (Fix G9) is its own prompt too, with no question line.
     # "advisor" (Fix G10) is its own prompt too.
     # "advice_reword" (Fix G10 step 8) is its own prompt too.
-    skipped = ("_about", "assumptions", "rule_check", "advisor", "advice_reword")
+    # "merge_criteria" (Fix G36) is its own prompt too (checked in test_da_g36_merge.py).
+    skipped = (
+        "_about", "assumptions", "rule_check", "advisor", "advice_reword", "merge_criteria"
+    )  # fmt: skip
     assert set(SCRIPT_STEPS.values()) == {k for k in script if k not in skipped}
 
 
