@@ -18,7 +18,7 @@ from db_table_functions.db_tbl_da_build import ensure_build_tables, read_build_s
 from db_table_functions.db_tbl_da_escalation import (
     list_escalations,
     read_escalation,
-    read_escalations,
+    read_newest_escalations,
 )
 from db_table_functions.db_tbl_da_requests import read_request
 from db_table_functions.db_tbl_da_rulebook import ensure_rulebook_tables
@@ -191,23 +191,16 @@ def open_finding_options(settings: Settings, request_id: str) -> list[dict[str, 
 def pill_notes(settings: Settings, request_ids: list[str]) -> dict[str, str]:
     """Extra words for the status pill in My recent requests: "with <label>" while a row is
     open, "Closed by senior" after an abandon. Requests without a note are left out."""
-    notes: dict[str, str] = {}
     with open_db(settings.db_path) as conn:
         ensure_rulebook_tables(conn)
         ensure_understand_tables(conn)
         ensure_build_tables(conn)
-        conn.execute("BEGIN")
-        for request_id in request_ids:
-            note = _note_for(read_escalations(conn, request_id))
-            if note:
-                notes[request_id] = note
-    return notes
+        newest = read_newest_escalations(conn, request_ids)  # one read for all rows (G32 V2)
+    notes = {request_id: _note_for(row) for request_id, row in newest.items()}
+    return {request_id: note for request_id, note in notes.items() if note}
 
 
-def _note_for(rows: list[EscalationRow]) -> str:
-    if not rows:
-        return ""
-    newest = rows[-1]
+def _note_for(newest: EscalationRow) -> str:
     if newest.outcome == "abandoned":
         return CLOSED_BY_SENIOR
     if newest.outcome == "open":

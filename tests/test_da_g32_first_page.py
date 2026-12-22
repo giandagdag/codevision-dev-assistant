@@ -29,8 +29,10 @@ CHILD = Path(__file__).with_name("da_first_page_child.py")
 
 
 @pytest.fixture
-def open_in_fresh_process(tmp_path, db_path, make_settings, published_rulebook):
+def open_in_fresh_process(tmp_path, db_path, make_settings, published_rulebook, monkeypatch):
     """Start the app in a new process, sign ADM001 in and open one address."""
+    # Also for this process: the account request below writes to the audit file in that folder.
+    monkeypatch.setenv("DA_CODE_INDEX_DIR", str(tmp_path / "index"))
     admins = tmp_path / "da_admins.json"
     admins.write_text(json.dumps([{"lan_id": "ADM001", "name": "Ada Min"}]), encoding="utf-8")
     da_accounts.request_account(  # pending; being on the Admin list makes it active at sign-in
