@@ -621,7 +621,8 @@ pill shows the step (`e_find` to `s_accepted`).
   list when it next signs in with the right password, it turns active as Admin (audit
   `account_auto_activated`).
 - An account that asks when its LAN ID is already on the list, without the right setup code, stays
-  pending until an Admin approves it.
+  pending until an Admin approves it. The same goes for a request made while the file exists but
+  cannot be read.
 - Without the file, `DA_ADMIN_IDS` is the Admin list.
 
 ## How Phase 11a works
