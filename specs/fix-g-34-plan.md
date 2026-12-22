@@ -95,3 +95,6 @@ writes them again at each run) and the stray `specs/parked-items.md.add`.
 ## Results
 - Plan review: round 1 found 1 Must fix (full batches after every step), fixed. Round 2: approved, 0
   Must fix. Its FYI is taken: the browser test also checks that the divider has a height.
+- Step 1 DONE (e8804ee). 8 new tests pass, ruff clean. Batches after the step, in the order of the Z1
+  list: 735; 928 and 1 skipped; 1039 and 2 xpassed; 1578 and 1 skipped; 1728; 120. Total 6128 passed,
+  0 failed.

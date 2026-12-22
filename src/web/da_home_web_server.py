@@ -63,6 +63,7 @@ from layouts.da_inbox_page import (  # noqa: E402
     inbox_shell,
 )
 from styles import da_styles  # noqa: E402
+from web.da_brand import CODEVISION_LOGO, UOB_LOGO, logo_image  # noqa: E402
 from web.da_charter_map_route import register_charter_map_route  # noqa: E402
 from web.da_part_boundary import add_boundary  # noqa: E402
 from web.da_sign_in import form_token, install_sign_in  # noqa: E402
@@ -220,15 +221,20 @@ def _user_block(user: dict | None):
 
 
 def _header(user: dict | None = None) -> dmc.Group:
+    """CodeVision logo and title on the left; profile block, divider and UOB logo on the right
+    (G34). A missing logo file: the text "CODEVISION", and no divider or UOB logo."""
+    codevision, uob = logo_image(CODEVISION_LOGO), logo_image(UOB_LOGO)
+    title = dmc.Text("CODEVISION", fw=800, size="lg", c=da_styles.NAVY)
+    if codevision:
+        title = html.Img(src=codevision, alt="CodeVision", style={"height": 32})
+    right = _user_block(user)
+    if uob:
+        logo = html.Img(src=uob, alt="UOB", style={"height": 28})
+        right = dmc.Group([right, dmc.Divider(orientation="vertical"), logo], wrap="nowrap")
     return dmc.Group(
         [
-            dmc.Group(
-                [
-                    dmc.Text("CODEVISION", fw=800, size="lg", c=da_styles.NAVY),
-                    dmc.Text("Developer Assistant", c=da_styles.MUTED),
-                ]
-            ),
-            _user_block(user),
+            dmc.Group([title, dmc.Text("Developer Assistant", c=da_styles.MUTED)]),
+            right,
         ],
         justify="space-between",
         h="100%",
