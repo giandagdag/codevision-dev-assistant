@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from agents import da_understand_advice as advice
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION, consumer_from_text
 from agents.da_rule_conflicts import (
+    LIMIT_CASE,
     LOGIC,
     OUTPUT_RULE,
     TWO_RESULTS_LINE,
@@ -21,11 +22,17 @@ from agents.da_rule_conflicts import (
 )
 from agents.da_understand_rules import (
     EXCEPTION_MIN_CHARS,
+    FULL_LIST_MESSAGE,
     open_conflicts,
     open_gaps,
 )
 from da_logging import get_logger
-from pydantic_classes.da_request_record_models import QuestionAnswer, UnderstandSession
+from pydantic_classes.da_request_record_models import (
+    LIST_LENGTH_LIMIT,
+    AcceptanceCriterion,
+    QuestionAnswer,
+    UnderstandSession,
+)
 
 logger = get_logger(__name__)
 
@@ -39,6 +46,11 @@ USE_ALTERNATIVE_PREFIX = "Use an installed alternative: "
 PACKAGE = "package"
 NOT_NEEDED = "Not needed"
 OWN_ANSWER = "My own answer"
+# Fix G36 C2/C3: the two answers of a gap card when the criteria list is full
+REPLACE_CRITERION = "Replace a criterion"
+MERGE_CRITERION = "Merge with a criterion"
+PICK_OPTIONS = (REPLACE_CRITERION, MERGE_CRITERION)
+FULL_LIST_LINE = f"The list is full ({LIST_LENGTH_LIMIT} of {LIST_LENGTH_LIMIT})."
 REASON_TOO_SHORT = f"Please type a reason of at least {EXCEPTION_MIN_CHARS} characters."
 OWN_ANSWER_EMPTY = "Please type your own answer."
 NO_OPTION = "Please choose one of the options."
@@ -73,6 +85,8 @@ class Question:
     detail: str = ""  # the suggested wording or criterion, shown under the question
     case: str = ""  # gaps: the case, remembered once answered (Q6)
     impact: str = ""  # G17 A2: what the answer changes, drawn small under the question
+    full_list: bool = False  # G36 C1: a gap card with no room left for a new criterion
+    picks: tuple[AcceptanceCriterion, ...] = ()  # G36 C5: the criteria Replace and Merge may take
 
 
 def open_questions(session: UnderstandSession) -> list[Question]:
@@ -256,6 +270,20 @@ def _gap_question(gap) -> Question:
     )  # fmt: skip
 
 
+def full_list_question(question: Question) -> Question:
+    """Fix G36 C1: the gap card when the criteria list is full. Nothing can be added, so it offers
+    Replace and Merge (when there is a criterion to pick) and nothing is recommended. The
+    limit-value gap keeps My own answer: that one goes into the inputs."""
+    kept = [
+        o for o in question.options
+        if o.label != ADD_CRITERION and (not o.own or question.case == LIMIT_CASE)
+    ]  # fmt: skip
+    extra = [Option(label) for label in PICK_OPTIONS] if question.picks else []
+    return replace(
+        question, options=(*extra, *kept), impact=FULL_LIST_LINE, full_list=True
+    )
+
+
 def _decision_question(session: UnderstandSession, decision) -> Question:
     choices = [
         c for c in decision.options if c != HELP_CHOICE
@@ -282,7 +310,9 @@ def answer_problem(question: Question, option: str, text: str) -> str:
     """ "" when the answer is complete, else a plain sentence saying what is missing."""
     chosen = next((o for o in question.options if o.label == option), None)
     if chosen is None:
-        return NO_OPTION
+        # an old screen can still send Add or My own answer: say the real reason (G36 B1)
+        full = question.full_list and option in (ADD_CRITERION, OWN_ANSWER)
+        return FULL_LIST_MESSAGE if full else NO_OPTION
     if chosen.needs_reason and len(text.strip()) < EXCEPTION_MIN_CHARS:
         return REASON_TOO_SHORT
     if chosen.own and not text.strip():
@@ -290,14 +320,18 @@ def answer_problem(question: Question, option: str, text: str) -> str:
     return ""
 
 
-def save_answer(session: UnderstandSession, question: Question, option: str, text: str) -> str:
+def save_answer(
+    session: UnderstandSession, question: Question, option: str, text: str, pick: str = ""
+) -> str:
     """Keep one answer per question (a new answer replaces the old one). Returns the problem, or
-    "" when saved. An answered gap is also remembered for later rule checks (Q6)."""
+    "" when saved. An answered gap is also remembered for later rule checks (Q6). `pick` is the ID
+    of the criterion to replace or merge with (G36 C8)."""
     problem = answer_problem(question, option, text)
     if problem:
         return problem
     kept = [a for a in session.question_answers if a.key != question.key]
-    new = QuestionAnswer(key=question.key, option=option, text=text.strip())
+    picked = pick if option in PICK_OPTIONS else ""
+    new = QuestionAnswer(key=question.key, option=option, text=text.strip(), criterion=picked)
     session.question_answers = [*kept, new]
     helped = option == NEED_HELP  # help leaves the question open, so the gap is not answered
     new_gap = question.kind == GAP and question.case and question.case not in session.answered_gaps

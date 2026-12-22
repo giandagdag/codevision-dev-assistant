@@ -259,3 +259,13 @@ to another answer while the call runs.
   code: the pretend server answers 401 before it reads the request body (`da_fake_onprem_server.py:216`), so Windows
   sometimes resets the connection and the client tries again. Not fixed here (surgical changes); to be parked
   as G36-b in step 7.
+- **Step 4, how it was built where the plan left room.** `Question` got two fields, `full_list` and `picks`. The line
+  "The list is full (20 of 20)." uses the existing small line under the question (`impact`). An old screen that still
+  sends "Add the suggested criterion" on a full card gets the full-list message, not "Please choose one of the
+  options". A criterion named by a design-advice answer on an earlier card is not in `picks` either: Switch writes
+  its new wording at Finish, after the gap answers, so it would overwrite the new text. A Replace or Merge that was
+  saved while the list was full still counts when an earlier answer is changed and there is room again.
+  `_apply_one` now takes the whole answer; its callers are `_build` and `card_questions`, both in the same file.
+- **Step 4 checks:** `tests/test_da_g36_full_list.py` is new (T2, T3, T6 second half, T7, T8, RX-n); this is new
+  behaviour, so there is no red-first run. The f1, question popup, understand, g13, g16, g17, g23, g24, g25, g36,
+  rule, record model and advice tests: 598 passed. Ruff clean.

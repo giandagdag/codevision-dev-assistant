@@ -5,16 +5,19 @@ reads that result: the lines that block Confirm, the buttons, and what a button 
 """
 
 import re
+from collections.abc import Sequence
 from datetime import datetime
 
 from agents.da_rule_check_agent import COULD_NOT_RUN
 from agents.da_rule_conflicts import (
     LOGIC,
     SUMMARY,
+    is_either_or,
     is_pure_reword,
     record_fingerprint,
     same_criterion,
 )
+from agents.da_understand_checks import is_vague_then
 from pydantic_classes.da_request_record_models import (
     GAP_QUESTION_PREFIX,
     LIST_ITEM_LIMIT,
@@ -22,6 +25,7 @@ from pydantic_classes.da_request_record_models import (
     NOT_NEEDED_LINE,
     AcceptanceCriterion,
     AutoReword,
+    CriterionKind,
     Decision,
     RequestRecord,
     UnderstandSession,
@@ -48,6 +52,16 @@ FULL_LIST_MESSAGE = (  # Fix G36 B1
     f"The acceptance criteria list is full ({LIST_LENGTH_LIMIT} of {LIST_LENGTH_LIMIT}). "
     "Replace or merge a criterion, or choose Not needed."
 )
+# Fix G36 C4: the text box of Replace and Merge
+NEEDS_THREE_PARTS = (
+    'Please write it as "Given ..., when ..., then ...", with at most '
+    f"{LIST_ITEM_LIMIT} characters in each part."
+)
+NEEDS_ONE_RESULT = "This text gives two possible results. Please keep one."
+NEEDS_VISIBLE_RESULT = (
+    "The part after then must say something a person or a test can see, for example a message."
+)
+SAYS_THE_SAME = "{id} already says this. Change the text, or choose another answer."
 _GIVEN_WHEN_THEN = re.compile(r"^given\s+(.+?)\s+when\s+(.+?)\s+then\s+(.+)$", re.I | re.S)
 _RX_LINE = re.compile(r"^(RX-\d+): (.+?) allowed for (.+?), approved by ")
 EXCEPTION_PROMPT_HEAD = (
@@ -209,6 +223,38 @@ def with_gap_criterion(record: RequestRecord, gap: Gap) -> RequestRecord:
         id=f"AC-{number}", kind="failure", given=given, when=when, then=then
     )
     return record.model_copy(update={"acceptance_criteria": [*record.acceptance_criteria, new]})
+
+
+def criterion_text_problem(criteria: Sequence[AcceptanceCriterion], text: str) -> str:
+    """Fix G36 C4: why this text cannot take the place of a criterion, or "". The same checks a new
+    criterion gets from the interpreter: three parts, one clear result, not vague, no repeat."""
+    parts = criterion_parts(text)
+    if parts is None:
+        return NEEDS_THREE_PARTS
+    if is_either_or(parts[2]):  # only the result: "code 'A' or 'B'" is fine as a Given
+        return NEEDS_ONE_RESULT
+    if is_vague_then(parts[2]):
+        return NEEDS_VISIBLE_RESULT
+    same = next((c.id for c in criteria if same_criterion(c, text)), "")
+    return SAYS_THE_SAME.format(id=same) if same else ""
+
+
+def only_success(record: RequestRecord, criterion_id: str) -> bool:
+    """Fix G36 C6: True when this is the last success case, so it may not be replaced."""
+    return [c.id for c in record.acceptance_criteria if c.kind == "success"] == [criterion_id]
+
+
+def with_new_text(
+    record: RequestRecord, criterion_id: str, text: str, kind: CriterionKind
+) -> RequestRecord:
+    """Fix G36 C2/C3: the record with this text in place of one criterion; the ID stays."""
+    given, when, then = criterion_parts(text)
+    changes = {"kind": kind, "given": given, "when": when, "then": then}
+    criteria = [
+        c.model_copy(update=changes) if c.id == criterion_id else c
+        for c in record.acceptance_criteria
+    ]
+    return record.model_copy(update={"acceptance_criteria": criteria})
 
 
 def not_needed_line(gap: Gap, reason: str) -> str:

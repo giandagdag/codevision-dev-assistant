@@ -262,11 +262,13 @@ class PendingDecision(_Shape):
 
 class QuestionAnswer(_Shape):
     """G12 Q1: the answer to one popup question. `key` names the question, `option` is the chosen
-    option's plain label, `text` is the reason or the developer's own answer."""
+    option's plain label, `text` is the reason or the developer's own answer. `criterion` is the
+    ID picked for Replace or Merge (Fix G36 C8; old answers read as none)."""
 
     key: str
     option: str
     text: str = ""
+    criterion: str = ""
 
 
 class AutoReword(_Shape):
