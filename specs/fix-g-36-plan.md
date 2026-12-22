@@ -41,9 +41,9 @@ edited. Only tests that name the number 12, and one prompt hash, change (step 1,
    never a question, so an own answer "Not needed: ..." on a normal decision is still checked as before.
 5. **A round (D2) counts as done** when the check found the list full, and every gap card of that check was
    answered. A re-check while they are still open, or after "I need help", asks them again.
-6. **A criterion with a senior's approved exception (RX-n)** is WAITING #219. The approval is stored by ID
-   (`da_understand_rules.py:77-94`), so it would silently count for the new text. Until Gian answers, the safe
-   default is built (option A): such a criterion is not offered in the dropdown.
+6. **A criterion with a senior's approved exception (RX-n)** is not offered in the dropdown: Gian chose option A on
+   #219 (23 Dec 07:02). The approval is stored by ID (`da_understand_rules.py:77-94`), so it would otherwise
+   silently count for the new text.
 7. **Limit-value gap on a full list:** the same choices as the others, plus "My own answer" (C1 read as written).
 
 ## Touch list (Z3)
@@ -147,7 +147,7 @@ block Confirm, and an own answer "Not needed: ..." on a normal decision is still
 4. `_apply_answers`: the picked IDs leave `replaced_results` (C7) and also `auto_rewords`, else "Undo reword
    AC-n" would put the old "then" into the new criterion. One audit line each, `criterion_replaced` or
    `criterion_merged`, with the ID and the gap number only.
-5. `picks` leaves out a criterion with an RX-n line (choice 6, WAITING #219).
+5. `picks` leaves out a criterion with an RX-n line (choice 6, #219 option A).
 
 Callers of `popup_next`: as in step 2, the new argument has a default. `save_answer`: `da_understand_answers.py:117, :124`
 (changed), `test_da_question_popup.py:92, :93, :102, :112` (default). `QuestionAnswer`: `da_question_popup.py:300`
