@@ -250,3 +250,12 @@ to another answer while the call runs.
   passed. Two more files than the touch list, as the plan review asked: `da_advisor_rules.py:174` and
   `da_advisor_agent.py:50` read the new `RequestRecord.left_out` (out-of-scope lines plus these decisions).
 - **Step 3 checks:** advice, rule, understand, g23, g24, g25, g28, refine and g36 tests: 867 passed. Ruff clean.
+- **Full batches on 8db6142 (steps 1 to 3, 23 Dec):** `tests/ops` 735 passed; `test_da_a*` 928 passed, 1 skipped;
+  `test_da_[b-f]*` 1067 passed, 1 failed, 2 xpassed; `test_da_[g-q]*` 1627 passed, 1 skipped; `test_da_[r-s]*` 1107
+  passed (the G12 safety net is here); `test_da_[t-z]*` 621 passed; `test_d[!a]*` 120 passed. Ruff clean, smoke
+  check passed.
+- **The one failure is not from G36:** `test_da_fake_onprem_server.py::test_wrong_key_gives_the_plain_401_message`. Its
+  file passed when run again alone (23 passed), and no G36 step touches that code. Likely cause, from reading the
+  code: the pretend server answers 401 before it reads the request body (`da_fake_onprem_server.py:216`), so Windows
+  sometimes resets the connection and the client tries again. Not fixed here (surgical changes); to be parked
+  as G36-b in step 7.
