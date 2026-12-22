@@ -55,7 +55,7 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-- Fix G32 (sign-in follow-ups): in progress, spec `specs/fix-g-32.md`, plan `specs/fix-g-32-plan.md`, branch `phase-g-fix-32`, PR into `auto/phases-7-10`.
+- Fix G32 (sign-in follow-ups): merged, PR #215.
 - Fix G33 (read AI replies that think out loud): merged, PR #209.
 - Fix G29 (interim login): merged, PR #202.
 "Review my code" (10b in the spec) comes later.
