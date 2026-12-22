@@ -54,6 +54,15 @@ def sign_in_off_for_tests(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_logos(monkeypatch, tmp_path):
+    """G34: a test never reads the real logos of this computer. Logo tests put made-up pictures in
+    this folder (`tests/da_brand_files.py`)."""
+    from web import da_brand
+
+    monkeypatch.setattr(da_brand, "BRAND_DIR", tmp_path / "brand")
+
+
+@pytest.fixture(autouse=True)
 def forget_package_lookup(monkeypatch):
     """G13 K2: create_app sets the settings for the installed list; a test starts with it unset
     (the old approved list serves) and sets it where it needs the real list."""
