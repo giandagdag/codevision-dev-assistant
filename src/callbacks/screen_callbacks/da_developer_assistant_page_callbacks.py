@@ -770,13 +770,19 @@ def _draw_home(settings: Settings, params: dict):
     above = [home_search.search_box(text)]
     if is_admin_user:
         above.append(home_search.view_switch(everyone))
-    if text.strip():
-        above += home_search.search_results(search_requests(settings, text), text)
-    if everyone and is_admin_user:
-        table = home_search.everyone_table(everyone_rows(settings), assignable_accounts(settings))
+    result = search_requests(settings, text) if text.strip() else None
+    show_everyone = everyone and is_admin_user
+    rows = everyone_rows(settings) if show_everyone else []
+    requests = [] if show_everyone else list_my_requests(settings)
+    # One read of the escalation notes for every row this draw shows (G32 V2).
+    found = [result.card] if result and result.card else (result.rows if result else [])
+    ids = [r.request_id for r in (*found, *rows)] + [r.request_id for r in requests]
+    notes = pill_notes(settings, list(dict.fromkeys(ids)))
+    if result is not None:
+        above += home_search.search_results(result, text, notes)
+    if show_everyone:
+        table = home_search.everyone_table(rows, assignable_accounts(settings), notes)
         return render_home([], above_list=above, list_title="All requests", list_body=table)
-    requests = list_my_requests(settings)
-    notes = pill_notes(settings, [request.request_id for request in requests])
     return render_home(requests, notes, above_list=above)
 
 

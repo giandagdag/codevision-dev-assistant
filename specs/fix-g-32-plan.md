@@ -48,4 +48,7 @@ Full pytest in 5 batches, the G12 safety net tests, ruff, smoke check (signed-in
 - Each run builds at most 3 steps; the rest continue by `chief_tick.py next`.
 
 ## Results
-(filled in as the steps finish)
+- Step 1 DONE. Red: 4 of 5 new tests failed ("This page timed out", and sign-in answered 200 not 302); the idle test passed already (S4 kept). After the fix: 23 passed (new file + `test_da_g29_session.py` + `test_da_g29_sign_in_pages.py`). `/favicon.ico` is also cleared of `session.clear()` because `guard()` no longer clears without a `lan_id`; the `_account_problem` path is untouched.
+- Step 2 DONE. Red: the G32-5 test failed (kind `pending`), G32-6 test passed already. After: 40 passed (new file + g29 accounts, inbox accounts, users tab). The README had no sign-in setup section, so a short "Sign-in setup" section was added with the F4 sentence and the `DA_ADMIN_IDS` fallback note.
+- Step 3 DONE (code and tests). Red: 3 TypeErrors/failures. After: 3 new tests pass, plus 54 existing Home, gates and review-fix tests. The pill text reads "ESCALATION REQUIRED, with <name>" (upper case, as the Mine list draws it via `display_status`). **Screenshots at 1366 px (V4): not taken in this run (no browser here); open for the PR.**
+- Step 4 (Part 2, P1 to P4) and Step 5 (finish): not started.

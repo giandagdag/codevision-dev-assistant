@@ -10,6 +10,7 @@ from dash import dcc, html
 
 from agents.da_request_search import HINT, RequestRow
 from styles import da_styles
+from web import da_web_components as parts
 
 ASSIGN_SELECT = "da-assign-select"
 ASSIGN_BUTTON = "da-assign-button"
@@ -47,13 +48,19 @@ def view_switch(everyone: bool) -> dmc.Group:
     )
 
 
-def result_card(card: RequestRow) -> dmc.Paper:
+def result_card(card: RequestRow, notes: dict[str, str] | None = None) -> dmc.Paper:
+    note = (notes or {}).get(card.request_id, "")
     return dmc.Paper(
         [
             dmc.Text(f"{card.request_id}: {card.title}", fw=700),
             dmc.Text(f"Owner: {card.owner_label}", size="sm"),
-            dmc.Text(
-                f"Step: {card.status}. Updated: {card.updated_at}", size="sm", c=da_styles.MUTED
+            dmc.Group(
+                [
+                    dmc.Text("Step:", size="sm", c=da_styles.MUTED),
+                    parts.status_pill(card.status, note),
+                    dmc.Text(f"Updated: {card.updated_at}", size="sm", c=da_styles.MUTED),
+                ],
+                gap="xs",
             ),
             dcc.Link(
                 "Open" if card.mine else "Open read only",
@@ -65,19 +72,20 @@ def result_card(card: RequestRow) -> dmc.Paper:
     )  # fmt: skip
 
 
-def search_results(result, text: str) -> list:
+def search_results(result, text: str, notes: dict[str, str] | None = None) -> list:
     """Under the search box: the card, the count line, the matching rows, or the not-found line."""
     if result is None:
         return []
     if result.card is not None:
-        return [result_card(result.card)]
-    parts = [dmc.Text(result.line, size="sm", c=da_styles.MUTED, mb="sm")]
+        return [result_card(result.card, notes)]
+    blocks = [dmc.Text(result.line, size="sm", c=da_styles.MUTED, mb="sm")]
     if result.rows:
-        parts.append(_table(result.rows))
-    return parts
+        blocks.append(_table(result.rows, notes))
+    return blocks
 
 
-def _table(rows: list[RequestRow]) -> dmc.Table:
+def _table(rows: list[RequestRow], notes: dict[str, str] | None = None) -> dmc.Table:
+    notes = notes or {}
     head = dmc.TableThead(
         dmc.TableTr([dmc.TableTh(h) for h in ("Request", "Title", "Status")])
     )
@@ -86,7 +94,7 @@ def _table(rows: list[RequestRow]) -> dmc.Table:
             [
                 dmc.TableTd(dcc.Link(r.request_id, href=f"?request={r.request_id}")),
                 dmc.TableTd(r.title),
-                dmc.TableTd(r.status),
+                dmc.TableTd(parts.status_pill(r.status, notes.get(r.request_id, ""))),
             ]
         )
         for r in rows
@@ -94,8 +102,11 @@ def _table(rows: list[RequestRow]) -> dmc.Table:
     return dmc.Table([head, dmc.TableTbody(body)])
 
 
-def everyone_table(rows: list[RequestRow], accounts: list[tuple[str, str]]):
+def everyone_table(
+    rows: list[RequestRow], accounts: list[tuple[str, str]], notes: dict[str, str] | None = None
+):
     """Every request with its Owner. A row with no owner gets Assign owner (R-7)."""
+    notes = notes or {}
     if not rows:
         return dmc.Text("No requests yet.", c=da_styles.MUTED, size="sm")
     head = dmc.TableThead(
@@ -106,7 +117,7 @@ def everyone_table(rows: list[RequestRow], accounts: list[tuple[str, str]]):
             [
                 dmc.TableTd(dcc.Link(r.request_id, href=f"?request={r.request_id}")),
                 dmc.TableTd(r.title),
-                dmc.TableTd(r.status),
+                dmc.TableTd(parts.status_pill(r.status, notes.get(r.request_id, ""))),
                 dmc.TableTd(_owner_cell(r, accounts)),
             ]
         )
