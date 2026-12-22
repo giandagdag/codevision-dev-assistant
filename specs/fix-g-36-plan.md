@@ -238,3 +238,10 @@ to another answer while the call runs.
 - **Step 1 checks:** the eight related test files, `tests/ops` and the `test_da_[g-q]*` batch (1604 passed, 1
   skipped) are green, ruff clean. The full batches are run at the end of each builder run, not after each step,
   because one full round takes hours; every step runs all test files that use what it changes.
+- **Step 2 red first** (`tests/test_da_g36_cards.py`, with only the new message constant and the new session field
+  added): 11 failed, 2 passed. Sample: `Failed: DID NOT RAISE UnderstandError` on card 1 of a full list. **Green after
+  the change:** 13 passed. A card before the current one that no longer fits is opened at any Next, not only at
+  Finish: it is the same check, so he sees it sooner. New shared helper `tests/da_full_list.py` (not in the touch
+  list: steps 3 to 7 need the same request).
+- **Step 2 checks:** all files named in the step's caller lists plus the g12, g13, g16, g17, g23, g24, g25,
+  understand, rule and safety net tests: 802 passed. Ruff clean.

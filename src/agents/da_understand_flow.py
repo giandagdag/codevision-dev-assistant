@@ -968,7 +968,7 @@ def _ask_decision(turn: _Turn) -> None:
     pending = session.pending_decisions[0]
     session.step = "decision"
     # G12 F1: the decisions are asked in the popup, from the first question, with no old answers.
-    session.question_answers, session.popup_index = [], 0
+    session.question_answers, session.popup_index, session.popup_error = [], 0, ""
     session.popup_open = True
     turn.move_to(STATUS_DECISION_REQUIRED)
     if session.decisions_announced > 0:
@@ -1248,7 +1248,7 @@ def _run_gate(turn: _Turn, announce: bool = True) -> bool:
     if problems:
         session.step = "correction"
         # G12 Q1: a new round of questions starts at the first one, with no old answers.
-        session.question_answers, session.popup_index = [], 0
+        session.question_answers, session.popup_index, session.popup_error = [], 0, ""
         session.popup_open = bool(popup_questions(session))
         turn.move_to(STATUS_CLARIFICATION)
         listed = "\n".join(f"- {problem}" for problem in problems)

@@ -304,6 +304,8 @@ class UnderstandSession(_Shape):
     # answered (later rule checks drop a gap that only rewords one). Old sessions read as empty.
     question_answers: list[QuestionAnswer] = Field(default_factory=list)
     popup_index: int = Field(default=0, ge=0)
+    # Fix G36 B4: why the card at popup_index was opened again: its saved answer no longer fits.
+    popup_error: str = ""
     # Fix G25 A3: advice question keys whose Switch failed once; they come back without Switch.
     advice_failed: list[str] = Field(default_factory=list)
     # The popup shows after a redraw until the last answer (Q4). True by default, so an old

@@ -42,6 +42,10 @@ NOT_NEEDED_NEEDS_REASON = (
 )
 NO_ROOM_MESSAGE = "The out-of-scope list is full. Please remove an item first."
 NO_CRITERION_MESSAGE = "This gap has no usable criterion. Please change it yourself."
+FULL_LIST_MESSAGE = (  # Fix G36 B1
+    f"The acceptance criteria list is full ({LIST_LENGTH_LIMIT} of {LIST_LENGTH_LIMIT}). "
+    "Replace or merge a criterion, or choose Not needed."
+)
 _GIVEN_WHEN_THEN = re.compile(r"^given\s+(.+?)\s+when\s+(.+?)\s+then\s+(.+)$", re.I | re.S)
 _RX_LINE = re.compile(r"^(RX-\d+): (.+?) allowed for (.+?), approved by ")
 EXCEPTION_PROMPT_HEAD = (
@@ -155,6 +159,13 @@ def is_given_when_then(text: str) -> bool:
     return _GIVEN_WHEN_THEN.match(text.strip()) is not None
 
 
+def criterion_parts(text: str) -> tuple[str, ...] | None:
+    """The Given, when and then of the text, or None when a part is missing, empty or too long."""
+    match = _GIVEN_WHEN_THEN.match(text.strip())
+    parts = tuple(part.strip(" ,.") for part in match.groups()) if match else ()
+    return parts if parts and all(1 <= len(p) <= LIST_ITEM_LIMIT for p in parts) else None
+
+
 def retry_buttons(session: UnderstandSession) -> list[str]:
     """G12 Q4: the numbered rows are gone (the popup asks); only Try again stays on the screen."""
     return [TRY_AGAIN_OPTION] if check_failed(session) else []
@@ -183,12 +194,14 @@ def gap_for(session: UnderstandSession, option: str, prefix: str) -> Gap | None:
 
 
 def with_gap_criterion(record: RequestRecord, gap: Gap) -> RequestRecord:
-    """The record plus the suggested criterion as the next AC-n. Raises ValueError when the
-    suggestion is not "Given ..., when ..., then ..." or there is no room."""
-    parts = _GIVEN_WHEN_THEN.match(gap.suggested_criterion.strip())
-    if parts is None or len(record.acceptance_criteria) >= LIST_LENGTH_LIMIT:
+    """The record plus the suggested criterion as the next AC-n. Raises ValueError with the real
+    reason (Fix G36 B1): the list is full, or the suggestion has no usable three parts."""
+    if len(record.acceptance_criteria) >= LIST_LENGTH_LIMIT:
+        raise ValueError(FULL_LIST_MESSAGE)
+    parts = criterion_parts(gap.suggested_criterion)
+    if parts is None:
         raise ValueError(NO_CRITERION_MESSAGE)
-    given, when, then = (part.strip(" ,.") for part in parts.groups())
+    given, when, then = parts
     number = max((int(c.id[3:]) for c in record.acceptance_criteria), default=0) + 1
     new = AcceptanceCriterion(
         id=f"AC-{number}", kind="failure", given=given, when=when, then=then

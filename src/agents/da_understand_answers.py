@@ -89,6 +89,28 @@ def _require_questions(session: UnderstandSession) -> list[Question]:
     return questions
 
 
+class CardProblem(UnderstandError):
+    """Fix G36 B2: an answer that cannot be applied, with the key of its question."""
+
+    def __init__(self, key: str, message: str):
+        super().__init__(message)
+        self.key = key
+
+
+def _first_misfit(
+    session: UnderstandSession, questions: list[Question], index: int
+) -> CardProblem | None:
+    """Fix G36 B2: test-build the answers up to card `index`, nothing is saved. The first one that
+    cannot be applied, or None. Only on the last card must every question have an answer."""
+    last = index == len(questions) - 1
+    given = [q for q in questions[: index + 1] if last or answer_for(session, q)]
+    try:
+        _build(session, given, trial=True)
+    except CardProblem as problem:
+        return problem
+    return None
+
+
 def popup_next(
     settings: Settings,
     request_id: str,
@@ -118,15 +140,20 @@ def popup_next(
     if problem:
         raise UnderstandError(problem)
     packages = questions[0].kind == PACKAGE  # K3: asked after a build stopped, nothing else open
-    if index == len(questions) - 1 and not packages:
-        _build(trial, questions)
+    misfit = None if packages else _first_misfit(trial, questions, index)
+    if misfit is not None and misfit.key == questions[index].key:
+        raise misfit  # G36 B2: shown on this card, nothing is saved
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         problem = save_answer(turn.session, questions[index], option, text)
         if problem:
             raise UnderstandError(problem)
         turn.session.popup_index = min(index + 1, len(questions) - 1)
+        turn.session.popup_error = ""
+        if misfit is not None:  # G36 B4: an earlier answer no longer fits: open that card
+            turn.session.popup_index = find_question(questions, misfit.key, 0)
+            turn.session.popup_error = str(misfit)
         turn.session.last_changed_fields = []
-    if index < len(questions) - 1:
+    if misfit is not None or index < len(questions) - 1:
         return get_understand_view(settings, request_id)
     if packages:
         return _apply_packages(settings, request_id, base_revision + 1, now)
@@ -173,6 +200,7 @@ def popup_back(
     _require_questions(_load_session(settings.db_path, request_id, base_revision))
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         turn.session.popup_index = max(turn.session.popup_index - 1, 0)
+        turn.session.popup_error = ""
         turn.session.last_changed_fields = []
     return get_understand_view(settings, request_id)
 
@@ -305,9 +333,11 @@ def _build(
     questions: list[Question],
     now: datetime | None = None,
     words: dict[str, str] | None = None,
+    trial: bool = False,
 ):
     """The record after every answer, the chat lines, and the senior asks. Raises before any save
-    when an answer cannot be applied. `words` holds the developer's own plain words by key."""
+    when an answer cannot be applied. `words` holds the developer's own plain words by key.
+    `trial` is the test build at Next: plain words are not a criterion yet, but take its place."""
     record, lines, seniors = session.record, [], []
     now = now or datetime.now(UTC)
     for number, question in enumerate(questions, 1):
@@ -317,12 +347,15 @@ def _build(
         if asked_help(session, question):  # not an answer: nothing is applied (G13 Q4)
             lines.append(f"{_label(question, number)}: I need help")
             continue
-        if question.kind == DECISION:
-            record, line, senior = _apply_decision(record, question, answer, now)
-        else:
-            record, line, senior = _apply_one(
-                session, record, question, answer.option, answer.text
-            )  # fmt: skip
+        try:
+            if question.kind == DECISION:
+                record, line, senior = _apply_decision(record, question, answer, now)
+            else:
+                record, line, senior = _apply_one(
+                    session, record, question, answer.option, answer.text, trial
+                )
+        except UnderstandError as error:
+            raise CardProblem(question.key, str(error)) from error
         if words and question.key in words:  # "Gap 3: <your words> → AC-11: ..."
             line = line.replace(" → ", f": {words[question.key]} → ", 1)
         lines.append(f"{_label(question, number)}: {line}")
@@ -391,13 +424,13 @@ def _apply_advice(settings, session, record, questions: list[Question], client):
     return record, settled, events, failed
 
 
-def _apply_one(session, record, question: Question, option: str, text: str):
+def _apply_one(session, record, question: Question, option: str, text: str, trial: bool = False):
     """(new record, the line for the message, (conflict, reason) when a senior is asked)."""
     if question.kind == ADVICE:  # the record changes later, in _apply_advice (it needs the AI)
         return record, f"{question.key.split(':', 1)[1]} → {option}", None
     if question.kind == CONFLICT:
         return _apply_conflict(session, record, question, option, text)
-    return _apply_gap(session, record, question, option, text)
+    return _apply_gap(session, record, question, option, text, trial)
 
 
 def _apply_conflict(session, record, question: Question, option: str, text: str):
@@ -427,7 +460,7 @@ def _apply_conflict(session, record, question: Question, option: str, text: str)
     return record, f"{conflict.criterion} → {option}: {chosen.fix}", None
 
 
-def _apply_gap(session, record, question: Question, option: str, text: str):
+def _apply_gap(session, record, question: Question, option: str, text: str, trial: bool = False):
     gap = next((g for g in rules.open_gaps(session) if f"{GAP}:{g.case}" == question.key), None)
     if gap is None:
         raise UnderstandError(NOT_FOUND)
@@ -436,6 +469,9 @@ def _apply_gap(session, record, question: Question, option: str, text: str):
             raise UnderstandError("Please give the number or numbers for the limit.")
         inputs = f"{record.inputs}\nLimit: {text.strip()}".strip()
         return record.model_copy(update={"inputs": inputs}), f"{gap.case} → Limit: {text}", None
+    if trial and option == OWN_ANSWER and not rules.is_given_when_then(text):
+        # G36 B3: the AI may turn these words into a criterion at Finish, so they take one place
+        text = f"Given {gap.case}, when the answer is read, then it takes one place"
     if option == OWN_ANSWER and not rules.is_given_when_then(text):
         option = NOT_NEEDED  # P7-1 fallback: plain words nobody could turn into a criterion
     if option == NOT_NEEDED:
