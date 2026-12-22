@@ -335,6 +335,27 @@ server already does this.
    changed. Where they refuse a whole reply over a long list, see rows G19-a to G19-e in
    `specs/parked-items.md`.
 
+## After the Fix G34 merge (logos in the header and on the sign-in pages)
+
+The logos are not in the ZIP. Each new ZIP folder needs this copy again, the same as `.env`.
+
+1. In the new code folder, create the folder `assets\brand`. In Command Prompt:
+
+```
+mkdir assets\brand
+```
+
+2. Copy in the two logo files with these exact names: `codevision-logo.png` and `uob-logo.png`. Each
+   must be a PNG of at most 1 MB.
+3. Open the sign-in page, or press F5 if it is open. The CodeVision logo is at the top of the card, and
+   the UOB logo is on the white bar at the top right. Sign in: the header has the CodeVision logo on
+   the left; on the right come your name, a thin line and the UOB logo. Click your name: the menu has
+   Change password and Sign out.
+4. Optional: rename one file and press F5. The CodeVision logo becomes the text "CODEVISION", or the
+   UOB logo and its line are gone. There is no error.
+5. A logo does not show? Look in the Command Prompt window of the app for "The logo file ... is not
+   used", which gives the reason. No such line: the folder or the file name is not right.
+
 ## Clean up
 
 `rmdir /s /q C:\Dev\practice`

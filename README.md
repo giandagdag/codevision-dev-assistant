@@ -624,6 +624,11 @@ pill shows the step (`e_find` to `s_accepted`).
   pending until an Admin approves it. The same goes for a request made while the file exists but
   cannot be read.
 - Without the file, `DA_ADMIN_IDS` is the Admin list.
+- **Logos (G34).** In the code folder, create `assets\brand` and copy in `codevision-logo.png` and
+  `uob-logo.png` (these exact names, PNG, at most 1 MB each). Press F5: they show in the header and on the
+  sign-in pages. No restart is needed. Git ignores the folder, so each new ZIP folder needs the copy
+  again, the same as `.env`. Without the files the pages show the text "CODEVISION" and no UOB logo.
+  A file that is there but cannot be used gives one line in the app's window, with the reason.
 
 ## How Phase 11a works
 

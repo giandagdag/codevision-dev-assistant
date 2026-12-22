@@ -98,3 +98,9 @@ writes them again at each run) and the stray `specs/parked-items.md.add`.
 - Step 1 DONE (e8804ee). 8 new tests pass, ruff clean. Batches after the step, in the order of the Z1
   list: 735; 928 and 1 skipped; 1039 and 2 xpassed; 1578 and 1 skipped; 1728; 120. Total 6128 passed,
   0 failed.
+- Step 2 DONE (7345c3c). 17 new tests pass, 6 of them in a real browser. Batches after the step: 735;
+  928 and 1 skipped; 1039 and 2 xpassed; 1595 and 1 skipped; 1728; 120. Total 6145 passed, 0 failed.
+- Step 3, docs and screenshots DONE: README, `docs/build-work-test.md`, `docs/g34-header-1366.png`,
+  `docs/g34-header-1920.png`, `docs/g34-sign-in-1366.png` and `docs/g34-sign-in-no-logos-1366.png`. The
+  logos in them are plain grey blocks and the person is made up. The batches of this step are the final
+  ones, after code review.
