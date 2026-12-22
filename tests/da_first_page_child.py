@@ -14,7 +14,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+# The real start (python src/web/da_home_web_server.py) leaves src/web on the path too, and #205
+# only shows then: Dash found our da_part_boundary there by its bare name.
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "src" / "web")]
 
 
 def main(address: str) -> None:

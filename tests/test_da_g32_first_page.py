@@ -3,8 +3,8 @@
 pytest has usually imported every library already, so a library imported inside a callback can only
 show in a new Python process. tests/da_first_page_child.py is that process.
 
-The 21 Dec error could not be reproduced with this app (see specs/fix-g-32-plan.md, step 4), so
-these are guard tests (P4): they fail if a page ever starts to import a component library late.
+The cause was our own da_part_boundary, loaded a second time under its bare name. These tests fail
+if that comes back, or if a page ever starts to import another component library late.
 """
 
 import json
