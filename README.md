@@ -449,8 +449,8 @@ What happens when you press **Build** (after your workspace is ready):
 7. **Rounds.** One shared budget of 3. A failed round sends a plain failure report back and only
    the failing files are fixed. The AI not answering, a prompt that is too big, or a restart
    **never** uses a round: the build pauses and **Resume build** resumes it.
-8. **Result.** A pass is **Ready with warnings** (the warning says the independent Tester review,
-   Layer C, comes in Phase 7). The budget used up is **Not passing** (red). Never "Approved".
+8. **Result.** After Layers A and B pass, the independent Tester reviews the code (Layer C, Phase 7,
+   see "How Phase 7 works"). The budget used up is **Not passing** (red). Never "Approved".
 9. **Write.** The page writes the code files by itself when the build is done and your folder is
    allowed (otherwise press **Reconnect**). It is the Phase 5 write job: it creates **no** folders
    and never overwrites a file you changed (the edit guard). **The tests are never written to your
@@ -471,6 +471,44 @@ and call rules are the guard. Question Q14 (d) asks the CodeVision team about mo
 `build_max_parallel` 2, `build_blocked_imports`, `build_sandbox_exclude`. The protected-file and
 approved-library lists are the **Phase 4 ones** (one list each, so Approach and Build agree).
 
+## How Phase 7 works
+
+Phase 7 is the **Independent Tester** (Layer C). AS400 picture: the peer code review before the
+promotion to the QA library. A second programmer reads the source against the change request and
+the shop standards; he was not in the design meeting and never saw the Generator's chat.
+
+- **When.** Only after Layers A and B pass in a round. Status `TESTER_REVIEW`, step
+  `b_tester_review`. **Cancel build**, the stale check, restart recovery all work as before.
+- **Seven checks.** 1, 2, 3 and 7 are plain Python (a test for every criterion, those tests pass,
+  files match the file plan, flag-for-review zones). 4, 5 and 6 are one AI call (approach decisions
+  followed, nothing extra built, judgement rules kept).
+- **Evidence rule.** Every AI finding must name a planned file, a real line, a quote found within
+  2 lines, and an allowed cite (`DD-n`, `RU-n`, `PLAN:path`, `AC-n` or a rule ID). Plain code drops
+  any finding that fails; dropped ones are saved with the reason (**Show dropped** on the Tests tab).
+- **Severity.** **Must fix** goes back to the Generator and uses a round of the same shared budget
+  of 3 (only the cited files; Should fix and FYI never reach the Generator). **Should fix**: accept
+  with a reason (10 to 300 characters) or leave open. **FYI**: shown only. **Fix it** is greyed
+  ("Coming in Phase 8").
+- **Labels** (worked out by plain code, never by the AI): **Ready for your review** (green),
+  **Ready with warnings** (yellow: an open Should fix or a zone touched), **Not passing** (red),
+  **Unable to assess** (grey: the reply was unusable twice; **Run the Tester review again** makes a
+  new review and uses no round). Never "Approved". The label is recalculated from the newest review
+  plus your accept and reopen actions; the closed run row is not edited.
+- **A Must fix found by a re-run** ends the build as **Not passing** (Gian's decision, 7 Nov).
+- **Dispute** a Must fix: the request goes to a senior (`Disputed Must fix: F-n`); the inbox comes
+  in Phase 10.
+- **Too big.** If the prompt is over `tester_max_prompt_chars` (60000), or the server answers HTTP
+  400, the review is split into one call per file. If one file is still too big, the build pauses
+  and **Resume build** repeats the review. No round is used.
+- **The report stays in the app** (Tests tab). Nothing from it goes to your folder.
+- **The Tester model** is a setting (`DA_CLAUDE_TESTER_MODEL`, `DA_ONPREM_TESTER_MODEL`); empty
+  means the Generator's model. Which model at work is open question Q9; see `docs/tester-work-test.md`.
+- **At home** the fake Tester follows a script, so a default build takes 3 rounds: round 1 the tests
+  fail, round 2 the Tester's Must fix, round 3 passes yellow. `interrupted` is a possible review
+  result in the table, but Phase 7 never writes it (an interrupted review only writes an audit event).
+- **Three new rulebook policy fields:** `tester_max_prompt_chars` 60000, `tester_max_attempts` 2,
+  `tester_quote_window` 2 (older versions load with these starter values).
+
 **Phase 6 fixes batch (work test, 6 Nov 2026).** Built on the same branch before the merge.
 Spec `specs/phase-6-fixes-2026-11-06.md`, plan `specs/phase-6-fixes-plan.md`.
 - **Understand asks the 4 questions as one form** (4 labelled boxes plus an optional 5th, one
@@ -486,7 +524,7 @@ Spec `specs/phase-6-fixes-2026-11-06.md`, plan `specs/phase-6-fixes-plan.md`.
   Approach after **Findings look right**. **Try again** shows only if the started step fails.
   **Build** is still pressed by the developer.
 - Design-choice buttons look equal; the Discovery tab says when the index is the made-up
-  practice index; the folder button is **Change folder**; there is no manual **Re-scan** before
+  practice index; the folder button is **Pick a different folder**; there is no manual **Re-scan** before
   Build; the final build line says when the tests never ran; the Tests tab says why no test has a
   result; the chat badge follows the real write state; **Resume build** and **Cancel build**.
 
@@ -509,6 +547,205 @@ anything. The writer creates no folders. There is no tests-folder blocker (B7) a
 folder" re-scan result. The ZIP and the upload hold and send code files only. A different folder
 with the **same name** as the linked one is no longer silently accepted: pick it with **Change**
 to link it on purpose (P26).
+
+## How Phase 8 works
+
+Phase 8 is **Refine**. AS400 picture: changing a program after its first compile, where your own
+local fixes must survive. It starts at `b_written` (READY_FOR_REVIEW or NOT_PASSING). Spec
+`specs/phase-8-refine.md`, plan `specs/phase-8-plan.md`.
+
+- **Three lanes.** You type feedback; one AI call suggests a lane; you always pick.
+  **Bug**: the Tester writes one test that must fail on today's code, you confirm it, it is appended
+  as a new test set version (earlier tests untouched), and a fresh fix build writes only the traced
+  file. **Requirement**: the record gets v2 (same CVDA number), Discover and Approach run again,
+  only new and changed criteria get new test cases. **Approach**: a changed design, record untouched.
+- **Edit protection.** **Re-scan** finds files you changed (side by side). **Check my edits** runs
+  the frozen tests on your version. A rebuild is a patch: where the AI and you changed the same
+  method you pick **Keep mine** or **Take the AI's**. Nothing of yours is overwritten without a pick.
+  **Restore** brings back an older build (it warns about edits it would replace).
+- **Versions.** Summary shows record versions with diffs, Approach lists its versions with their
+  source, Tests marks cases New, Bug or Yours, Build lists builds ("Refine 2: bug").
+- **Get help** is offered in every lane step. A stale window is refused on every action.
+- **Findings after a revision (fix 1, F4).** When Discover has run again on the new record version
+  you get the same three buttons as Phase 3: **Findings look right**, **Something's missing**
+  (type a hint, same 3-round limit counted over the whole request) and **Escalate to a senior
+  developer** (ESCALATION_REQUIRED, open item `Escalated in Refine: Discover`).
+- **Smoke check.** Items 27 (bug lane to a fix build) and 28 (requirement lane to a revision
+  approach) run with the fake provider. With the scripted fake code the fix build ends
+  **Not passing** (10 of 11 tests): the script does not really fix the bug. That is expected.
+- **Known gap.** The Refine box is drawn, but its click callbacks are not wired yet, so the browser
+  test 8-42 (`tests/test_da_refine_e2e.py`) is written and skipped. Work test: `docs/refine-work-test.md`.
+
+## How Phase 9 works
+
+Phase 9 is **Enhance**: change a program that already exists (home card 2, "Change an existing
+program"). AS400 picture: changing a live RPG program. First you find the member, check your copy
+is the one in the production library, record what it does today, then change only the procedures
+you named. Spec `specs/phase-9-enhance.md`, plan `specs/phase-9-plan.md`. No new status: the header
+pill shows the step (`e_find` to `s_accepted`).
+
+- **Find.** Name the program or describe it. A name search and a meaning search run on the Phase 3
+  index (same safety filter), merged, with a **Best match** mark. Each program shows its capability
+  (the rulebook's catalog); one not in it gets a pick and goes to the **Unassigned** queue.
+  **This is a fix** pre-fills "Make it work as intended". Card 1 offers a switch to Enhance once
+  when a program is a Best match.
+- **Freshness.** The browser sends the program as it is in your folder; the server compares it with
+  main (`DA_MAIN_SOURCE`: `fake` reads `DA_FAKE_MAIN_DIR`, `bitbucket` says "not configured" until
+  WF-1). Equal: the text becomes the baseline. Anything else stops at `e_stale`, never a silent pass.
+- **Understand** gets a today-draft (one AI call), boxes for what changes and what must NOT change
+  (`NC-1`, `NC-2`...), and a functions-in-scope checkpoint.
+- **Impact** is plain code (`ast`): who calls the functions in scope, in the server's reference copy.
+- **Safety net.** The Tester writes tests of today's behaviour, they are proven on today's code,
+  failing ones are fixed or dropped and listed as not covered. You accept the net before Approach.
+- **Build** shows the Generator only the functions in scope. Two new Layer A checks: **A8** (an edit
+  outside the scope) and **A9** (a locked signature changed while a caller is outside the plan).
+  Tests you marked "expected to change" run once for information; a still-old result is an FYI.
+- **Smoke check** items 29 (card 2 to READY_FOR_REVIEW) and 30 (the card 1 switch offer).
+  The real-browser test 9-50 (`tests/test_da_enhance_e2e.py`) is skipped when no browser is found.
+  Work test: `docs/enhance-work-test.md`.
+- **Fixed on the way:** a Layer C check-1 FYI (an NC item "not covered") used to end the build as
+  Not passing. Only a Must fix of check 1 does now.
+- **Screen, as wired.** Impact card (Discovery tab), **Safety net** tab (with "After the change"
+  dropdowns while you review), the read-only net in the Approach tab, the header pill, the
+  functions-in-scope tick list at the checkpoint and the safety net writing in the background
+  (the page redraws every 3 seconds) are all connected to their callbacks.
+- **Known gaps.** There is no separate "Show other matches" button: when Find returns more than one
+  program, a tick list is shown at once with the Best match ticked (same result, one click less).
+  The real-browser test 9-50 is written and skipped until a browser is available.
+
+## Sign-in setup (G29, G32)
+
+- Create `da_admins.json` before the first account request. Set `DA_ADMIN_SETUP_CODE` in `.env` as
+  well: the first Admin needs that code, because no other Admin can approve the request yet.
+- An account that asks while its LAN ID is not on the list stays pending. If the LAN ID is on the
+  list when it next signs in with the right password, it turns active as Admin (audit
+  `account_auto_activated`).
+- An account that asks when its LAN ID is already on the list, without the right setup code, stays
+  pending until an Admin approves it. The same goes for a request made while the file exists but
+  cannot be read.
+- Without the file, `DA_ADMIN_IDS` is the Admin list.
+
+## How Phase 11a works
+
+Phase 11a is the first part of the **Admin console** (the `/admin` page, menu entry **Admin**).
+AS400 picture: a maintenance screen for the system's control data, with a journal of every change.
+Spec `specs/phase-11-admin-console.md`, plan `specs/phase-11a-plan.md`.
+
+- **Who may open it.** `DA_ADMIN_IDS` is a comma list of user IDs (empty = nobody).
+  `DA_ADMIN_SOURCE` is `env` (the default) or `codevision` (a placeholder that says no until wired).
+  Anyone else sees one plain refusal line and no rulebook data.
+- **Tabs.** Eight tabs. Built here: **Project charter**, **Build and test**, **Version history**.
+  The others say "Comes in 11b" or "Comes in 11c".
+- **Edit, Save, Cancel.** Edit turns the tab into a form (lists are tables with Add row and Remove).
+  Save needs a change note and writes a new rulebook version; Cancel writes nothing. A stale save
+  names the newer version; every problem is listed at once; an unchanged form says "No changes".
+- **Version history.** Newest first, with the areas each version touched, the requests pinned to
+  it, **What changed** between two versions (plain code, no AI) and **Restore** (a new version,
+  note pre-filled "Restored from v<n>").
+- **Retired fields.** `default_level`, `max_level`, `max_review_rounds` and the never-generate
+  zones are gone from screens and new versions; old versions still load. Triggers are now five.
+- **Model per role.** `generator_model` and `tester_model` in Build and test win over `.env` for
+  requests pinned to that version (empty = use `.env`).
+- **Smoke check** items 31 to 33 (form save, restore, one changed path).
+
+## How Phase 11b works
+
+Phase 11b is the second part of the **Admin console**: three more tabs, built on the 11a pattern
+(Edit, change note, Save writes a new rulebook version). Plan `specs/phase-11b-plan.md`.
+
+- **UI standards** and **Coding standards.** One table row per rule (ID, title, tags, severity,
+  why, good and bad example, source). **Add row** hands out the next rule ID at once; the number
+  stays used up even after Cancel (AS400 picture: a number from a data area is never given back).
+  At 10 judgement rules Add row shows a message instead. Tags are one per line. Coding standards
+  also holds the approved libraries, the blocked imports, a **SonarQube severity map** (five
+  dropdowns, plus a made-up read-only sample list) and **Golden examples** (stored only, no AI call
+  reads them). A read-only **Cited** column counts the Tester findings that were kept.
+- **Library on both lists.** The Coding save is refused and names the library. `requests` was in
+  both default lists; it is now only blocked (Build already blocked it).
+- **Capability catalog.** Name, description, named senior, backup senior and path patterns. First
+  match wins, so **Move up** and **Move down** change the order. A pattern that cannot match any
+  allowed folder gives a warning, not a refusal.
+- **Unassigned queue** (under the catalog). Each open file shows its path, the developer's pick, the
+  request, how long it waits and what it would match today. **Confirm** keeps the pick; **Move to...**
+  closes it as changed and stores the capability. Both offer to add the path as a pattern (needs a
+  change note); no offer when a capability already matches. **Show resolved** lists the last 50.
+- **Smoke check** items 34 to 36 (a UI rule through the form, Cited counts, one queue row confirmed).
+
+## How Phase 11c works
+
+Phase 11c finishes the **Admin console**: the Overview and the Repository and index tab. Plan
+`specs/phase-11c-plan.md`. Everything is plain code, no AI call, and the Overview only reads.
+
+- **Overview** (opens first). A table of the six rulebook areas (summary, a green, amber or red
+  badge, and which version last changed it), the **Needs attention** list (each line has an Open
+  button that jumps to the tab) and the **Health numbers**. Like the status panel on an AS400 menu.
+- **Health numbers** with a chooser **Last 30 days / All time** (default All time): requests by
+  kind, first-round pass rate, average fix rounds, revisions per request, files edited by developers,
+  Get help, Tester findings by check and by severity, Unable to assess, rules cited (top 5). A number
+  with no rows says **No data yet**, never 0. Handoffs says "No data yet (comes with Phase 10)".
+  Changing the chooser redraws only the numbers. The words are fixed in `specs/phase-11c-plan.md`
+  (for example, a closed build is a finished build or rebuild run).
+- **Repository and index.** Read-only **Server settings** from `.env` (the sandbox folder only says
+  set or not set, never the path), then four editable fields: allowed folders, workspace markers, the
+  new-file name pattern and the largest file the laptop scan reads. Same Edit, change note, Save
+  pattern as the other tabs; a pattern that does not compile is refused.
+- **Smoke check** items 37 to 39 (Repository form save, Overview, health numbers).
+- **Work test:** `docs/admin-work-test.md` (Command Prompt only, one test per open question WF-1 to
+  WF-8). Home check: run the app and open `127.0.0.1:8050/admin`.
+
+## How Phase 10 works: Handoff
+
+Handoff is the last step of a request. It is plain code, with no AI call. Spec
+`specs/phase-10-handoff-escalations.md`, plan `specs/phase-10-plan.md`. AS400 picture: the
+promotion request. The clerk ticks a checklist, compares the member in the library with the one
+that was tested, and only then promotes it and locks it.
+
+- **Ready for handoff** (chat button, only at READY FOR REVIEW). First the plain checks: the Tester
+  label is green or yellow, no Must fix is open, each Should fix is fixed or accepted, the last
+  test run finished. A blocked answer lists every reason in the chat and opens the Tests tab.
+- **Check my folder** (or **Upload folder to check in** in download mode). The browser reads only
+  the planned files; the server compares their fingerprints with the last tested ones. A changed
+  or missing file blocks. Re-scan and check my edits, or Restore the tested version, then check
+  again. Extra files in the folder are ignored.
+- **HANDED OFF.** One save writes the status, the PR summary, the audit events and the chat. The
+  request is locked, the sixth step lights, and the page opens on the **Audit** tab: a lock banner
+  and the **PR summary** box with **Copy summary** (if the browser will not copy, the text is
+  selected for Ctrl+C). The chat says what to do next: a Git clone is told to commit and open the
+  pull request in Bitbucket; a ZIP copy is told to upload the listed files. No Git command is shown
+  or run, and the app never commits, pushes or opens a PR.
+- **Start a follow-up request** opens a new request that says "Follows CVDA-...". Nothing is copied.
+- **Smoke check** item 28b (Handoff of the built request, summary under the length guard).
+
+## How Phase 10 works: Escalations inbox
+
+When a request needs a human, plain code opens **one row** for it (five triggers: the build stopped
+twice, out of scope, a Dispute, the Tester unable twice, or Get help; each can be switched off in
+Admin, Build and test). No AI call is involved. AS400 picture: a message on the help-desk queue.
+
+- **Who gets it.** The named senior of the request's capability in the active rulebook, else the
+  backup, else **Unassigned** (shown to every senior under "Nobody is named for this capability").
+- **The developer's side.** The status pill says "ESCALATION REQUIRED, with <label>". While a row is
+  open the composer is one line: "Waiting for your senior. Your chat is locked until <label>
+  replies." (a policy switch). Reading stays free. Lines from a senior have their own amber bubble.
+- **The Inbox** (`/inbox`, third menu entry). Only seniors (`DA_SENIOR_SOURCE=env`,
+  `DA_SENIOR_IDS`, plus any senior named in the catalog; `codevision` is a placeholder that lets
+  nobody in). The menu shows `Inbox (2)` and Home shows "You have 2 escalations waiting" to seniors
+  only; no email or Teams. The list has **Mine / All** and **Show closed**. Clicking a row shows the
+  developer's own page read-only (every button and text box removed) under the senior's four buttons.
+- **The four actions** (each one save, audited with the senior's ID, a chat line for the developer):
+  **Overrule a finding** (reason of 20+ characters, the label is worked out again), **Send guidance**
+  (goes once into the next AI call of the flow, and unlocks the chat), **Take over**, **Close**
+  (**Return to developer** to the status before, or **Abandon request**, which locks it; the pill then
+  says "Closed by senior").
+- **Home check.** (Before G29: `DA_SENIOR_IDS`, `DA_DEVELOPER_ID` and `/inbox?as=` are gone; people
+  now sign in with an account, and the Inbox is for Admins.) Run with `DA_LLM_PROVIDER=fake`,
+  sign in, press Get help on a request, then open `http://127.0.0.1:8050/inbox` as an Admin.
+- **Smoke check** item 28a: a test-only switch makes the fake Tester keep one Must fix; the
+  developer disputes it, the row reaches the inbox, the senior overrules it and returns the request,
+  and it is handed off (28b). The Admin numbers then show Handoffs 1 and Escalations 1 (Dispute).
+- **`?as=<id>` lives in `web/da_home_web_server.py` only.** The inbox code that goes to work uses
+  the logged-in user and never reads that query.
+- **Work test:** `docs/handoff-work-test.md` (Command Prompt only).
 
 ## Notes for the move to CodeVision
 
@@ -534,7 +771,8 @@ to link it on purpose (P26).
 - **Phase 2C files:** `agents/da_llm_client.py`, `agents/da_rejected_reply_log.py`, the settings in
   `configs/da_config.py`, `da_llm_ping.py`. `requests` 2.32.5 is the one library added to
   `requirements.txt`. For the Monday test only (decision D-E), `web/da_fake_onprem_server.py` is
-  not needed at work, but `da_home_web_server.py` is copied to run the screen on the work laptop.
+  not needed at work, but `da_home_web_server.py` is copied to run the screen on the work laptop
+  (since Phase 10 it holds the `?as=` switch: delete the `?as=` lines first, never ship them).
   Smoke check items 13 and 14 import the pretend server, so copy it too if you run the smoke check.
 - **Phase 3 files:** `agents/da_discover_*.py`, `agents/da_search_index.py`,
   `agents/da_code_splitter.py`, `db_table_functions/db_tbl_da_discovery.py`,

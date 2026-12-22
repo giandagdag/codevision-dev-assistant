@@ -10,10 +10,17 @@ import keyword
 import re
 import sys
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from agents.da_approach_checks import library_name, matches_any, normalise_path
+from agents.da_agent_list import agent_list_checks
+from agents.da_agent_shape import shape_problems, shape_warnings
+from agents.da_agent_state import state_checks
+from agents.da_agent_tests import fake_call_problems
+from agents.da_agent_yaml import is_yaml_path, yaml_file_problems
+from agents.da_approach_checks import matches_any, normalise_path
+from agents.da_installed_packages import allowed
+from agents.da_load_errors import EXITS, hide_sandbox, load_error_line, load_exit_frames
 from agents.da_understand_agent import strip_think_block
 from agents.da_workspace_checks import (
     apply_line_ending,
@@ -24,21 +31,25 @@ from agents.da_workspace_checks import (
 from pydantic_classes.da_approach_models import TestCase
 from pydantic_classes.da_build_models import (
     LABEL_NOT_PASSING,
-    LABEL_WITH_WARNINGS,
+    NOT_PASSING,
     Contract,
     ContractFile,
     ContractItem,
+    ErrorFrame,
     FailureItem,
     FailureReport,
     FileEdit,
     LayerAProblem,
     LayerAResult,
     LayerBResult,
+    LoadError,
+    TestOutcome,
 )
 from pydantic_classes.da_models import STATUS_NOT_PASSING, STATUS_READY_FOR_REVIEW
 from pydantic_classes.da_rulebook_models import Policy
 
 TESTS_FOLDER = "tests/"
+EVIDENCE_MODULE = "da_evidence"  # the helper copied into the sandbox (Fix D1)
 TOO_BIG_MESSAGE = "This file is too big to send to the AI in one go."
 RISKY_NAMES = ("eval", "exec", "compile", "__import__")
 RISKY_OS_CALLS = ("system", "popen")
@@ -49,6 +60,7 @@ FILE_METHODS = ("write_text", "write_bytes", "read_text", "read_bytes", "unlink"
 FILE_OS_CALLS = ("remove", "unlink", "rmdir", "rename")
 _TEST_NAME = re.compile(r"^test_t(\d+)_ac(\d+)_")
 _TRACE_FILE = re.compile(r'File "([^"]+)"')
+_SAFETY_NAME = re.compile(r"^test_s(\d+)_")  # Phase 9 safety-net methods
 
 
 # --- small helpers ---
@@ -60,6 +72,47 @@ def module_of_path(path: str) -> str:
     if parts and parts[0] == "src":
         parts = parts[1:]
     return ".".join(parts)
+
+
+_SRC_IMPORT = re.compile(r"^([ \t]*from[ \t]+)src\.([\w.]+)([ \t]+import\b)", re.M)
+
+
+def strip_src_prefix(text: str, contract: Contract) -> tuple[str, int]:
+    """G12 Q11a: `from src.x.y import n` becomes `from x.y import n` when x.y is a contract module
+    (CodeVision runs with src on the path). Returns the new text and how many lines were changed."""
+    modules = {module_of_path(entry.path) for entry in contract.files}
+    changed = 0
+
+    def fix(match: re.Match) -> str:
+        nonlocal changed
+        if match.group(2) not in modules:
+            return match.group(0)
+        changed += 1
+        return f"{match.group(1)}{match.group(2)}{match.group(3)}"
+
+    return _SRC_IMPORT.sub(fix, text), changed
+
+
+def exact_import_lines(contract: Contract) -> str:
+    """G12 Q11b: the exact import line per contract file, one per line."""
+    lines = []
+    for entry in contract.files:
+        names = ", ".join(item.name for item in entry.items)
+        if names:
+            lines.append(f"from {module_of_path(entry.path)} import {names}")
+    return "\n".join(lines)
+
+
+WRONG_IMPORT_REASON = (
+    "The tests imported the code the wrong way: {name}. Import from the folder under src, "
+    "for example `from agents.x import name`, never from `src.`."
+)
+
+
+def plain_load_reason(message: str) -> str:
+    """G12 Q11c: a test file that cannot load because of a `src.` import says so in plain words."""
+    found = re.search(r"No module named '(src(?:\.[\w.]+)?)'", message)
+    return WRONG_IMPORT_REASON.format(name=found.group(1)) if found else message
 
 
 def is_valid_name(name: str) -> bool:
@@ -110,11 +163,32 @@ def _arg_names(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
     return [name for name in names if name not in ("self", "cls")]
 
 
+def _last_name(expr: ast.expr) -> str:
+    """`dataclass`, `dataclasses.dataclass`, `dataclass(frozen=True)` -> `dataclass`."""
+    if isinstance(expr, ast.Call):
+        expr = expr.func
+    if isinstance(expr, ast.Attribute):
+        return expr.attr
+    return expr.id if isinstance(expr, ast.Name) else ""
+
+
 def _class_args(node: ast.ClassDef) -> list[str]:
+    """`__init__` args when written; else the fields of a Pydantic model or dataclass."""
     for child in node.body:
         if isinstance(child, ast.FunctionDef) and child.name == "__init__":
             return _arg_names(child)
-    return []
+    is_model = any(_last_name(base) == "BaseModel" for base in node.bases)
+    is_dataclass = any(_last_name(deco) == "dataclass" for deco in node.decorator_list)
+    if not (is_model or is_dataclass):
+        return []
+    return [
+        child.target.id
+        for child in node.body
+        if isinstance(child, ast.AnnAssign)
+        and isinstance(child.target, ast.Name)
+        and not child.target.id.startswith("_")
+        and "ClassVar" not in ast.unparse(child.annotation)
+    ]
 
 
 # --- the contract (spec section 3, step 1) ---
@@ -201,7 +275,11 @@ def find_test_methods(tree: ast.AST) -> dict[str, ast.FunctionDef]:
 
 
 def find_test_file_problems(
-    text: str, cases: list[TestCase], contract: Contract, policy: Policy
+    text: str,
+    cases: list[TestCase],
+    contract: Contract,
+    policy: Policy,
+    agent_llm_call: str = "",  # G30 T2: set when the plan holds an agent file ("" = no check)
 ) -> list[str]:
     """Parses; one method per accepted case with the right name and a docstring; imports only
     unittest, the allowed standard library and the contract; no outside files; no network."""
@@ -211,9 +289,11 @@ def find_test_file_problems(
         return [f"The test file has a syntax error on line {error.lineno}: {error.msg}."]
     return (
         _method_problems(tree, cases)
+        + _evidence_problems(tree)
         + _test_import_problems(tree, contract, policy)
         + _risky_call_problems(tree, "the test file")
         + _file_access_problems(tree)
+        + fake_call_problems(text, agent_llm_call)
     )
 
 
@@ -243,10 +323,39 @@ def _method_problems(tree: ast.AST, cases: list[TestCase]) -> list[str]:
     return problems
 
 
+def _calls_evidence(method: ast.FunctionDef) -> bool:
+    return any(
+        isinstance(node, ast.Call) and _called_name(node) == "evidence" for node in ast.walk(method)
+    )
+
+
+def _evidence_problems(tree: ast.AST) -> list[str]:
+    """Fix D1 (E2): every test method records at least one evidence line."""
+    problems = []
+    for name, method in find_test_methods(tree).items():
+        if not _calls_evidence(method):
+            ids = case_ids_from_method(name)
+            code = re.match(r"test_c(\d+)_", name)  # a code test (Fix D1): C-3
+            label = ids[0] if ids else (f"C-{int(code.group(1))}" if code else name)
+            problems.append(f"Test {label} records no evidence")
+    return problems
+
+
+def evidence_note(outcome: TestOutcome, test_text: str) -> str:
+    """The words for a test row that has evidence lines: none. A frozen test file with no
+    `evidence(` call at all was written before D1 (17 Nov); anything else just did not record."""
+    if outcome.evidence:
+        return ""
+    if "evidence(" not in test_text:
+        return "Evidence not recorded (test written before 17 Nov)"
+    return "Evidence not recorded"
+
+
 def _test_import_problems(tree: ast.AST, contract: Contract, policy: Policy) -> list[str]:
     allowed = {
         module_of_path(entry.path): {i.name for i in entry.items} for entry in contract.files
     }
+    allowed[EVIDENCE_MODULE] = {"evidence"}  # the sandbox's own helper, not a contract name
     blocked = {name.lower() for name in policy.build_blocked_imports}
     problems = []
     for module, names, _line in imported_modules(tree):
@@ -378,6 +487,16 @@ class LayerAContext:
     contract: Contract
     # Top-level module names of the CodeVision source (list_codevision_modules).
     codevision_modules: set[str]
+    # Where the test Python lives in words ("CodeVision .venv"), for the not-installed message.
+    python_where: str = ""
+    # G21 A5: False in a check run and a merge run, where the files are the developer's own.
+    scan_exits: bool = True
+    # The text of each file before this run (an Enhance edits an existing file): an exit call on a
+    # line it already had is not the AI's and is never flagged (G21 A5).
+    start_texts: dict[str, str] = field(default_factory=dict)
+    # G30: the current text of the agent list and of workflow and step files that are not in this
+    # round (workspace copy, earlier rounds). The agent checks need them to find an agent.
+    agent_files: dict[str, str] = field(default_factory=dict)
 
 
 def check_layer_a(files: dict[str, str], context: LayerAContext) -> LayerAResult:
@@ -385,8 +504,44 @@ def check_layer_a(files: dict[str, str], context: LayerAContext) -> LayerAResult
     problems: list[LayerAProblem] = []
     for path, text in files.items():
         problems += _check_one_file(path, text, context)
+    warnings = agent_warnings(files, context)
+    if context.policy.agent_standard_on:  # A12 needs every file of the round, so it runs here
+        placed = {p: t for p, t in files.items() if not _placement_problems(p, context)}
+        state_problems, state_warnings = state_checks(placed, context.agent_files, context.policy)
+        problems += [LayerAProblem(code="A12", path=p, text=t) for p, t in state_problems]
+        warnings += [LayerAProblem(code="A12", path=p, text=t) for p, t in state_warnings]
+        list_problems, list_warnings = agent_list_checks(
+            placed, context.agent_files, context.start_texts, context.policy
+        )
+        list_file = context.policy.agent_list_file
+        problems += [LayerAProblem(code="A13", path=list_file, text=t) for t in list_problems]
+        warnings += [LayerAProblem(code="A13", path=list_file, text=t) for t in list_warnings]
     # A7: the rulebook has no plain-code rule today, so none run (plan P2).
-    return LayerAResult(problems=problems, rulebook_checks_applied=0)
+    return LayerAResult(problems=problems, rulebook_checks_applied=0, warnings=warnings)
+
+
+def _yaml_checked(path: str, context: LayerAContext) -> bool:
+    """G30 Y1: with the Agent standard on, a .yaml/.yml file gets the YAML check, not ast.parse."""
+    return context.policy.agent_standard_on and is_yaml_path(path)
+
+
+def agent_warnings(files: dict[str, str], context: LayerAContext) -> list[LayerAProblem]:
+    """G30: warnings that never fail a round (the Y2 note today; S7, S8, W5, Y8 in later steps)."""
+    found: list[LayerAProblem] = []
+    for path, text in files.items():
+        if _placement_problems(path, context):
+            continue
+        notes: list[tuple[str, str]] = []
+        if _yaml_checked(path, context):
+            notes += [("A13", note) for note in yaml_file_problems(text)[1]]
+        elif _is_workflow_file(path, context):
+            try:
+                tree = ast.parse(text)
+            except SyntaxError:  # A1 reports it
+                continue
+            notes += [("A11", note) for note in shape_warnings(tree, context.policy)]
+        found += [LayerAProblem(code=code, path=path, text=note) for code, note in notes]
+    return found
 
 
 def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerAProblem]:
@@ -396,6 +551,8 @@ def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerA
     placement = _placement_problems(path, context)
     if placement:  # a file that must not be written is not worth reading further
         return [problem(code, text_) for code, text_ in placement]
+    if _yaml_checked(path, context):
+        return [problem("A13", message) for message in yaml_file_problems(text)[0]]
     try:
         tree = ast.parse(text)
     except SyntaxError as error:
@@ -403,7 +560,68 @@ def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerA
     found = [("A4", message) for message in _code_import_problems(tree, context)]
     found += [("A5", message) for message in _risky_call_problems(tree, "generated code")]
     found += [("A6", message) for message in _contract_problems(path, tree, context.contract)]
+    if context.scan_exits:
+        before = context.start_texts.get(path, "")
+        found += [("A10", message) for message in _exit_call_problems(tree, text, before)]
+    if _is_workflow_file(path, context):
+        found += [("A11", message) for message in shape_problems(tree, context.policy)]
     return [problem(code, message) for code, message in found]
+
+
+def _is_workflow_file(path: str, context: LayerAContext) -> bool:
+    policy = context.policy
+    return policy.agent_standard_on and matches_any(
+        normalise_path(path).lower(), policy.agent_workflow_files
+    )
+
+
+def _is_main_guard(node: ast.AST) -> bool:
+    test = getattr(node, "test", None)
+    return (
+        isinstance(node, ast.If)
+        and isinstance(test, ast.Compare)
+        and isinstance(test.left, ast.Name)
+        and test.left.id == "__name__"
+        and isinstance(test.ops[0], ast.Eq)
+        and isinstance(test.comparators[0], ast.Constant)
+        and test.comparators[0].value == "__main__"
+    )
+
+
+def _exits_python(call: ast.Call) -> bool:
+    func = call.func
+    if isinstance(func, ast.Name):
+        return func.id in ("exit", "quit")
+    if isinstance(func, ast.Attribute):
+        is_sys = isinstance(func.value, ast.Name) and func.value.id == "sys"
+        return func.attr == "parse_args" or (is_sys and func.attr == "exit")
+    return False
+
+
+def _exit_call_problems(tree: ast.AST, text: str, before: str = "") -> list[str]:
+    """G21 A5: calls that stop Python (sys.exit, exit, quit, parse_args) anywhere except inside
+    `if __name__ == "__main__":`. The message starts "Line N:" (the early stop reads the line).
+    A call on a line the file already had (`before`) is the developer's, so it is skipped."""
+    source = text.splitlines()
+    old_lines = {line.strip() for line in before.splitlines()}
+    problems: list[str] = []
+
+    def visit(node: ast.AST) -> None:
+        if _is_main_guard(node):  # command-line code is allowed in the body, not in the else
+            for child in node.orelse:
+                visit(child)
+            return
+        if isinstance(node, ast.Call) and _exits_python(node):
+            code = source[node.lineno - 1].strip() if node.lineno <= len(source) else ""
+            if code in old_lines:
+                return
+            advice = EXIT_ADVICE.format(line=node.lineno)
+            problems.append(f"Line {node.lineno}: `{code}`. {advice} {NO_EXIT_RULE}")
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    visit(tree)
+    return problems
 
 
 def _placement_problems(path: str, context: LayerAContext) -> list[tuple[str, str]]:
@@ -420,10 +638,18 @@ def _placement_problems(path: str, context: LayerAContext) -> list[tuple[str, st
     return []
 
 
+_NOT_INSTALLED_PROBLEM = re.compile(r"'([^']+)' is not installed on the server")
+
+
+def refused_packages(problems: list[LayerAProblem]) -> set[str]:
+    """G13 K5: the packages the import check (A4) refused as not installed."""
+    found = (_NOT_INSTALLED_PROBLEM.search(p.text) for p in problems if p.code == "A4")
+    return {m.group(1) for m in found if m}
+
+
 def _code_import_problems(tree: ast.AST, context: LayerAContext) -> list[str]:
     policy = context.policy
     blocked = {name.lower() for name in policy.build_blocked_imports}
-    approved = {library_name(name) for name in policy.approved_libraries}
     planned_tops = {module_of_path(p).split(".")[0] for p in context.planned_paths}
     problems = []
     for module, _names, line in imported_modules(tree):
@@ -432,12 +658,15 @@ def _code_import_problems(tree: ast.AST, context: LayerAContext) -> list[str]:
             continue  # a relative import stays inside CodeVision
         if top.lower() in blocked:  # a blocked module wins over an approved library (P1)
             problems.append(f"Line {line}: '{module}' is blocked and may never be imported.")
-        elif top in sys.stdlib_module_names or library_name(top) in approved:
+        elif top in sys.stdlib_module_names:
+            continue
+        elif allowed(top, policy):
             continue
         elif top not in context.codevision_modules | planned_tops:
             problems.append(
-                f"Line {line}: '{module}' is not the standard library, an approved library or "
-                "a CodeVision module."
+                f"Line {line}: '{top}' is not installed on the server "
+                f"({context.python_where or 'CodeVision .venv'}); use the standard library or "
+                "an installed package."
             )
     return problems
 
@@ -504,6 +733,7 @@ def apply_edits(
 # --- reading the Generator's replies (plan P6, refined in step 7) ---
 
 _CODE_FENCE = re.compile(r"^```[A-Za-z]*\s*\n(.*?)\n?```$", re.DOTALL)
+_CODE_FENCE_ANY = re.compile(r"^```[A-Za-z]*[ \t]*\n(.*?)\n?```[ \t]*$", re.DOTALL | re.MULTILINE)
 _EDIT_BLOCK = re.compile(r"<<<<<<< FIND\n(.*?)\n=======\n(.*?)\n?>>>>>>> REPLACE", re.DOTALL)
 
 
@@ -514,6 +744,11 @@ def clean_code_reply(text: str) -> str:
     fenced = _CODE_FENCE.match(cleaned)
     if fenced:
         cleaned = fenced.group(1).strip("\n")
+    elif "<<<<<<< FIND" not in cleaned:
+        # Thinking-out-loud replies: text around a fence means the last fence is the answer.
+        blocks = _CODE_FENCE_ANY.findall(cleaned)
+        if blocks:
+            cleaned = blocks[-1].strip("\n")
     return cleaned + "\n" if cleaned else ""
 
 
@@ -535,7 +770,7 @@ def parse_edit_blocks(text: str) -> list[FileEdit]:
 
 
 def failing_tests(result: LayerBResult) -> list[str]:
-    return [item.name for item in result.tests if item.result in ("fail", "error")]
+    return [item.name for item in result.tests if item.result in NOT_PASSING]
 
 
 def choose_files_to_fix(
@@ -561,10 +796,12 @@ def choose_files_to_fix(
 
 def _files_from_tracebacks(layer_b: LayerBResult | None, planned: list[str]) -> set[str]:
     named = set()
-    for item in layer_b.tests if layer_b else []:
-        if item.result not in ("fail", "error"):
-            continue
-        for line in item.traceback_tail:
+    # Fix NP: a test file that could not load names the file to fix in its own trace.
+    tails = [layer_b.load_error.traceback_tail] if layer_b and layer_b.load_error else []
+    rows = layer_b.tests if layer_b else []
+    tails += [item.traceback_tail for item in rows if item.result in NOT_PASSING]
+    for tail in tails:
+        for line in tail:
             match = _TRACE_FILE.search(line)
             if match:
                 shown = match.group(1).replace("\\", "/")
@@ -594,36 +831,76 @@ def _files_from_contract(
     }
 
 
+def _exit_fields(error: LoadError) -> dict:
+    """G21 A2: a load error that is an exit gets the same fields as a test Error, so the fix
+    prompt names the cause and the offending line. The trace tail is already free of server paths
+    (clean_result ran when the run was saved), so it is not hidden a second time."""
+    return {
+        "result": "error",
+        "exception_type": error.error_type,
+        "frames": load_exit_frames(error)[-10:],
+    }
+
+
 def build_failure_report(
     layer_a: LayerAResult,
     layer_b: LayerBResult | None,
     cases: list[TestCase],
     test_source: str,
     files_to_fix: list[str],
+    safety_notes: dict[str, str] | None = None,
 ) -> FailureReport:
     """Built by plain code, not AI. One item per failed test, with the case, the criterion, the
-    expected sentence (the test's docstring) and the assertion message."""
+    expected sentence (the test's docstring) and the assertion message. `safety_notes` (Phase 9,
+    case ID -> sentence) puts a safety-net test in its own words."""
     by_id = {case.test_id: case for case in cases}
     try:
         methods = find_test_methods(ast.parse(test_source))
     except SyntaxError:
         methods = {}
     items = []
+    if layer_b and layer_b.load_error:  # Fix NP: the Generator must see why the file did not load
+        error = layer_b.load_error
+        items.append(
+            FailureItem(
+                test_id="(test file)",
+                criterion_id="",
+                expected="The test file must load.",
+                message=(
+                    load_error_line(error)  # G21 A1: the plain sentence for code that exits
+                    if error.error_type in EXITS
+                    else plain_load_reason(f"{error.error_type}: {error.message}".strip(": "))
+                ),
+                traceback_tail=error.traceback_tail,
+                **(_exit_fields(error) if error.error_type in EXITS else {}),
+            )
+        )
     for item in layer_b.tests if layer_b else []:
-        if item.result not in ("fail", "error"):
+        if item.result not in NOT_PASSING:
             continue
         ids = case_ids_from_method(item.name)
         case = by_id.get(ids[0]) if ids else None
         method = methods.get(item.name)
         docstring = (ast.get_docstring(method) or "").strip() if method else ""
+        safety = _SAFETY_NAME.match(item.name)
+        safety_id = f"S-{safety.group(1)}" if safety else ""
         items.append(
             FailureItem(
-                test_id=ids[0] if ids else item.name,
+                test_id=ids[0] if ids else (safety_id or item.name),
                 criterion_id=ids[1] if ids else "",
                 yours=bool(case and case.source == "developer"),
                 expected=docstring.split("\n")[0] if docstring else "(no description)",
                 message=item.message or item.result,
                 traceback_tail=item.traceback_tail,
+                result=item.result,
+                exception_type=item.exception_type,
+                frames=[
+                    f.model_copy(
+                        update={"file": hide_sandbox(f.file), "code": hide_sandbox(f.code)}
+                    )
+                    for f in item.frames
+                ],
+                note=(safety_notes or {}).get(safety_id, ""),
             )
         )
     return FailureReport(
@@ -642,6 +919,9 @@ def report_for_developer(report: FailureReport) -> str:
         lines.append(f"Timed out. The test running was {report.running_test or 'unknown'}.")
     lines += [f"{p.path}: {p.text}" for p in report.layer_a]
     for item in report.items:
+        if item.note:
+            lines.append(f"{item.note} Got: {item.message}")
+            continue
         tag = " (Yours)" if item.yours else ""
         lines.append(
             f"{item.test_id}{tag}, {item.criterion_id}: expected {item.expected} "
@@ -650,9 +930,72 @@ def report_for_developer(report: FailureReport) -> str:
     return "\n".join(lines)
 
 
-def report_for_generator(report: FailureReport) -> str:
-    """The developer's lines plus the cut traceback lines of each failed test."""
+ERROR_ADVICE = (
+    "The test expected printed output but the code raised {type}. Catch it where the output is "
+    "printed, or change the callee to return a value, as the error contract says."
+)
+
+
+# G21 A4: one wording, used by the generator prompt and by the fix prompt (A2).
+NO_EXIT_RULE = (
+    "Never call sys.exit, exit, quit or input(), and never parse command-line arguments "
+    '(argparse parse_args), outside `if __name__ == "__main__":`. Tests import your module and '
+    'call its functions. A criterion that says "prints" means the function returns (or prints) '
+    "that text; it does not make the module a script."
+)
+EXIT_ADVICE = (
+    "Your code exits Python when it is imported or called (line {line}). Move the check into a "
+    "function that returns its result. Keep any command-line code inside "
+    '`if __name__ == "__main__":`. Do not call sys.exit or parse command-line arguments elsewhere.'
+)
+
+
+def _exit_block(item: FailureItem, where: list[ErrorFrame]) -> list[str]:
+    """G21 A2: an Error that stopped Python gets the cause and the offending source line, not just
+    the exception name."""
+    last = where[-1] if where else None
+    lines = [
+        f"Error in {item.test_id} ({item.criterion_id or 'no criterion'}): "
+        f"expected {item.expected}",
+        f"  {item.exception_type}: the code stopped the program, so no test could run.",
+    ]
+    if last is not None:
+        lines.append(f"  in {last.file} line {last.line}: {last.code}")
+    lines.append(f"  {EXIT_ADVICE.format(line=last.line if last else '?')}")
+    lines.append(f"  {NO_EXIT_RULE}")
+    return lines
+
+
+def _error_block(item: FailureItem, planned: list[str] | None) -> list[str]:
+    """G15 R3: one Error as the Generator reads it: test, criterion, expected, type and message, the
+    two innermost frames in planned files, and one plain sentence."""
+    where = [f for f in item.frames if _in_planned(f.file, planned)][-2:]
+    if item.exception_type in EXITS:
+        return _exit_block(item, where or [f for f in item.frames if _in_planned(f.file, None)])
+    lines = [
+        f"Error in {item.test_id} ({item.criterion_id or 'no criterion'}): "
+        f"expected {item.expected}",
+        f"  {item.exception_type}: {item.message}",
+    ]
+    lines += [f"  in {f.file} line {f.line}: {f.code}" for f in reversed(where)]
+    lines.append(f"  {ERROR_ADVICE.format(type=item.exception_type)}")
+    return lines
+
+
+def _in_planned(file: str, planned: list[str] | None) -> bool:
+    shown = file.replace("\\", "/")
+    if planned is None:  # no plan given: any frame that is not in a test file
+        return "/tests/" not in shown and not shown.rsplit("/", 1)[-1].startswith("test_")
+    return any(shown.endswith("/" + normalise_path(path)) for path in planned)
+
+
+def report_for_generator(report: FailureReport, planned: list[str] | None = None) -> str:
+    """The developer's lines plus the cut traceback lines of each failed test. An Error with a
+    recorded type also gets its own block (R3); `planned` picks the frames that are the plan's."""
     lines = [report_for_developer(report)]
+    for item in report.items:
+        if item.result == "error" and item.exception_type and not item.note:
+            lines += _error_block(item, planned)
     for item in report.items:
         if item.traceback_tail:
             lines.append(f"Traceback for {item.test_id}:")
@@ -663,10 +1006,11 @@ def report_for_generator(report: FailureReport) -> str:
 # --- results and labels (spec section 8) ---
 
 
-def result_for(passed: bool) -> tuple[str, str]:
-    """(status, label) once the build ends: a pass, or the budget used up."""
+def result_for(passed: bool, label: str) -> tuple[str, str]:
+    """(status, label) once the build ends. A pass keeps the label the Tester review gave it
+    (Phase 7, plain code in da_tester_review.compute_label); anything else is Not passing."""
     if passed:
-        return STATUS_READY_FOR_REVIEW, LABEL_WITH_WARNINGS
+        return STATUS_READY_FOR_REVIEW, label
     return STATUS_NOT_PASSING, LABEL_NOT_PASSING
 
 

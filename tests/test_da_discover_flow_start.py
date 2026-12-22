@@ -185,16 +185,43 @@ def test_unknown_request_is_refused(settings, request_id):
         start_discovery(settings, "CVDA-2026-9999", 0)
 
 
-def test_codevision_provider_gives_the_not_configured_message(make_settings, published_rulebook):
+def test_b1_20_codevision_provider_without_index_says_to_build_and_carries_on(
+    make_settings, published_rulebook, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("DA_CODE_INDEX_DIR", str(tmp_path / "none"))
     fake = make_settings()
     request_id = confirmed_id(fake)
     settings = make_settings(search_provider="codevision")
 
-    with pytest.raises(DiscoveryError, match="CodeVision search is not configured yet"):
-        start_discovery(settings, request_id, 0)
+    view = start_discovery(settings, request_id, 0)
 
-    assert get_request(settings.db_path, request_id).status == "CONFIRMED_FOR_DISCOVERY"
-    assert get_results(settings.db_path, request_id) == []
+    assert any("needs building" in text for text in view.result.limitations)
+    assert view.result.hits == []
+    assert get_request(settings.db_path, request_id).status != "CONFIRMED_FOR_DISCOVERY"
+
+
+def test_g8_real_index_with_a_long_function_starts_discovery_and_hits_stay_short(
+    make_settings, published_rulebook, tmp_path, monkeypatch
+):
+    from agents.da_code_index import FakeEmbedder
+    from da_build_code_index import build_index
+
+    # A made-up function of about 1,800 characters, written to the real splitter path.
+    words = "excel upload validate check batch ingest process extract file type"
+    body = "".join(f"    total_{n} = len('{words}') + {n}\n" for n in range(19))
+    source = tmp_path / "src"
+    source.mkdir()
+    code = f"def check_excel_upload():\n{body}    return 1\n"
+    (source / "big.py").write_text(code, encoding="utf-8")
+    out = tmp_path / "idx"
+    build_index(source, out, FakeEmbedder(), say=lambda _text: None)
+    monkeypatch.setenv("DA_CODE_INDEX_DIR", str(out))
+    request_id = confirmed_id(make_settings())
+
+    view = start_discovery(make_settings(search_provider="codevision"), request_id, 0)
+
+    assert not any("could not be read" in text for text in view.result.limitations)
+    assert view.result.hits and all(len(h.snippet) <= 500 for h in view.result.hits)
 
 
 def test_a_broken_index_file_is_a_plain_message(settings, request_id, monkeypatch):

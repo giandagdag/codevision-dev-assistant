@@ -9,7 +9,7 @@ TEXT = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
 
 def test_runs_on_phase_and_auto_branches_and_on_prs_into_the_two_targets():
     assert re.search(r'push:\s*\n\s*branches: \["auto/\*\*", "phase-\*"\]', TEXT)
-    assert re.search(r'pull_request:\s*\n\s*branches: \["auto/phases-7-10", "main"\]', TEXT)
+    assert re.search(r'pull_request:\s*\n\s*branches: \["main"\]', TEXT)
 
 
 def test_runs_tests_ruff_and_smoke_check_on_python_3_14():

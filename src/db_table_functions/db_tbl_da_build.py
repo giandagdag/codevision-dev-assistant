@@ -18,8 +18,15 @@ import json
 import sqlite3
 from datetime import datetime
 
-from db_table_functions.da_db import to_db_time
+from db_table_functions.da_db import add_column_if_missing, to_db_time
 from db_table_functions.db_tbl_da_approach import ensure_approach_tables
+from db_table_functions.db_tbl_da_audit import written_round_limit
+from db_table_functions.db_tbl_da_enhance import ensure_enhance_tables
+from db_table_functions.db_tbl_da_escalation import ensure_escalation_tables
+from db_table_functions.db_tbl_da_handoff import ensure_handoff_tables
+from db_table_functions.db_tbl_da_refine import ensure_refine_tables
+from db_table_functions.db_tbl_da_test_report import ensure_test_report_table
+from db_table_functions.db_tbl_da_tester import ensure_tester_tables
 from db_table_functions.db_tbl_da_understand import (
     STALE_MESSAGE,
     StaleRevisionError,
@@ -105,6 +112,10 @@ CREATE TABLE IF NOT EXISTS da_build_rounds (
     failure_report TEXT NOT NULL,
     timed_out      INTEGER NOT NULL,
     files_to_fix   TEXT NOT NULL DEFAULT '[]',
+    code_tests     TEXT,
+    dropped_code_tests TEXT NOT NULL DEFAULT '[]',
+    referee_only   INTEGER NOT NULL DEFAULT 0,
+    code_tests_note TEXT NOT NULL DEFAULT '',
     created_at     TEXT NOT NULL,
     PRIMARY KEY (request_id, build_number, round)
 );
@@ -154,6 +165,42 @@ def ensure_build_tables(conn: sqlite3.Connection) -> None:
     # These tables point at da_requests, which the Understand tables set up first.
     ensure_approach_tables(conn)
     conn.executescript(_CREATE_TABLES_SQL)
+    ensure_tester_tables(conn)  # Phase 7: the Tester's three tables ride along
+    ensure_test_report_table(conn)  # Fix D1: saved test reports
+    ensure_refine_tables(conn)  # Phase 8: Refine's tables ride along
+    ensure_enhance_tables(conn)  # Phase 9: Enhance's tables ride along
+    ensure_handoff_tables(conn)  # Phase 10: Handoff's two tables ride along
+    ensure_escalation_tables(conn)  # Phase 10: the escalations table too
+    _add_kind_column(conn)
+    _add_code_test_columns(conn)
+
+
+def _add_code_test_columns(conn: sqlite3.Connection) -> None:
+    """Fix D1: da_build_rounds gets the code test columns. Old rows read as no code tests."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(da_build_rounds)")}
+    if "code_tests" not in columns:
+        add_column_if_missing(conn, "da_build_rounds", "code_tests", "TEXT")
+    if "dropped_code_tests" not in columns:
+        add_column_if_missing(
+            conn, "da_build_rounds", "dropped_code_tests", "TEXT NOT NULL DEFAULT '[]'"
+        )
+    if "referee_only" not in columns:  # Fix G9 T4: old rows read as a normal round
+        add_column_if_missing(
+            conn, "da_build_rounds", "referee_only", "INTEGER NOT NULL DEFAULT 0"
+        )
+    if "code_tests_note" not in columns:  # Fix G26: old rows read ""
+        add_column_if_missing(
+            conn, "da_build_rounds", "code_tests_note", "TEXT NOT NULL DEFAULT ''"
+        )
+
+
+def _add_kind_column(conn: sqlite3.Connection) -> None:
+    """Phase 8: da_build_runs gets a `kind` column. CREATE TABLE IF NOT EXISTS does not change a
+    table that already exists, so an older database gets the column here. Old rows read as
+    `build`."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(da_build_runs)")}
+    if "kind" not in columns:
+        add_column_if_missing(conn, "da_build_runs", "kind", "TEXT NOT NULL DEFAULT 'build'")
 
 
 # --- the working state ---
@@ -207,7 +254,7 @@ def read_running_requests(conn: sqlite3.Connection) -> list[str]:
     """Requests whose build is marked running (including between rounds). Used at server
     start-up, when no build can really still be running (spec section 10)."""
     rows = conn.execute("SELECT request_id, state FROM da_build_state").fetchall()
-    running = ("b_running", "b_round_failed")
+    running = ("b_running", "b_round_failed", "b_tester_review")
     return [row["request_id"] for row in rows if json.loads(row["state"]).get("step") in running]
 
 
@@ -224,9 +271,15 @@ def next_build_number(conn: sqlite3.Connection, request_id: str) -> int:
 
 def insert_build_run(conn: sqlite3.Connection, run: BuildRun) -> None:
     conn.execute(
-        "INSERT INTO da_build_runs (request_id, build_number, approach_version, started_at)"
-        " VALUES (?, ?, ?, ?)",
-        (run.request_id, run.build_number, run.approach_version, to_db_time(run.started_at)),
+        "INSERT INTO da_build_runs (request_id, build_number, approach_version, started_at, kind)"
+        " VALUES (?, ?, ?, ?, ?)",
+        (
+            run.request_id,
+            run.build_number,
+            run.approach_version,
+            to_db_time(run.started_at),
+            run.kind,
+        ),
     )
 
 
@@ -317,8 +370,12 @@ def read_build_files(
 def read_latest_code(
     conn: sqlite3.Connection, request_id: str, build_number: int
 ) -> dict[str, BuildFile]:
-    """For each code path of a build, its newest saved version (the latest round wins)."""
-    return {item.path: item for item in read_build_files(conn, request_id, build_number, "code")}
+    """For each code path of a build, its newest saved version (the latest round wins). Rounds
+    after the one a budget-end close wrote (G27) are skipped: a file first added there is not
+    written."""
+    limit = written_round_limit(conn, request_id, build_number)
+    files = read_build_files(conn, request_id, build_number, "code")
+    return {item.path: item for item in files if limit is None or item.round <= limit}
 
 
 def read_frozen_files(
@@ -345,7 +402,9 @@ def read_frozen_files(
 def insert_round(conn: sqlite3.Connection, item: RoundRecord, now: datetime) -> None:
     conn.execute(
         "INSERT INTO da_build_rounds (request_id, build_number, round, layer_a, layer_b,"
-        " failure_report, timed_out, files_to_fix, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " failure_report, timed_out, files_to_fix, code_tests, dropped_code_tests,"
+        " referee_only, code_tests_note, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             item.request_id,
             item.build_number,
@@ -355,6 +414,10 @@ def insert_round(conn: sqlite3.Connection, item: RoundRecord, now: datetime) -> 
             item.failure_report.model_dump_json() if item.failure_report else "",
             1 if item.timed_out else 0,
             json.dumps(item.files_to_fix),
+            item.code_tests.model_dump_json() if item.code_tests else None,
+            json.dumps(item.dropped_code_tests),
+            1 if item.referee_only else 0,
+            item.code_tests_note,
             to_db_time(now),
         ),
     )
@@ -365,7 +428,8 @@ def read_rounds(conn: sqlite3.Connection, request_id: str, build_number: int) ->
         "SELECT * FROM da_build_rounds WHERE request_id = ? AND build_number = ? ORDER BY round",
         (request_id, build_number),
     ).fetchall()
-    return [_to_round(row) for row in rows]
+    limit = written_round_limit(conn, request_id, build_number)
+    return [_to_round(row) for row in rows if limit is None or row["round"] <= limit]
 
 
 # --- progress ---
@@ -417,6 +481,7 @@ def _to_run(row: sqlite3.Row) -> BuildRun:
         result_status=row["result_status"],
         label=row["label"],
         stop_reason=row["stop_reason"],
+        kind=row["kind"],
     )
 
 
@@ -448,6 +513,12 @@ def _to_round(row: sqlite3.Row) -> RoundRecord:
         ),
         timed_out=bool(row["timed_out"]),
         files_to_fix=json.loads(row["files_to_fix"]),
+        code_tests=(
+            LayerBResult.model_validate_json(row["code_tests"]) if row["code_tests"] else None
+        ),
+        dropped_code_tests=json.loads(row["dropped_code_tests"]),
+        referee_only=bool(row["referee_only"]),
+        code_tests_note=row["code_tests_note"],
         created_at=datetime.fromisoformat(row["created_at"]),
     )
 

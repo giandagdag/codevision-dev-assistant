@@ -74,6 +74,51 @@ def test_the_tester_prompt_takes_no_code_at_all(context, fake_contract):
     assert "return True" not in prompt and "```" not in prompt
 
 
+def test_q_8_prompt_gives_exact_import_lines_and_the_one_method_rule(context, fake_contract):
+    """G12 Q11b and d."""
+    prompt = agent.build_tests_prompt(context, fake_contract)
+
+    assert "from agents.excel_processor import read_sheets" in prompt
+    assert "one method per case even when two cases read the same" in prompt
+    assert "Never start an import with `src.`" in prompt
+
+
+def test_q_8_src_prefix_is_stripped_from_code_files_and_logged(
+    context, fake_contract, caplog
+):
+    """G12 Q11a: `from src.agents.x import n` becomes `from agents.x import n`."""
+    reply = "from src.agents.excel_processor import read_sheets\nfrom src.nope import z\nx = 1\n"
+
+    result = agent.write_code(StubClient(reply), context, "p", "create", fake_contract)
+
+    assert result.value.text.startswith("from agents.excel_processor import read_sheets\n")
+    assert "from src.nope import z" in result.value.text  # not a contract module: left alone
+    assert "Build cleanup: 1" in caplog.text
+
+
+def test_q_8_load_error_names_the_wrong_import_in_plain_words():
+    from agents.da_build_checks import plain_load_reason
+
+    text = plain_load_reason("ModuleNotFoundError: No module named 'src.agents'")
+
+    assert text.startswith("The tests imported the code the wrong way: src.agents.")
+    assert plain_load_reason("SyntaxError: bad") == "SyntaxError: bad"
+
+
+def test_the_tester_prompt_shows_each_criterion_word_for_word(context, fake_contract):
+    """Fix G9 T1: exact criterion text, the copy-exactly rule and the RX-n lines."""
+    context.record.exceptions = ["RX-1: CV-PY-001 allowed for AC-1, approved by Sam, legacy"]
+    prompt = agent.build_tests_prompt(context, fake_contract)
+
+    for case in context.cases:
+        item = next(c for c in context.record.acceptance_criteria if c.id == case.criterion_id)
+        assert f"- {item.id} ({item.kind}): given {item.given}; when {item.when}" in prompt
+        assert item.then in prompt
+    assert "Never invent message text" in prompt
+    assert "RX-1: CV-PY-001 allowed for AC-1" in prompt
+    assert "{{" not in prompt
+
+
 def test_the_code_prompt_sends_this_file_in_full_and_the_others_as_contract_lines(
     context, fake_contract
 ):
@@ -310,9 +355,13 @@ def test_the_fake_client_can_be_told_not_to_answer_or_that_the_prompt_is_big(
 
 def test_other_providers_use_the_generator_and_tester_roles(make_settings, monkeypatch):
     roles = []
-    monkeypatch.setattr(agent, "get_llm_client", lambda role, settings: roles.append(role) or role)
+    monkeypatch.setattr(
+        agent, "get_llm_client",
+        lambda role, settings, model=None, build=False: roles.append((role, build)) or role,
+    )
 
     agent.get_build_client(make_settings(llm_provider="onprem"), "tester")
     agent.get_build_client(make_settings(llm_provider="onprem"), "generator")
 
-    assert roles == ["tester", "generator"]
+    # build=True is what gives the build its own length (G4 T3)
+    assert roles == [("tester", True), ("generator", True)]

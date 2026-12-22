@@ -96,7 +96,7 @@ def test_after_the_build_the_poll_is_off_and_the_page_asks_for_the_automatic_wri
 
     tree = draw(request_id)
 
-    assert by_id(tree, bp.POLL_ID).disabled is True
+    assert by_id(tree, bp.POLL_ID).disabled is False  # always on (B6); poll_build decides
     assert "Built, not written yet. Open this request with your workspace allowed." in all_text(
         by_id(tree, bp.BANNER_ID)
     )
@@ -141,7 +141,7 @@ def test_6_42_the_written_tab_says_try_it_yourself_and_has_no_run_the_tests_line
     table = all_text(by_id(tree, bp.FILES_ID))
     assert "src/agents/excel_processor.py" in table and table.count("Written") == 2
     summary = all_text(by_id(tree, bp.SUMMARY_ID))
-    assert "Rounds used: 2 of 3" in summary and "Tests passing: 9 of 9" in summary
+    assert "Rounds used: 3 of 3" in summary and "Tests passing: 9 of 9" in summary
     assert "Time taken:" in summary
     assert "Ready with warnings. The code files are in your folder." in all_text(
         by_id(tree, bp.BANNER_ID)
@@ -178,11 +178,12 @@ def test_the_failure_report_table_and_the_regenerated_file_note(settings, ready,
     assert by_id(tree, bp.POLL_ID).disabled is False  # b_round_failed still polls
     layers = all_text(by_id(tree, bp.LAYERS_ID))
     assert "Does it run?" in layers and "Does it behave?" in layers
-    assert "Matches the agreement?" in layers and "Coming in Phase 7" in layers
+    assert "Matches the agreement?" in layers and "Coming in Phase 7" not in layers
+    assert "Waiting" in layers  # Layer C has not run yet in round 1
     assert "6 of 9 passed" in layers
 
 
-def test_the_progress_list_has_the_frozen_tests_line_and_layer_c_coming_in_phase_7(settings, ready):
+def test_the_progress_list_has_the_frozen_tests_line_and_the_layer_c_result(settings, ready):
     request_id, _ = ready
     start(settings, request_id)
     loop.run_build(settings, request_id)
@@ -191,7 +192,8 @@ def test_the_progress_list_has_the_frozen_tests_line_and_layer_c_coming_in_phase
 
     assert "Tester wrote 9 tests (frozen)" in progress
     assert "Layer B: 9 of 9 tests passed (time limit 60 seconds per run)" in progress
-    assert "Layer C: independent Tester review (coming in Phase 7)" in progress
+    assert "Layer C: 0 Must fix, 1 Should fix, 1 FYI" in progress
+    assert "coming in Phase 7" not in progress
 
 
 def test_the_tests_tab_lists_the_frozen_tests_and_says_they_stay_on_the_server(settings, ready):
@@ -227,7 +229,7 @@ def test_a_paused_build_draws_try_again_stop_and_get_help_with_the_poll_off(
     tree = draw(request_id)
 
     assert labels(tree, page.CHOICE_TYPE) == ["Resume build", "Cancel build", "Get help"]
-    assert by_id(tree, bp.POLL_ID).disabled is True
+    assert by_id(tree, bp.POLL_ID).disabled is False  # always on (B6); poll_build decides
     assert "The build paused:" in all_text(by_id(tree, bp.BANNER_ID))
 
 
@@ -293,18 +295,50 @@ def test_an_old_window_or_a_missing_button_is_refused_with_the_stale_message(set
 
 
 def test_the_poll_redraws_only_for_a_build_page(settings, ready):
-    assert cb.poll_build(1, {"build": True, "request_id": "x"}, 7) == 8
+    request_id, _ = ready
+    start(settings, request_id)  # b_running
+    assert cb.poll_build(1, {"build": True, "request_id": request_id}, 7) == 8
     for args in ((0, {"build": True}, 1), (1, {}, 1), (1, None, 1), (None, {"build": True}, 1)):
         with pytest.raises(PreventUpdate):
             cb.poll_build(*args)
     assert isinstance(StaleRevisionError, type) and pick and good_folder  # imports in use
 
 
+def test_the_page_state_carries_the_drawn_build_step(settings, ready):
+    request_id, _ = ready
+    start(settings, request_id)
+
+    assert by_id(draw(request_id), page.STATE_ID).data["build_step"] == "b_running"
+
+
+def test_the_poll_redraws_a_finished_build_once_then_stops(settings, ready):
+    request_id, _ = ready
+    start(settings, request_id)
+    drawn = by_id(draw(request_id), page.STATE_ID).data  # drawn while running
+    loop.run_build(settings, request_id)  # the run ends behind the page
+    assert cb.poll_build(1, drawn, 0) == 1  # step changed: redraw
+
+    redrawn = by_id(draw(request_id), page.STATE_ID).data
+    with pytest.raises(PreventUpdate):
+        cb.poll_build(1, redrawn, 1)  # unchanged and not running: quiet
+
+
+def test_poll_decision_running_changed_unchanged_and_no_build():
+    assert cb.poll_needs_redraw("b_running", "b_running") is True  # running: always
+    assert cb.poll_needs_redraw("b_round_failed", None) is True
+    assert cb.poll_needs_redraw("b_done", "b_running") is True  # changed
+    assert cb.poll_needs_redraw("b_done", "b_done") is False  # unchanged
+    assert cb.poll_needs_redraw("start", None) is False  # no build
+    assert cb.poll_needs_redraw(None, "b_done") is False
+
+
 # --- Phase 6 fixes, section 6 ---
 
 
 def code_badge(tree):
-    return all_text(by_id(tree, "da-code-badge"))
+    """G23 S1: the badge text, or "" when it is not drawn (hidden once code was written)."""
+    badge = by_id(tree, "da-code-badge")
+    return all_text(badge) if badge is not None else ""
 
 
 def test_f9c_the_chat_badge_follows_the_real_write_state(settings, ready):
@@ -319,7 +353,7 @@ def test_f9c_the_chat_badge_follows_the_real_write_state(settings, ready):
     revision = flow.get_revision(settings, request_id)
     flow.save_write(settings, request_id, folder.run_job(job), revision)
 
-    assert code_badge(draw(request_id)) == "Code is written to your folder"
+    assert code_badge(draw(request_id)) == ""  # G23 S1: hidden, not turned green
 
 
 def test_f9c_a_not_passing_build_that_was_written_also_changes_the_badge(
@@ -336,7 +370,7 @@ def test_f9c_a_not_passing_build_that_was_written_also_changes_the_badge(
     tree = draw(request_id)
 
     assert "NOT PASSING" in all_text(by_id(tree, "da-build-chat-status"))
-    assert code_badge(tree) == "Code is written to your folder"
+    assert code_badge(tree) == ""  # G23 S1
 
 
 def test_f9b_the_tests_tab_says_why_no_test_has_a_result(settings, ready, monkeypatch):

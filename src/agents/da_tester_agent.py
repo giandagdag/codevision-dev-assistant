@@ -8,6 +8,7 @@ test script from the signed-off requirement, not from the programmer's source.
 """
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from pydantic import ValidationError
 from agents.da_approach_agent import MAX_ATTEMPTS, NOT_JSON, fill_template, load_json, retry_note
 from agents.da_approach_checks import find_test_case_problems, find_test_plan_problems
 from agents.da_llm_client import LLMClient, LLMClientError, LLMReply, get_llm_client
+from agents.da_problem_kinds import problem_kinds
 from agents.da_rejected_reply_log import write_rejected_reply
 from agents.da_understand_checks import describe_validation_error
 from configs.da_config import Settings
@@ -54,6 +56,7 @@ class TestPlanResult:
     attempts: int
     problems: list[str] = field(default_factory=list)
     message: str = ""
+    not_covered: list[str] = field(default_factory=list)  # F1e: planned cases the requirement lacks
 
     @property
     def ok(self) -> bool:
@@ -80,25 +83,55 @@ class ScriptedTesterClient:
 
     def __init__(self, step: str, script_file: Path = FAKE_SCRIPT_FILE):
         self.model = SCRIPT_MODEL
+        self._step = step
         self._entry = json.loads(Path(script_file).read_text(encoding="utf-8"))[step]
 
     def complete(self, prompt: str, system: str | None = None) -> LLMReply:
-        return LLMReply(text=json.dumps(self._entry), provider="fake", model=self.model)
+        entry = _fit_plan_to_prompt(self._entry, prompt) if self._step == PLAN_STEP else self._entry
+        return LLMReply(text=json.dumps(entry), provider="fake", model=self.model)
 
 
-def get_tester_client(settings: Settings, step: str) -> LLMClient:
-    """The scripted client for the fake provider, otherwise the tester role."""
+def _fit_plan_to_prompt(entry: dict, prompt: str) -> dict:
+    """A revision asks the Tester about the new and changed criteria only (Phase 8 spec section 5),
+    so the scripted plan keeps the cases of the criteria in the prompt and gets one plain case for
+    a criterion the script does not know (a criterion the revision added)."""
+    wanted = list(dict.fromkeys(re.findall(r'"id":\s*"(AC-\d+)"', prompt)))
+    if not wanted:
+        return entry
+    cases = [case for case in entry["cases"] if case["criterion_id"] in wanted]
+    known = {case["criterion_id"] for case in entry["cases"]}
+    cases += [
+        {
+            "criterion_id": criterion,
+            "given": "A file that breaks the new rule of this request",
+            "expect": "The file is rejected with a clear error message",
+        }
+        for criterion in wanted
+        if criterion not in known
+    ]
+    return {**entry, "cases": cases}
+
+
+def get_tester_client(settings: Settings, step: str, model: str = "") -> LLMClient:
+    """The scripted client for the fake provider, otherwise the tester role.
+
+    model is the Admin's Tester model from the pinned rulebook (empty = the .env model)."""
     if settings.llm_provider == "fake":
         return ScriptedTesterClient(step)
-    return get_llm_client("tester", settings)
+    if not model:  # keep the two-argument call when nothing is pinned
+        return get_llm_client("tester", settings)
+    return get_llm_client("tester", settings, model)
 
 
 # --- prompts ---
 
 
-def build_plan_prompt(record: RequestRecord, decisions: list[ApproachDecision]) -> str:
+def build_plan_prompt(
+    record: RequestRecord, decisions: list[ApproachDecision], agent_guide: str = ""
+) -> str:
+    """`agent_guide` (G30 T1): the "Agent tests" section, "" leaves the prompt as it was."""
     return fill_template(PLAN_PROMPT_FILE, {"record": record.model_dump_json(indent=2),
-                                    "decisions": _decisions(decisions)})
+                                    "decisions": _decisions(decisions)}) + agent_guide
 
 
 def build_case_prompt(
@@ -135,9 +168,10 @@ def write_test_plan(
     record: RequestRecord,
     decisions: list[ApproachDecision],
     developer_text: str,
+    agent_guide: str = "",
 ) -> TestPlanResult:
     """Ask the Tester for the test plan; retry once with a note. Never raises for a bad reply."""
-    prompt = build_plan_prompt(record, decisions)
+    prompt = build_plan_prompt(record, decisions, agent_guide)
     sent = prompt
     provider, model, problems = "", "", []
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -147,9 +181,9 @@ def write_test_plan(
             logger.warning("The Tester could not be reached (%s).", error)
             return TestPlanResult(None, provider, model, attempt, [str(error)], str(error))
         provider, model = llm_reply.provider, llm_reply.model
-        reply, problems = _parse_plan(llm_reply.text, record, developer_text)
+        reply, problems, not_covered = _parse_plan(llm_reply.text, record, developer_text)
         if reply is not None and not problems:
-            return TestPlanResult(reply, provider, model, attempt)
+            return TestPlanResult(reply, provider, model, attempt, not_covered=not_covered)
         _log_rejected(record.request_id, attempt, llm_reply, problems)
         sent = prompt + retry_note(problems)
     return TestPlanResult(None, provider, model, MAX_ATTEMPTS, problems)
@@ -183,23 +217,48 @@ def draft_test_case(
     return TestCaseResult(None, "", False, provider, model, MAX_ATTEMPTS, problems)
 
 
+def _split_not_covered(data, record: RequestRecord) -> tuple[object, list[str]]:
+    """Fix G9 F1e: a planned case that names no criterion of the request is not planned. Its
+    words come back so the screen can say "Not covered by the requirement"."""
+    cases = data.get("cases") if isinstance(data, dict) else None
+    if not isinstance(cases, list):
+        return data, []
+    known = {criterion.id for criterion in record.acceptance_criteria}
+    kept, dropped = [], []
+    for case in cases:
+        covered = isinstance(case, dict) and case.get("criterion_id") in known
+        (kept if covered or not isinstance(case, dict) else dropped).append(case)
+    words = [str(case.get("given", "")).strip()[:120] for case in dropped]
+    return {**data, "cases": kept}, [w for w in words if w]
+
+
+def _plan_check(record: RequestRecord):
+    """The shape check for pick_json: the same cleaning as _parse_plan, then the model."""
+
+    def check(data) -> None:
+        TestPlanReply.model_validate(_split_not_covered(data, record)[0])
+
+    return check
+
+
 def _parse_plan(
     text: str, record: RequestRecord, developer_text: str
-) -> tuple[TestPlanReply | None, list[str]]:
-    data = load_json(text)
+) -> tuple[TestPlanReply | None, list[str], list[str]]:
+    data = load_json(text, _plan_check(record), "tester plan", record.request_id)
     if data is NOT_JSON:
-        return None, ["The reply was not valid JSON. Reply with JSON only."]
+        return None, ["The reply was not valid JSON. Reply with JSON only."], []
+    data, not_covered = _split_not_covered(data, record)
     try:
         reply = TestPlanReply.model_validate(data)
     except ValidationError as error:
-        return None, _shape_problems(error)
-    return reply, find_test_plan_problems(reply, record, developer_text)
+        return None, _shape_problems(error), []
+    return reply, find_test_plan_problems(reply, record, developer_text), not_covered
 
 
 def _parse_case(
     text: str, record: RequestRecord, developer_text: str
 ) -> tuple[TestCaseDraftReply | None, list[str]]:
-    data = load_json(text)
+    data = load_json(text, TestCaseDraftReply.model_validate, "tester case", record.request_id)
     if data is NOT_JSON:
         return None, ["The reply was not valid JSON. Reply with JSON only."]
     try:
@@ -216,7 +275,7 @@ def _shape_problems(error: ValidationError) -> list[str]:
 
 
 def _log_rejected(request_id: str, attempt: int, llm_reply: LLMReply, problems: list[str]) -> None:
-    logger.warning("Tester reply %s was not usable: %d problems", attempt, len(problems))
+    logger.warning("Tester reply %s was not usable: %s", attempt, problem_kinds(problems))
     write_rejected_reply(
         request_id,
         attempt,

@@ -21,14 +21,33 @@ from agents.da_approach_checks import (
     normalise_reply_paths,
     question_key,
 )
+from agents.da_approach_cut import cut_reply, was_cut
+from agents.da_approach_placement import clean_components, placement_prompt_lines
+from agents.da_approach_reasons import plain_shape_problems, rejected_message
+from agents.da_guidance import guidance_block
 from agents.da_llm_client import LLMClient, LLMClientError, LLMReply, get_llm_client
+from agents.da_problem_kinds import problem_kinds
 from agents.da_rejected_reply_log import write_rejected_reply
-from agents.da_understand_agent import strip_think_block
-from agents.da_understand_checks import describe_validation_error
+from agents.da_reply_reader import NOT_JSON, pick_json
+from agents.da_understand_advice import prompt_lines as advice_prompt_lines
+from agents.da_understand_rules import exception_prompt_lines
 from configs.da_config import Settings
 from da_logging import get_logger
-from pydantic_classes.da_approach_models import ApproachDecision, ApproachReply, ApproachVersion
+from pydantic_classes.da_approach_models import (
+    DESIGN_CHOICE_LIMIT,
+    FILE_COUNT_LIMIT,
+    LIBRARY_COUNT_LIMIT,
+    NEEDS_PEOPLE_LIMIT,
+    OPTION_COUNT_MAX,
+    OPTION_COUNT_MIN,
+    REUSE_COUNT_LIMIT,
+    REUSE_DECISION_LIMIT,
+    ApproachDecision,
+    ApproachReply,
+    ApproachVersion,
+)
 from pydantic_classes.da_discovery_models import DiscoveryResult
+from pydantic_classes.da_enhance_models import SafetyCase
 from pydantic_classes.da_request_record_models import RequestRecord
 from pydantic_classes.da_rulebook_models import Charter, Policy
 
@@ -48,10 +67,12 @@ SCRIPT_MODEL = "fake-approach-script"
 MAX_ATTEMPTS = 2
 
 _PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
-_FENCED_REPLY = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 # A hit line in the prompt: "[3] path :: symbol (kind)".
 _HIT_LINE = re.compile(r"^\[(\d+)\] (\S+) :: (.*?) \(\w+\)$", re.MULTILINE)
-NOT_JSON = object()
+# A target line of the enhance section: "- Target (list it in files with action modify): path".
+_TARGET_LINE = re.compile(
+    r"^- Target \(list it in files with action modify\): (\S+)$", re.MULTILINE
+)
 
 CALL_RULES: dict[str, str] = {
     PROPOSE: "This is the first plan. Ask a design choice only when the developer must decide.",
@@ -61,7 +82,9 @@ CALL_RULES: dict[str, str] = {
     ),
     CHANGE: (
         "The developer asked for a change to the plan. Apply it. You may ask a new design "
-        "choice only if the change really needs one."
+        "choice only if the change really needs one. If the change would need an acceptance "
+        'criterion of the request to change, add "changes_criteria": true and leave the plan '
+        "as it was."
     ),
 }
 
@@ -77,6 +100,10 @@ class ApproachContext:
     previous: ApproachVersion | None = None
     decisions: list[ApproachDecision] = field(default_factory=list)
     change_text: str = ""
+    # Phase 9: the accepted safety-net cases (IDs and plain sentences only, never test code).
+    net_cases: list[SafetyCase] = field(default_factory=list)
+    # Phase 10: guidance a senior sent, handed over once (da_guidance.py). Plain text only.
+    senior_guidance: str = ""
 
 
 @dataclass(frozen=True)
@@ -90,10 +117,17 @@ class ApproachResult:
     problems: list[str] = field(default_factory=list)
     # Plain words for the developer when the call failed.
     message: str = ""
+    # G7 R1: "unreachable" (the call failed) or "rejected" (the AI answered, the checks refused
+    # it). Empty when the plan is fine or the failure came before any call.
+    kind: str = ""
 
     @property
     def ok(self) -> bool:
         return self.reply is not None
+
+
+# The first words of the record diff the requirement lane sends (da_refine_revision.diff_text).
+REVISION_MARKER = "The request changed from version"
 
 
 class ScriptedApproachClient:
@@ -105,6 +139,7 @@ class ScriptedApproachClient:
 
     def __init__(self, call: str, script_file: Path = FAKE_SCRIPT_FILE):
         self.model = SCRIPT_MODEL
+        self._call = call
         self._entry = json.loads(Path(script_file).read_text(encoding="utf-8"))[call]
 
     def complete(self, prompt: str, system: str | None = None) -> LLMReply:
@@ -128,7 +163,38 @@ class ScriptedApproachClient:
             for item in self._entry["reuse_decisions"]
             if item["cite"] in numbers
         ]
+        targets = _TARGET_LINE.findall(prompt)
+        if targets:
+            # An enhance request: the plan changes the confirmed programs, each as `modify`.
+            entry["files"] = [
+                {
+                    "path": path,
+                    "action": "modify",
+                    "purpose": "Make the change inside the functions in scope.",
+                    "reuses": [],
+                }
+                for path in targets
+            ]
+        if self._call == CHANGE and REVISION_MARKER in prompt:
+            # A requirement revision after a build: the files the first build created are in his
+            # folder now, so a real Generator plans them as `modify` (a `create` would be B4).
+            entry["files"] = [
+                {**item, "action": "modify"}
+                if item["action"] == "create" and item["path"] in prompt
+                else item
+                for item in entry["files"]
+            ]
+        if self._call == CHANGE and _criterion_switch_on():
+            entry["changes_criteria"] = True
         return LLMReply(text=json.dumps(entry), provider="fake", model=self.model)
+
+
+def _criterion_switch_on() -> bool:
+    """Test-only switch `approach_changes_criterion` (set in da_build_agent.FAKE_SWITCHES). The
+    import is here because da_build_agent imports this file."""
+    from agents import da_build_agent
+
+    return "approach_changes_criterion" in da_build_agent.FAKE_SWITCHES
 
 
 def get_approach_client(settings: Settings, call: str) -> LLMClient:
@@ -154,13 +220,36 @@ def build_prompt(call: str, context: ApproachContext) -> str:
         "record": context.record.model_dump_json(indent=2),
         "findings": format_findings(context.discovery),
         "hits": format_hits(context.discovery),
+        "enhance": format_enhance(context),
         "policy": format_policy(policy),
         "previous": _previous_section(context.previous),
         "decisions": _decisions_section(context.decisions),
         "change_section": _change_section(context.change_text),
         "call_rules": CALL_RULES[call],
+        "list_limits": list_limits_text(),
     }
-    return fill_template(PROMPT_FILE, values)
+    return (
+        fill_template(PROMPT_FILE, values)
+        + exception_prompt_lines(context.record)
+        + advice_prompt_lines(context.record)
+        + guidance_block(context.senior_guidance)
+        + placement_prompt_lines(charter.arch_rules)
+    )
+
+
+def list_limits_text() -> str:
+    """The hard list limits, written from the constants so the prompt can never drift from them."""
+    return "\n".join(
+        [
+            f"  - files: at most {FILE_COUNT_LIMIT}. "
+            f"reuses on one file: at most {REUSE_COUNT_LIMIT}.",
+            f"  - needs_people: at most {NEEDS_PEOPLE_LIMIT}. "
+            f"reuse_decisions: at most {REUSE_DECISION_LIMIT}.",
+            f"  - design_choices: at most {DESIGN_CHOICE_LIMIT}, each with "
+            f"{OPTION_COUNT_MIN} to {OPTION_COUNT_MAX} options.",
+            f"  - libraries: at most {LIBRARY_COUNT_LIMIT}.",
+        ]
+    )
 
 
 def fill_template(template_file: Path, values: dict[str, str]) -> str:
@@ -188,14 +277,44 @@ def format_hits(discovery: DiscoveryResult) -> str:
     return "\n".join(blocks) or "(no hits)"
 
 
+def format_enhance(context: ApproachContext) -> str:
+    """The extra prompt section of an enhance or fix request (spec section 9): the targets, the
+    functions in scope, who calls them, and the safety-net cases. Empty for a new program."""
+    record = context.record
+    if record.kind == "new":
+        return ""
+    lines = ["", "## The existing program being changed", ""]
+    lines += [f"- Target (list it in files with action modify): {path}" for path in record.targets]
+    scope = ", ".join(record.functions_in_scope) or "(none named)"
+    lines.append(f"- Functions in scope (the only ones that may change): {scope}")
+    impact = context.discovery.impact
+    if impact is not None and impact.available:
+        for row in impact.rows:
+            lines.append(
+                f"- Caller [{row.kind}] {row.caller_path} :: {row.caller_function} "
+                f"(line {row.line}) uses {row.function_in_scope}"
+            )
+        if impact.more:
+            lines.append(f"- ...and {impact.more} more callers")
+    elif impact is not None:
+        lines.append("- Callers: could not be checked (the reference copy was not readable)")
+    for case in context.net_cases:
+        change = f"expected to change ({case.expected_to_change})" if case.expected_to_change else (
+            "must still pass"
+        )
+        lines.append(f"- Safety-net test {case.id}: {case.today_behaviour} [{change}]")
+    lines.append("")
+    return "\n".join(lines)
+
+
 def format_policy(policy: Policy) -> str:
     lines = [
         f"- Allowed folders: {', '.join(policy.allowed_folders)}",
         f"- New file names must match: {policy.new_file_name_pattern}",
         "- Protected files (never in files, use needs_people): "
         + ", ".join(policy.protected_files),
-        "- Approved libraries besides the standard library: "
-        + ", ".join(policy.approved_libraries),
+        "- Libraries: any installed package or the standard library is allowed. Blocked: "
+        + ", ".join(policy.build_blocked_imports),
         f"- Code files per request, soft limit: {policy.max_files}",
         f"- Design choices per proposal, at most: {policy.max_design_choices}",
     ]
@@ -205,7 +324,13 @@ def format_policy(policy: Policy) -> str:
 def _previous_section(previous: ApproachVersion | None) -> str:
     if previous is None:
         return "Earlier plan: (none)"
-    return "Earlier plan (JSON):\n" + previous.plan.model_dump_json(indent=2)
+    # The app's own fields (full_text, labels) are not for the AI.
+    skip = {
+        "full_text": True,
+        "reuses_trimmed": True,
+        "design_choices": {"__all__": {"full_text", "labels"}},
+    }
+    return "Earlier plan (JSON):\n" + previous.plan.model_dump_json(indent=2, exclude=skip)
 
 
 def _decisions_section(decisions: list[ApproachDecision]) -> str:
@@ -242,12 +367,14 @@ def generate_approach(client: LLMClient, call: str, context: ApproachContext) ->
             llm_reply = client.complete(sent)
         except LLMClientError as error:
             logger.warning("Approach could not reach the AI (%s).", error)
-            return ApproachResult(None, provider, model, attempt, [str(error)], str(error))
+            return ApproachResult(
+                None, provider, model, attempt, [str(error)], str(error), "unreachable"
+            )
         provider, model = llm_reply.provider, llm_reply.model
         reply, problems = parse_reply(llm_reply.text, context, call, answered)
         if reply is not None and not problems:
             return ApproachResult(normalise_reply_paths(reply), provider, model, attempt)
-        logger.warning("Approach reply %s was not usable: %d problems", attempt, len(problems))
+        logger.warning("Approach reply %s was not usable: %s", attempt, problem_kinds(problems))
         write_rejected_reply(
             context.record.request_id,
             attempt,
@@ -257,45 +384,46 @@ def generate_approach(client: LLMClient, call: str, context: ApproachContext) ->
             llm_reply.text,
             step="approach",
         )
-        sent = prompt + retry_note(problems)
-    return ApproachResult(None, provider, model, MAX_ATTEMPTS, problems)
+        sent = prompt + retry_note(problems, reply is not None and was_cut(reply))
+    return ApproachResult(
+        None, provider, model, MAX_ATTEMPTS, problems, rejected_message(problems), "rejected"
+    )
 
 
 def parse_reply(
     text: str, context: ApproachContext, call: str, answered: set[str]
 ) -> tuple[ApproachReply | None, list[str]]:
     """Read the reply text as JSON in the agreed shape, then run the app checks."""
-    data = load_json(text)
+    data = load_json(text, _approach_check, "approach", context.record.request_id)
     if data is NOT_JSON:
         return None, ["The reply was not valid JSON. Reply with JSON only."]
     try:
-        reply = ApproachReply.model_validate(data)
+        # G7: over-long text is cut, never refused. The cut text is kept for the tooltip.
+        reply = ApproachReply.model_validate(cut_reply(data))
     except ValidationError as error:
-        return None, [
-            f"The reply has the wrong shape: {line}" for line in describe_validation_error(error)
-        ]
-    return reply, find_approach_problems(reply, context.policy, context.discovery, answered, call)
+        return None, plain_shape_problems(error)
+    reply = clean_components(reply, context.charter.arch_rules)  # never trust the AI's names
+    return reply, find_approach_problems(
+        reply, context.policy, context.discovery, answered, call, context.record.targets
+    )
 
 
-def load_json(text: str):
-    """Trim, remove a whole-reply code fence and a leading think block, and parse. The reply as
-    it is comes first, so a value that happens to contain a closing think tag is never cut."""
-    for candidate in (text, strip_think_block(text)):
-        candidate = candidate.strip()
-        fenced = _FENCED_REPLY.match(candidate)
-        if fenced:
-            candidate = fenced.group(1)
-        try:
-            return json.loads(candidate)
-        except json.JSONDecodeError:
-            continue
-    return NOT_JSON
+def _approach_check(data) -> None:
+    ApproachReply.model_validate(cut_reply(data))
 
 
-def retry_note(problems: list[str]) -> str:
+def load_json(text: str, check=None, step: str = "", request_id: str = ""):
+    """Parse the reply (G33: the first candidate that parses and passes check, see
+    da_reply_reader.pick_json). The reply as it is comes first, so a value that happens to
+    contain a closing think tag is never cut. NOT_JSON if nothing parses."""
+    return pick_json(text, check, step, request_id)
+
+
+def retry_note(problems: list[str], was_cut_text: bool = False) -> str:
     listed = "\n".join(f"- {problem}" for problem in problems)
+    shorter = "Keep option labels under 60 characters.\n" if was_cut_text else ""
     return (
-        f"\n\nYour previous reply was not accepted, for these reasons:\n{listed}\n"
+        f"\n\nYour previous reply was not accepted, for these reasons:\n{listed}\n{shorter}"
         "Reply again with JSON only, fixing these problems."
     )
 

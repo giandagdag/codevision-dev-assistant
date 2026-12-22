@@ -16,6 +16,45 @@ SKIP_TEXT = (
     "the real-browser rows (5-15, 5-16, 5-23, 5-24, 5-27) are NOT proven"
 )
 ORIGIN = "http://127.0.0.1:8765/"
+MAP_CY = "document.getElementById('da-map-graph')._cyreg.cy"
+
+
+def wait_for_map_ready(page, min_nodes: int = 1, timeout: int = 20000) -> None:
+    """Fix CI-1 C3: wait until the capability map exists and has `min_nodes` bubbles.
+    The check never throws: before the map exists it just answers "not yet" (the old waits
+    died with "_cyreg of null" when they ran too early). Use this, not your own wait."""
+    page.wait_for_function(
+        "(n) => { try { const el = document.getElementById('da-map-graph');"
+        " return !!(el && el._cyreg && el._cyreg.cy && el._cyreg.cy.nodes().length >= n); }"
+        " catch (e) { return false; } }",
+        arg=min_nodes, timeout=timeout)
+
+
+# G21 B1: one wait for "the page has finished opening". The old own waits had 5 to 15 second limits
+# that a slow runner missed. `target` is a CSS selector that must be visible and not disabled.
+PAGE_READY_JS = """(target) => {
+  // after 15 s the page swaps "Opening..." for "Still opening...": a stuck page is not ready
+  const text = document.body.innerText;
+  if (text.includes('Opening...') || text.includes('Still opening')) return false;
+  if (!target) return true;
+  const el = document.querySelector(target);
+  return !!(el && el.getClientRects().length > 0 && !el.disabled
+            && el.getAttribute('aria-disabled') !== 'true');
+}"""
+
+
+def wait_page_ready(page, target: str | None = None, timeout: int = 45000) -> None:
+    """Wait until 'Opening...' is gone and `target` (if given) is visible and enabled."""
+    page.wait_for_function(PAGE_READY_JS, arg=target, timeout=timeout)
+
+
+def wait_for_tap_hook(page) -> None:
+    """G11 W8: the map page sets `cy._daBg` once its tap hook is in place. A tap before that can be
+    lost (the flake of G9-c), so tests tap the map only after this returns."""
+    page.wait_for_function(
+        "() => { const el = document.getElementById('da-map-graph');"
+        " return !!(el && el._cyreg && el._cyreg.cy && el._cyreg.cy._daBg === true); }",
+        timeout=20000)
 
 # Keeps real folder handles in memory instead of IndexedDB, which crashes headless Chromium
 # (found in plan step 1). Plain values still go to the real IndexedDB.
@@ -65,9 +104,14 @@ def _chromium():
     except ImportError:
         pytest.skip(SKIP_TEXT)
     playwright = sync_playwright().start()
-    try:
-        browser = playwright.chromium.launch()
-    except Exception:  # the browser itself is missing or cannot start
+    browser = None
+    for channel in (None, "msedge"):  # Chromium first, then the Edge Windows already has
+        try:
+            browser = playwright.chromium.launch(channel=channel, args=["--disable-dev-shm-usage"])
+            break
+        except Exception:  # this browser is missing or cannot start
+            continue
+    if browser is None:
         playwright.stop()
         pytest.skip(SKIP_TEXT)
     yield browser
@@ -98,9 +142,11 @@ def make_page(_chromium):
         page.add_script_tag(content=workspace_script())
         return page
 
-    yield build
-    for context in contexts:
-        context.close()
+    try:
+        yield build
+    finally:  # Fix CI-1 C4: close even when a test failed
+        for context in contexts:
+            context.close()
 
 
 # Put files into the private folder: {"src/web/a.py": "text"}.
@@ -159,6 +205,8 @@ def make_live_page(_chromium):
         page.goto(url)
         return page
 
-    yield build
-    for context in contexts:
-        context.close()
+    try:
+        yield build
+    finally:  # Fix CI-1 C4
+        for context in contexts:
+            context.close()

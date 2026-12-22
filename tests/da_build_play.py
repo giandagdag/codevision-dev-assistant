@@ -1,9 +1,31 @@
 """Test helpers for the Build: a made-up build context and the nine scripted test cases.
 Nothing here calls an AI."""
 
+from datetime import UTC, datetime
+
 from agents.da_build_agent import BuildContext
+from db_table_functions.da_db import open_db
+from db_table_functions.db_tbl_da_understand import read_session, save_session
 from pydantic_classes.da_approach_models import ApproachReply, ApproachVersion, TestCase
 from tests.da_approach_samples import REQUEST_ID, good_plan, sample_record
+
+
+def open_package_issues(settings, request_id):
+    """G13 K3: the package questions open on the request (a build that stopped on a missing package
+    asks one)."""
+    with open_db(settings.db_path) as conn:
+        session = read_session(conn, request_id)
+    return session.package_issues if session is not None else []
+
+
+def answer_package_question(settings, request_id, note=""):
+    """Stands for the developer's answer: the question is gone, the build may resume. `note` is the
+    "Use X instead of Y" line that choosing an installed alternative leaves."""
+    with open_db(settings.db_path) as conn:
+        session = read_session(conn, request_id)
+        session.package_issues = []
+        session.package_choices = [*session.package_choices, *([note] if note else [])]
+        save_session(conn, session, session.revision, datetime.now(UTC))
 
 CREATE = "src/agents/excel_processor.py"
 MODIFY = "src/agents/upload_validator.py"

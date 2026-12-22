@@ -13,7 +13,7 @@ import json
 import sqlite3
 from datetime import datetime
 
-from db_table_functions.da_db import to_db_time
+from db_table_functions.da_db import add_column_if_missing, to_db_time
 from db_table_functions.db_tbl_da_discovery import ensure_discovery_tables
 from db_table_functions.db_tbl_da_understand import (
     STALE_MESSAGE,
@@ -98,6 +98,9 @@ def ensure_approach_tables(conn: sqlite3.Connection) -> None:
     # These tables point at da_requests, which the Understand tables set up first.
     ensure_discovery_tables(conn)
     conn.executescript(_CREATE_TABLES_SQL)
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(da_approach_versions)")}
+    if "index_build" not in columns:  # Upgrade G5e: old rows read as "not recorded" (NULL)
+        add_column_if_missing(conn, "da_approach_versions", "index_build", "INTEGER")
 
 
 # --- approach versions ---
@@ -111,7 +114,8 @@ def insert_approach_version(
         conn.execute(
             "INSERT INTO da_approach_versions (request_id, approach_version, source,"
             " record_version, rulebook_version, discovery_round, plan, decisions, warnings,"
-            " zones, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " zones, model, created_at, index_build)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 version.request_id,
                 version.approach_version,
@@ -125,6 +129,7 @@ def insert_approach_version(
                 json.dumps(version.zones_touched),
                 version.model,
                 to_db_time(now),
+                version.index_build,
             ),
         )
     except sqlite3.IntegrityError as error:
@@ -268,6 +273,16 @@ def first_call_failed(conn: sqlite3.Connection, request_id: str) -> bool:
     return row is not None and row["event_type"] == "approach_failed"
 
 
+def first_call_problems(conn: sqlite3.Connection, request_id: str) -> list[str]:
+    """The problems saved with the latest approach_failed event (check sentences only)."""
+    row = conn.execute(
+        "SELECT details FROM da_audit_events WHERE request_id = ?"
+        " AND event_type = 'approach_failed' ORDER BY event_id DESC LIMIT 1",
+        (request_id,),
+    ).fetchone()
+    return list(json.loads(row["details"]).get("problems", [])) if row else []
+
+
 def confirmed_discovery_round(conn: sqlite3.Connection, request_id: str) -> int:
     """The round the developer confirmed in Discover, or 0 if none (gate check 2)."""
     row = conn.execute(
@@ -307,6 +322,7 @@ def _to_version(row: sqlite3.Row) -> ApproachVersion:
             "warnings": json.loads(row["warnings"]),
             "zones_touched": json.loads(row["zones"]),
             "model": row["model"],
+            "index_build": row["index_build"],
             "created_at": datetime.fromisoformat(row["created_at"]),
         }
     )

@@ -8,6 +8,7 @@ import re
 
 from pydantic import ValidationError
 
+from agents.da_purpose import OUTPUT_CONSUMER_FIELD, accepted_consumer
 from pydantic_classes.da_request_record_models import (
     CRITERION_PARTS,
     FIELD_LABELS,
@@ -23,6 +24,19 @@ from pydantic_classes.da_request_record_models import (
 
 MAX_MESSAGE_LENGTH = 4000
 SCOPE_CONFLICT_PREFIX = "Scope conflict: "
+
+# B2 S7e: a decision about any of these is never assumed; only a senior may decide it.
+# Broad on purpose: a wrong match only sends one more question to a senior (fails safe).
+NEVER_ASSUME_WORDS: tuple[str, ...] = (
+    "security", "password", "money", "amount", "payment", "balance",
+    "account number", "customer", "personal data",
+    "destructive", "truncate", "drop table",  # Fix G5 P5
+)  # fmt: skip
+
+
+def is_never_assumed(text: str) -> bool:
+    lowered = text.lower()
+    return any(word in lowered for word in NEVER_ASSUME_WORDS)
 
 # Fields where an invented file or function name would mislead later phases (spec 3.5).
 NAME_CHECKED_FIELDS: tuple[str, ...] = ("functional_flow", "expected_behaviour")
@@ -131,6 +145,9 @@ def build_candidate(record: RequestRecord, reply: InterpreterReply) -> RequestRe
     """
     data = record.model_dump()
     for name, value in reply.updates.items():
+        if name == OUTPUT_CONSUMER_FIELD:  # G10 P3: kept only if valid, never over a known value
+            data[name] = data[name] or accepted_consumer(value)
+            continue
         data[name] = value.strip() if isinstance(value, str) else [v.strip() for v in value]
     if reply.acceptance_criteria is not None:
         # The app numbers the list in the order given (D-B). Frozen once record v1 is confirmed.
@@ -184,7 +201,7 @@ def confirmation_gate_problems(record: RequestRecord, waiting_decisions: int) ->
     kinds = {criterion.kind for criterion in record.acceptance_criteria}
     if "success" not in kinds:
         problems.append("At least 1 success criterion is needed.")
-    if "failure" not in kinds:
+    if "failure" not in kinds and not record.no_negative_reason.strip():
         problems.append("At least 1 negative scenario is needed.")
     problems += [f"Open item: {item}" for item in record.open_items]
     if waiting_decisions:
@@ -238,7 +255,7 @@ def find_invented_names(text: str, developer_text: str) -> list[str]:
 def _update_field_problems(reply: InterpreterReply) -> list[str]:
     problems = []
     for name, value in reply.updates.items():
-        if name not in INTERPRETER_FIELDS:
+        if name not in INTERPRETER_FIELDS and name != OUTPUT_CONSUMER_FIELD:
             problems.append(
                 f"'{name}' is not a field you may fill. Use only: {', '.join(INTERPRETER_FIELDS)}."
             )

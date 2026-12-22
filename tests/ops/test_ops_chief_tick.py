@@ -69,13 +69,13 @@ def blind():
 
 # ---- AC-1 ----
 
-def test_weekly_80_starts_no_worker_and_status_says_stopped(status_file):
+def test_weekly_95_starts_no_worker_and_status_says_stopped(status_file):
     gh = FakeGh()
-    result = c.tick(lambda: usage(weekly=83), gh, no_launch, status_file, NOW)
+    result = c.tick(lambda: usage(weekly=100), gh, no_launch, status_file, NOW)
     text = status_file.read_text(encoding="utf-8")
     assert result == "stopped"
-    assert "Stopped: weekly 83%, resets " in text and "SGT" in text
-    assert "Usage: 5h 10% / weekly 83%" in text and "stopped yes" in text
+    assert "Stopped: weekly 100%, resets " in text and "SGT" in text
+    assert "Usage: 5h 10% / weekly 100%" in text and "stopped yes" in text
     assert gh.created() == []  # not blind, so no issue
 
 
@@ -156,15 +156,15 @@ def pr(base, checks):
 GREEN = [{"name": "tests", "conclusion": "SUCCESS"}]
 
 
-def test_merge_into_the_integration_branch_with_green_checks_works():
-    gh = FakeGh(pr=pr("auto/phases-7-10", GREEN))
+def test_merge_into_main_with_green_checks_works():
+    gh = FakeGh(pr=pr("main", GREEN))
     c.merge_pr(7, gh)
     assert gh.merged() == [["pr", "merge", "7", "--merge"]]
 
 
-def test_merge_into_main_is_refused_before_anything_is_merged():
-    gh = FakeGh(pr=pr("main", GREEN))
-    with pytest.raises(c.MergeRefused, match="only merges into auto/phases-7-10"):
+def test_merge_into_another_branch_is_refused_before_anything_is_merged():
+    gh = FakeGh(pr=pr("auto/phases-7-10", GREEN))
+    with pytest.raises(c.MergeRefused, match="only merges into main"):
         c.merge_pr(7, gh)
     assert gh.merged() == []
 
@@ -174,7 +174,7 @@ def test_merge_into_main_is_refused_before_anything_is_merged():
     GREEN + [{"name": "lint", "conclusion": "FAILURE"}],
 ])
 def test_merge_refused_when_checks_are_missing_red_or_pending(checks):
-    gh = FakeGh(pr=pr("auto/phases-7-10", checks))
+    gh = FakeGh(pr=pr("main", checks))
     with pytest.raises(c.MergeRefused):
         c.merge_pr(7, gh)
     assert gh.merged() == []
@@ -211,9 +211,9 @@ def test_real_launcher_sets_the_worker_variable(monkeypatch):
 
 
 def test_main_refuses_a_bad_merge_with_a_plain_message(capsys):
-    gh = FakeGh(pr=pr("main", GREEN))
+    gh = FakeGh(pr=pr("auto/phases-7-10", GREEN))
     assert c.main(["merge", "--pr", "7"], gh) == 1
-    assert "Refused: PR 7 targets main, and the chief only merges" in capsys.readouterr().err
+    assert "Refused: PR 7 targets auto/phases-7-10, and the chief" in capsys.readouterr().err
     assert gh.merged() == []
 
 
@@ -325,7 +325,10 @@ def test_every_chief_command_is_in_the_allow_list_and_none_is_denied():
              if a.startswith("Bash(") and a.endswith(":*)")]
     for name in ("chief", "builder"):
         text = (ROOT / ".claude" / "agents" / f"{name}.md").read_text(encoding="utf-8")
-        commands = re.findall(r"`(\"\$DA_PYTHON\" ops/[a-z_]+\.py[^`]*)`", text)
+        # Plain path, never "$DA_PYTHON": don't-ask mode refuses any command with a `$` variable
+        # in it, even when an allow rule matches (found in pilot A-P3, 7 Nov).
+        assert '`"$DA_PYTHON"' not in text
+        commands = re.findall(r"`(\.venv/Scripts/python ops/[a-z_]+\.py[^`]*)`", text)
         if name == "chief":
             assert len(commands) >= 5
         for command in commands:
@@ -343,7 +346,46 @@ def test_launch_starts_one_named_worker_and_writes_a_ledger_line(status_file, is
                           lambda: usage(), FakeGh(), launcher, status_file, NOW, ok_hooks)
     assert out == "ran" and seen == ["spec-writer"]
     row = (isolated / "ledger.csv").read_text(encoding="utf-8").splitlines()[1]
-    assert ",7,spec,opus," in row
+    assert ",7,spec,claude-opus-5-6," in row  # NOW is in 2027, after the fix 5c Fable offer ended
+
+
+# ---- Phase A fix 5: Fable for the judging agents from Thu 12 Nov 19:00 SGT ----
+
+def test_fix5_fable_starts_at_the_thursday_reset_for_the_judging_agents_only():
+    before, after = c.FABLE_FROM - 1, c.FABLE_FROM
+    assert c.FABLE_FROM == 1794481200.0  # 12 Nov 2026 19:00 SGT = 11:00 UTC
+    for agent in c.AGENT_MODELS:
+        assert c.model_for(agent, before) == c.AGENT_MODELS[agent]
+    assert c.model_for("spec-writer", after, fable_bar=0.0) == "fable"
+    for agent in ("chief", "builder", "status-digest", "plan-reviewer", "code-reviewer"):
+        assert c.model_for(agent, after) == c.AGENT_MODELS[agent]
+
+
+def test_fix5e_the_builder_forces_opus_on_its_reviewers():
+    for now in (c.FABLE_FROM - 1, c.FABLE_FROM, c.FABLE_UNTIL):
+        env = c.worker_env("builder", {}, "linux", lambda p: False, now=now)
+        assert env["CLAUDE_CODE_SUBAGENT_MODEL"] == "claude-opus-5-6"
+        assert env["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"] == "1"
+    chief = c.worker_env("chief", {}, "linux", lambda p: False, now=c.FABLE_FROM)
+    assert "CLAUDE_CODE_SUBAGENT_MODEL" not in chief
+
+
+def test_fix5_real_launcher_passes_the_dated_model(monkeypatch):
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen["cmd"] = cmd
+
+        class Done:
+            returncode, stdout, stderr = 0, "{}", ""
+
+        return Done()
+
+    monkeypatch.setattr(c.subprocess, "run", fake_run)
+    monkeypatch.setattr(c.time, "time", lambda: c.FABLE_FROM + 60)
+    monkeypatch.setattr(c, "fable_bar_percent", lambda raw_path=None: 0.0)
+    c.real_launcher("hi", "spec-writer")
+    assert seen["cmd"][seen["cmd"].index("--model") + 1] == "fable"
 
 
 def test_launch_refuses_unknown_agents_stopped_guard_and_broken_hooks(status_file, isolated):
@@ -353,7 +395,7 @@ def test_launch_refuses_unknown_agents_stopped_guard_and_broken_hooks(status_fil
                                NOW, hooks)
     with pytest.raises(ValueError):
         go("not-an-agent")
-    assert go("builder", reader=lambda: usage(weekly=90)) == "stopped"
+    assert go("builder", reader=lambda: usage(weekly=100)) == "stopped"
     assert go("builder", reader=blind) == "stopped"
     assert go("builder", hooks=lambda: "broken") == "hooks-broken"
     assert not (isolated / "ledger.csv").exists()
@@ -389,7 +431,7 @@ def test_a_crash_while_reading_usage_after_the_run_does_not_lose_the_ledger_line
 def test_launch_command_line_passes_the_agent_and_its_model():
     cmd = c.worker_command("go", "spec-writer", c.AGENT_MODELS["spec-writer"])
     assert cmd[cmd.index("--agent") + 1] == "spec-writer"
-    assert cmd[cmd.index("--model") + 1] == "opus"
+    assert cmd[cmd.index("--model") + 1] == "claude-opus-5-6"
 
 
 # ---- A-P1 fixes (Gian, 6 Nov): see why a worker stopped ----
@@ -509,6 +551,36 @@ def test_the_worker_path_starts_with_the_venv_folder_so_plain_pytest_resolves():
     assert first == os.path.dirname(sys.executable) and env["PATH"].endswith("old")
 
 
+def test_quick_fix_review_runs_on_sonnet_and_full_fixes_keep_opus():
+    # Gian, 17 Dec: only a quick fix (his words "quick fix") moves the one code review to sonnet.
+    assert c.is_quick_fix("builder: Gian says Quick fix, move the Save button")
+    assert not c.is_quick_fix("builder continue Phase G24 from step 2")
+    quick = c.worker_env("builder", {}, "linux", lambda p: False, quick=True)
+    assert quick["CLAUDE_CODE_SUBAGENT_MODEL"] == "sonnet"
+    assert quick["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"] == "1"
+    full = c.worker_env("builder", {}, "linux", lambda p: False)
+    assert full["CLAUDE_CODE_SUBAGENT_MODEL"] == "claude-opus-5-6"
+    chief = c.worker_env("chief", {}, "linux", lambda p: False, quick=True)
+    assert "CLAUDE_CODE_SUBAGENT_MODEL" not in chief
+
+
+def test_real_launcher_picks_the_review_model_from_the_prompt(monkeypatch):
+    seen = []
+
+    def fake_run(cmd, **kwargs):
+        seen.append(kwargs["env"]["CLAUDE_CODE_SUBAGENT_MODEL"])
+
+        class Done:
+            returncode, stdout, stderr = 0, "{}", ""
+
+        return Done()
+
+    monkeypatch.setattr(c.subprocess, "run", fake_run)
+    c.real_launcher("Gian: quick fix, rename the Export label", "builder")
+    c.real_launcher("builder continue Phase G24 from step 1", "builder")
+    assert seen == ["sonnet", "claude-opus-5-6"]
+
+
 def test_real_launcher_uses_the_worker_env(monkeypatch):
     seen = {}
 
@@ -525,14 +597,48 @@ def test_real_launcher_uses_the_worker_env(monkeypatch):
     assert seen["env"]["DA_AGENT"] == "builder" and result.stderr == "warn"
 
 
-def test_launch_command_tells_you_where_to_read_what_the_worker_said(
-    status_file, isolated, monkeypatch, capsys
-):
-    monkeypatch.setattr(c, "STATUS_FILE", status_file)
-    monkeypatch.setattr(c.usage_guard, "endpoint_reader", lambda: usage())
-    monkeypatch.setattr(c, "hooks_ready", lambda python=None: None)
-    monkeypatch.setattr(c, "real_launcher", lambda p, a="chief": c.WorkerResult(0, "{}"))
-    assert c.main(["launch", "--agent", "builder", "--stage", "t", "--prompt", "x"],
-                  FakeGh()) == 0
-    out = capsys.readouterr().out
-    assert "ran" in out and "logs/workers/" in out
+def test_fix5c_fable_ends_with_the_launch_offer_and_the_fable_bar():
+    inside = c.FABLE_UNTIL - 60
+    assert c.FABLE_UNTIL == 1794888000.0  # 17 Nov 2026 12:00 SGT = 04:00 UTC
+    assert c.model_for("spec-writer", inside, fable_bar=None) == "fable"  # unknown: date rules
+    assert c.model_for("spec-writer", inside, fable_bar=89.0) == "fable"
+    assert c.model_for("spec-writer", inside, fable_bar=90.0) == "claude-opus-5-6"  # bar full
+    assert c.model_for("code-reviewer", inside, fable_bar=0.0) == "claude-opus-5-6"  # fix 5e
+    for agent in c.AGENT_MODELS:  # offer over: every agent back to its own model
+        assert c.model_for(agent, c.FABLE_UNTIL, fable_bar=0.0) == c.AGENT_MODELS[agent]
+    assert c.model_for("builder", inside, fable_bar=0.0) == "claude-opus-5-6"  # Opus 5.6 (22 Dec)
+
+
+def test_fix5c_fable_bar_is_read_from_the_raw_usage_reading(tmp_path):
+    raw = tmp_path / "usage_raw.json"
+    raw.write_text(json.dumps({"limits": [
+        {"kind": "weekly_all", "percent": 3, "scope": None},
+        {"kind": "weekly_scoped", "percent": 42, "scope": {"model": {"display_name": "Fable"}}},
+    ]}), encoding="utf-8")
+    assert c.fable_bar_percent(raw) == 42.0
+    raw.write_text("not json", encoding="utf-8")
+    assert c.fable_bar_percent(raw) is None
+    assert c.fable_bar_percent(tmp_path / "missing.json") is None
+    raw.write_text(json.dumps({"limits": [{"kind": "weekly_all", "percent": 3}]}), encoding="utf-8")
+    assert c.fable_bar_percent(raw) is None
+
+
+def test_fix5f_a_guard_blind_issue_closes_itself_when_the_usage_reads_again():
+    calls = []
+
+    def gh(args):
+        calls.append(args)
+        if args[:2] == ["issue", "list"]:
+            return json.dumps([{"number": 67, "title": c.GUARD_BLIND_TITLE},
+                               {"number": 58, "title": "Phase 11 WF-1: shared database"}])
+        return ""
+    c.close_guard_blind(gh, "13 Nov 18:51 SGT")
+    closed = [a for a in calls if a[:2] == ["issue", "close"]]
+    assert [a[2] for a in closed] == ["67"]  # only the guard issue, never a real question
+
+
+def test_fix5f_a_gh_failure_while_closing_is_ignored():
+    def gh(args):
+        raise RuntimeError("gh down")
+    c.close_guard_blind(gh, "now")  # no exception
+

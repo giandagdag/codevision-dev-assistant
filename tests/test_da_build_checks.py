@@ -10,6 +10,7 @@ from pydantic_classes.da_build_models import (
     Contract,
     ContractFile,
     ContractItem,
+    EvidenceLine,
     FileEdit,
     LayerAProblem,
     LayerAResult,
@@ -123,15 +124,18 @@ GOOD_TESTS = '''
 import unittest
 from unittest import mock
 from agents.upload_validator import validate
+from da_evidence import evidence
 
 
 class Checks(unittest.TestCase):
     def test_t1_ac1_accepts_a_file(self):
         """A good file is accepted."""
+        evidence(self, "accepts", "a.xlsx", True, True)
         self.assertTrue(validate("a.xlsx"))
 
     def test_t2_ac2_rejects_empty(self):
         """An empty file is rejected."""
+        evidence(self, "rejects", "b.xlsx", True, True)
         with mock.patch("os.path.exists", return_value=False):
             self.assertTrue(validate("b.xlsx"))
 '''
@@ -159,6 +163,34 @@ def test_every_case_needs_exactly_one_method(policy):
     assert "Case T-2 (AC-2) needs exactly one test method named test_t2_ac2_" in gone
     assert "test_t3_ac2_rejects_empty does not belong to any accepted case" in gone
     assert "Case T-1 (AC-1) needs exactly one" in double and "found 2" in double
+
+
+def test_d1_2_a_test_that_records_no_evidence_gets_the_retry_note(policy):
+    text = GOOD_TESTS.replace('        evidence(self, "rejects", "b.xlsx", True, True)\n', "")
+
+    problems = checks.find_test_file_problems(text, CASES, make_contract(), policy)
+
+    assert problems == ["Test T-2 records no evidence"]
+
+
+def test_the_evidence_helper_import_is_allowed_but_only_its_evidence_name(policy):
+    bad = GOOD_TESTS.replace("import evidence", "import evidence, lines")
+
+    problems = " ".join(checks.find_test_file_problems(bad, CASES, make_contract(), policy))
+
+    assert "da_evidence" in problems
+
+
+def test_d1_13_evidence_note_tells_old_tests_from_new_ones_that_recorded_nothing():
+    bare = TestOutcome(name="test_t1_ac1_x", result="pass")
+    line = EvidenceLine(label="a", given="1", expected="1", actual="1", match=True)
+    with_line = bare.model_copy(update={"evidence": [line]})
+
+    assert checks.evidence_note(bare, "self.assertTrue(1)") == (
+        "Evidence not recorded (test written before 17 Nov)"
+    )
+    assert checks.evidence_note(bare, GOOD_TESTS) == "Evidence not recorded"
+    assert checks.evidence_note(with_line, GOOD_TESTS) == ""
 
 
 def test_a_test_without_a_docstring_is_refused(policy):
@@ -249,6 +281,8 @@ def test_a3_protected_files_are_refused_even_when_planned(policy):
     [
         ("import json", True),
         ("from pathlib import Path", True),
+        ("import xml.etree.ElementTree as ET", True),  # G7 S2: dotted standard library
+        ("import os.path", True),
         ("import pandas as pd", True),
         ("import dash_mantine_components as dmc", True),
         ("from agents.helpers import go", True),
@@ -317,6 +351,24 @@ def test_a6_class_arguments_come_from_init(policy):
     bad = layer_a(policy, "class Reader:\n    pass\n", contract=contract)
 
     assert good.ok and codes(bad) == ["A6"]
+
+
+def test_b1_5_class_arguments_come_from_model_and_dataclass_fields(policy):
+    contract = make_contract(**{MODIFY: [item("Loan", "class", ("amount", "rate"))]})
+    model = (
+        "from typing import ClassVar\nfrom pydantic import BaseModel\n\n"
+        "class Loan(BaseModel):\n    amount: float\n    rate: float\n"
+        "    _cache: int = 0\n    kind: ClassVar[str] = 'x'\n"
+    )
+    data = (
+        "import dataclasses\n\n@dataclasses.dataclass(frozen=True)\n"
+        "class Loan:\n    amount: float\n    rate: float\n"
+    )
+    plain = "class Loan:\n    amount: float\n    rate: float\n"
+
+    assert layer_a(policy, model, contract=contract).ok
+    assert layer_a(policy, data, contract=contract).ok
+    assert codes(layer_a(policy, plain, contract=contract)) == ["A6"]
 
 
 def test_every_problem_is_listed_not_just_the_first(policy):
@@ -473,6 +525,21 @@ def test_failure_report_for_the_developer_has_ids_tag_expected_and_message():
     assert "Traceback for T-2:" in generator and "  line a" in generator
 
 
+def test_a_skipped_or_unexpected_success_test_is_a_failure_in_the_report_and_counts():
+    result = LayerBResult(
+        tests=[
+            outcome("test_t1_ac1_accepts_a_file", "pass"),
+            outcome("test_t2_ac2_rejects_empty", "skipped"),
+        ],
+        strict=True,
+    )
+
+    report = checks.build_failure_report(LayerAResult(), result, [], TEST_SOURCE, [MODIFY])
+
+    assert [i.test_id for i in report.items] == ["T-2"] and result.failed == 1
+    assert checks.failing_tests(result) == ["test_t2_ac2_rejects_empty"]
+
+
 def test_failure_report_names_a_timeout_and_layer_a_problems():
     a = LayerAResult(problems=[LayerAProblem(code="A4", path=CREATE, text="Line 1: bad import")])
     b = LayerBResult(timed_out=True, running_test="test_t1_ac1_x")
@@ -487,8 +554,9 @@ def test_failure_report_names_a_timeout_and_layer_a_problems():
 
 
 def test_result_and_label_for_a_pass_and_for_a_used_up_budget():
-    assert checks.result_for(True) == ("READY_FOR_REVIEW", LABEL_WITH_WARNINGS)
-    assert checks.result_for(False) == ("NOT_PASSING", LABEL_NOT_PASSING)
+    assert checks.result_for(True, LABEL_WITH_WARNINGS) == ("READY_FOR_REVIEW", LABEL_WITH_WARNINGS)
+    assert checks.result_for(True, "Ready for your review")[1] == "Ready for your review"
+    assert checks.result_for(False, "ignored") == ("NOT_PASSING", LABEL_NOT_PASSING)
     assert LABEL_WITH_WARNINGS == "Ready with warnings" and "Approved" not in LABEL_NOT_PASSING
 
 
@@ -520,6 +588,23 @@ def test_clean_code_reply_removes_think_blocks_and_one_whole_fence():
     assert checks.clean_code_reply("```\na = 1\nb = 2\n```\n") == "a = 1\nb = 2\n"
     assert checks.clean_code_reply("plain = 1") == "plain = 1\n"
     assert checks.clean_code_reply("  \n ") == ""
+
+
+def test_clean_code_reply_takes_the_last_fence_after_reasoning():
+    text = "Let me think.\n```python\nold = 0\n```\nBetter:\n```python\nx = 1\n```\nDone."
+    assert checks.clean_code_reply(text) == "x = 1\n"
+    assert checks.clean_code_reply("Here:\n```python\nx = 1\n```") == "x = 1\n"
+
+
+def test_clean_code_reply_reads_a_fence_with_text_after_it():
+    # the judge (da_code_judge.py:49) reads a reply that starts with a fence this way
+    assert checks.clean_code_reply('```json\n{"a": 1}\n```\nHope that helps.') == '{"a": 1}\n'
+
+
+def test_clean_code_reply_leaves_edit_blocks_next_to_a_fence_alone():
+    text = "Note:\n```\nx\n```\n<<<<<<< FIND\na\n=======\nb\n>>>>>>> REPLACE"
+    assert [e.find for e in checks.parse_edit_blocks(text)] == ["a"]
+    assert checks.clean_code_reply(text).startswith("Note:")
 
 
 def test_parse_edit_blocks_reads_every_block_and_allows_an_empty_replacement():

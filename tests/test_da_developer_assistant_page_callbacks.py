@@ -7,6 +7,7 @@ from dash.exceptions import PreventUpdate
 from agents import da_approach_flow as approach_flow
 from agents import da_understand_flow as flow
 from callbacks.screen_callbacks import da_developer_assistant_page_callbacks as cb
+from db_table_functions.db_tbl_da_discovery import DiscoveryError
 from db_table_functions.db_tbl_da_understand import STALE_MESSAGE
 from layouts import da_developer_assistant_page as page
 from tests import da_play
@@ -157,17 +158,16 @@ def test_typed_answer_at_a_decision_is_saved_and_redraws(settings):
     assert after.record.decisions[0].choice == "Only the first sheet"
 
 
-def test_help_choice_shows_decision_required_then_choosing_resumes(settings):
+def test_help_choice_with_get_help_on_goes_to_a_senior(settings):
+    """Phase 10 (trigger 5): with the Get help switch on, the Help choice opens an escalation and
+    the page shows ESCALATION REQUIRED. (The old wait-and-resume path, with the switch off, is
+    tested in test_da_understand_flow.)"""
     view = da_play.to_decision(settings)
     help_button = view.choices.index(flow.HELP_OPTION)
     cb.perform_action(settings, choice(help_button), None, state_of(view), 0)
     view = flow.get_understand_view(settings, view.request.request_id)
-    assert view.request.status == "DECISION_REQUIRED"
-    assert "DECISION REQUIRED" in all_text(cb.show_page(f"?request={view.request.request_id}", 0))
-    cb.perform_action(settings, choice(0), None, state_of(view), 1)
-    view = flow.get_understand_view(settings, view.request.request_id)
-    # The form already covered the optional area, so the checkpoint comes straight after.
-    assert view.request.status == "READY_FOR_CONFIRMATION"
+    assert view.request.status == "ESCALATION_REQUIRED"
+    assert "ESCALATION REQUIRED" in all_text(cb.show_page(f"?request={view.request.request_id}", 0))
 
 
 @pytest.mark.parametrize("index", range(len(TRICKY_OPTIONS)))
@@ -256,8 +256,11 @@ def test_unknown_trigger_does_nothing(settings):
 def test_register_attaches_the_callbacks_and_the_busy_state():
     app = Dash(__name__, suppress_callback_exceptions=True)
     cb.register_da_developer_assistant_page_callbacks(app)
-    # The build poll and the Workspace hops come after these three.
-    draw, action, enter = app._callback_list[:3]
+    # The card 2 click (Phase 9) sits between Send and the Enter script; the build poll and the
+    # Workspace hops come after.
+    # Fix G5 N6 added one page-content callback right after the draw (index 1).
+    draw, _early, action, card_two, enter = app._callback_list[:5]
+    assert card_two["inputs"][0]["id"] == page.ENHANCE_CARD_ID
     assert draw["prevent_initial_call"] is False  # it must draw on first load
     assert action["prevent_initial_call"] is True
     # Busy mode: Send spins, the text box and Skip cannot be used a second time.
@@ -422,16 +425,19 @@ def test_a_discover_choice_with_no_button_behind_it_gets_the_stale_message(setti
     assert discovery_view(settings, confirmed_id).request.status == "CONFIRMED_FOR_DISCOVERY"
 
 
-def test_codevision_search_provider_shows_the_not_configured_message(
-    make_settings, published_rulebook, settings, confirmed_id
+def test_codevision_search_provider_without_a_built_index_says_so_and_carries_on(
+    make_settings, published_rulebook, settings, confirmed_id, tmp_path, monkeypatch
 ):
+    # B1 I5: a missing index is no longer an error message, the round says so in its findings.
+    monkeypatch.setenv("DA_CODE_INDEX_DIR", str(tmp_path / "nothing_built_here"))
     work = make_settings(search_provider="codevision")
 
-    result = cb.perform_action(
-        work, choice(0), None, discover_state(confirmed_id), 0
-    )
+    result = cb.perform_action(work, choice(0), None, discover_state(confirmed_id), 0)
 
-    assert result == (no_update, no_update, "CodeVision search is not configured yet.")
+    assert result[0] == 1 and result[2] == ""
+    shown = cb.get_discovery_view(work, confirmed_id).result
+    said = " ".join(shown.limitations)
+    assert shown.search_provider == "none" and "da_build_code_index.py" in said
 
 
 def test_the_same_buttons_in_an_understand_workspace_still_call_the_understand_engine(settings):
@@ -584,7 +590,12 @@ def test_one_click_on_findings_look_right_goes_to_the_approach(settings, confirm
 def test_if_discover_cannot_start_the_confirmation_is_kept_and_try_again_shows(
     make_settings, published_rulebook, monkeypatch
 ):
-    work = make_settings(search_provider="codevision")  # the real index is not set up here
+    work = make_settings()
+
+    def cannot_start(*_args):
+        raise DiscoveryError("The search could not start.")
+
+    monkeypatch.setattr(cb, "start_discovery", cannot_start)
     monkeypatch.setattr(cb, "get_settings", lambda: work)
     view = da_play.to_checkpoint(work)
     proceed = view.choices.index(flow.PROCEED_OPTION)

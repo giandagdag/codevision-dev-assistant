@@ -11,7 +11,8 @@
       "args": [
        "workbook"
       ],
-      "summary": "Return the rows of every visible, non-empty sheet by sheet name; raise ValueError when there is none."
+      "summary": "Return the rows of every visible, non-empty sheet by sheet name; raise ValueError when there is none.",
+      "error_contract": "raises ValueError"
      }
     ]
    },
@@ -24,7 +25,8 @@
       "args": [
        "path"
       ],
-      "summary": "Say whether the file type is allowed (pdf, docx and xlsx)."
+      "summary": "Say whether the file type is allowed (pdf, docx and xlsx).",
+      "error_contract": "returns False"
      }
     ]
    }
@@ -42,6 +44,12 @@
    "replace": "return str(path).lower().endswith((\".pdf\", \".docx\", \".xlsx\"))"
   }
  },
+ "fix_edits": {
+  "src/agents/upload_validator.py": {
+   "find": "(\".pdf\", \".docx\", \".xlsx\"))",
+   "replace": "(\".pdf\", \".docx\", \".xlsx\", \".csv\"))"
+  }
+ },
  "modify_edits": {
   "src/agents/excel_processor.py": {
    "first": {
@@ -51,6 +59,41 @@
    "fixed": {
     "find": "if sheet[\"rows\"]}",
     "replace": "if sheet[\"rows\"] and not sheet.get(\"hidden\")}"
+   }
+  }
+ },
+ "enhance": {
+  "_about": "Phase 9 step 14c: made-up enhance of src/agents/limits_expiry_report.py: the report line says 'expires today' when no days are left. In scope: ExpiryReport.build_line.",
+  "path": "src/agents/limits_expiry_report.py",
+  "contract": {
+   "files": [
+    {
+     "path": "src/agents/limits_expiry_report.py",
+     "items": [
+      {"name": "format_expiry", "kind": "function", "args": ["day", "month", "year"], "summary": "existing"},
+      {"name": "days_left", "kind": "function", "args": ["expiry_day", "today_day"], "summary": "existing"},
+      {"name": "ExpiryReport", "kind": "class", "args": [], "summary": "existing; build_line says expires today when no days are left, for example ACME: expires today, otherwise ACME: 5 days left"}
+     ]
+    }
+   ]
+  },
+  "test_imports": ["from agents.limits_expiry_report import ExpiryReport"],
+  "test_checks": [
+   "line = ExpiryReport().build_line(\"ACME\", 10)\n        evidence(self, \"expiry today\", (\"ACME\", 10), \"ACME: expires today\", line)\n        self.assertEqual(line, \"ACME: expires today\")",
+   "line = ExpiryReport().build_line(\"ACME\", 15)\n        evidence(self, \"days left\", (\"ACME\", 15), \"ACME: 5 days left\", line)\n        self.assertEqual(line, \"ACME: 5 days left\")"
+  ],
+  "edits": {
+   "first": {
+    "find": "        return f\"{customer}: {days_left(expiry_day, 10)} days left\"",
+    "replace": "        left = days_left(expiry_day, 10)\n        if left == 0:\n            return f\"{customer}: expires today\"\n        return f\"{customer}: {left} days left\""
+   },
+   "edit_outside_scope": {
+    "find": "    return f\"{day:02d}/{month:02d}/{year}\"",
+    "replace": "    return f\"{day:02d}-{month:02d}-{year}\""
+   },
+   "signature_change": {
+    "find": "def days_left(expiry_day, today_day):",
+    "replace": "def days_left(expiry_day, today_day, grace=0):"
    }
   }
  }

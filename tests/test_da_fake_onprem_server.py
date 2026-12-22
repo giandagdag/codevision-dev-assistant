@@ -20,6 +20,12 @@ from web.da_fake_onprem_server import (
 )
 
 
+def _practice_index():
+    from agents.da_search_index import FakeSearchIndex
+
+    return FakeSearchIndex.from_file()
+
+
 def settings_for(make_settings, server, **changes):
     values = {
         "llm_provider": "onprem",
@@ -88,7 +94,12 @@ def test_every_script_step_is_reached_by_its_own_prompt(seed_rulebook, make_sett
         for question, step in SCRIPT_STEPS.items():
             prompt = build_prompt(question, "an answer", record, seed_rulebook.charter, 1)
             assert json.loads(client.complete(prompt).text) == script[step], step
-    assert set(SCRIPT_STEPS.values()) == {k for k in script if k != "_about"}
+    # "assumptions" (B2 S5) is a separate task prompt with no question line, so not in this list.
+    # "rule_check" (Fix G9) is its own prompt too, with no question line.
+    # "advisor" (Fix G10) is its own prompt too.
+    # "advice_reword" (Fix G10 step 8) is its own prompt too.
+    skipped = ("_about", "assumptions", "rule_check", "advisor", "advice_reword")
+    assert set(SCRIPT_STEPS.values()) == {k for k in script if k not in skipped}
 
 
 def test_the_retry_marker_matches_the_engines_retry_note():
@@ -200,7 +211,7 @@ def test_discover_through_the_real_client_gives_ai_findings(make_settings, publi
     with running_fake_onprem_server() as server:
         settings = settings_for(make_settings, server)
         request_id = to_confirmed(settings).request.request_id
-        view = start_discovery(settings, request_id, 0)
+        view = start_discovery(settings, request_id, 0, index=_practice_index())
 
     assert view.result.summary_source == "ai" and view.result.model == "fake-qwen"
     assert view.request.status == "SIMILAR_IMPLEMENTATION_FOUND"
@@ -214,7 +225,7 @@ def test_bad_json_mode_is_bad_on_every_discover_try_so_the_fallback_shows(
     with running_fake_onprem_server("bad-json") as server:
         settings = settings_for(make_settings, server)
         request_id = to_confirmed(settings).request.request_id
-        view = start_discovery(settings, request_id, 0)
+        view = start_discovery(settings, request_id, 0, index=_practice_index())
 
     assert view.result.summary_source == "fallback" and view.result.findings
     assert view.request.status in ("SIMILAR_IMPLEMENTATION_FOUND", "NO_RELIABLE_MATCH")
@@ -251,7 +262,7 @@ def _confirmed_discovery(settings):
     from agents.da_discover_flow import confirm_discovery, start_discovery
 
     request_id = to_confirmed(settings).request.request_id
-    view = start_discovery(settings, request_id, 0)
+    view = start_discovery(settings, request_id, 0, index=_practice_index())
     confirm_discovery(settings, request_id, view.revision)
     return request_id
 
@@ -364,8 +375,9 @@ def test_6_33_a_full_build_against_the_pretend_server_reaches_ready_for_review(
 
     assert outcome == "done"
     state = build.get_state(settings, request_id)
-    assert state.step == "b_done" and state.current_round == 2
+    assert state.step == "b_done" and state.current_round == 3
     assert build.get_build_view(settings, request_id).request_status == "READY_FOR_REVIEW"
-    assert sum("Task: write one file" in p for p in prompts) == 3  # one AI call per file
+    assert sum("Task: write one file" in p for p in prompts) == 4  # one AI call per file
+    assert sum("Task: review the code" in p for p in prompts) == 2  # Layer C, rounds 2 and 3
     assert sum("Task: write the tests" in p for p in prompts) == 1
     assert not da_rejected_reply_log.LOG_FILE.exists()

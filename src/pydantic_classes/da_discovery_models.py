@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from pydantic_classes.da_enhance_models import ImpactResult
 from pydantic_classes.da_models import REQUEST_ID_PATTERN, Request
 from pydantic_classes.da_request_record_models import ChatMessage, RequestRecord
 
@@ -17,6 +18,16 @@ TITLE_LIMIT = 80
 EXPLANATION_LIMIT = 300
 LIMITATION_LIMIT = 300
 LIMITATION_COUNT_LIMIT = 4
+
+def cut_for_hit(text: str) -> str:
+    """Shorten a snippet to the hit limit at a word boundary, ending with "…". Also used when
+    reading rounds saved while the limit was higher (G12 P1)."""
+    if len(text) <= SNIPPET_LIMIT:
+        return text
+    head = text[: SNIPPET_LIMIT - 1]
+    # No space at all (one long string): hard cut.
+    return head.rsplit(None, 1)[0].rstrip() + "…" if len(head.split()) > 1 else head + "…"
+
 
 HitKind = Literal["code", "doc", "standard", "config"]
 SearchMode = Literal["exact", "meaning"]
@@ -43,6 +54,8 @@ class SearchFilters(_Shape):
     languages: list[str] = Field(default_factory=lambda: ["python"])
     include_deprecated: bool = False
     include_restricted: bool = False
+    # Fix 11-1: only these file paths (a capability's modules). Empty = the whole index.
+    modules: list[str] = Field(default_factory=list)
 
 
 class SearchHit(_Shape):
@@ -62,6 +75,10 @@ class SearchHit(_Shape):
     # The index reports these so our own safety filter can drop such hits (spec 3.1, rule R3).
     deprecated: bool = False
     restricted: bool = False
+    # Fix 11-1: the capability this file belongs to, when Discover narrowed the search to one.
+    capability: str = ""
+    # Upgrade G3: modules that use this hit's module, from the code link graph (empty: no graph).
+    used_by: list[str] = Field(default_factory=list)
 
 
 class Finding(_Shape):
@@ -96,7 +113,12 @@ class DiscoveryResult(_Shape):
     summary_source: SummarySource
     model: str = ""
     hint: str = ""
+    # Phase 9: what the impact walk found in this round (enhance requests only).
+    impact: ImpactResult | None = None
+    index_build: int | None = Field(default=None, ge=1)  # G5e: None = not recorded
     created_at: AwareDatetime | None = None
+    # G12 P1: saved hits or findings the reader could not use and left out (never saved back).
+    left_out: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
     def _findings_cite_only_saved_hits(self) -> DiscoveryResult:
@@ -127,3 +149,5 @@ class DiscoveryView(BaseModel):
     open_item: str
     revision: int
     demo_mode: bool
+    # Fix G7 D1/D2: the last round ran with no index, and one is available now.
+    search_again_offered: bool = False

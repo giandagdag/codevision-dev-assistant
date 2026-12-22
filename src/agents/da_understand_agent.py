@@ -13,6 +13,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from agents.da_llm_client import LLMClient, LLMReply, get_llm_client
+from agents.da_problem_kinds import problem_kinds
 from agents.da_rejected_reply_log import write_rejected_reply
 from agents.da_understand_checks import (
     build_candidate,
@@ -49,7 +50,6 @@ _FENCED_REPLY = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 _THINK_BLOCK = re.compile(r"^\s*<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
 # Some servers drop the opening tag: remove everything up to and including the first closing one.
 _THINK_TAIL = re.compile(r"^.*?</think>\s*", re.DOTALL | re.IGNORECASE)
-_NOT_JSON = object()
 
 
 @dataclass(frozen=True)
@@ -102,12 +102,15 @@ def build_prompt(
     rulebook_version: int,
     decided: Sequence[str] = (),
     queued: Sequence[str] = (),
+    rules_text: str = "",
 ) -> str:
-    """The prompt text. Only the charter's purpose, scope lists and glossary go in (rule R10).
+    """The prompt text: the charter's purpose, scope lists and glossary (rule R10), plus the
+    rest of the rulebook as rules_text (Fix G9 U1).
 
     decided and queued are the questions already decided and already waiting to be asked, so the
     interpreter returns only NEW ones (Phase 6 fixes, U5)."""
     values = {
+        "rules": rules_text,
         "rulebook_version": str(rulebook_version),
         "purpose": charter.purpose,
         "in_scope": _bullets(charter.in_scope),
@@ -138,13 +141,16 @@ def interpret(
     developer_text: str,
     decided: Sequence[str] = (),
     queued: Sequence[str] = (),
+    rules_text: str = "",
 ) -> InterpretResult:
     """Ask the interpreter, check the reply, retry once with a note. The record is never changed.
 
     developer_text is everything the developer has typed on this request, used to tell names
     the developer gave from names the interpreter invented.
     """
-    prompt = build_prompt(question, answer, record, charter, rulebook_version, decided, queued)
+    prompt = build_prompt(
+        question, answer, record, charter, rulebook_version, decided, queued, rules_text
+    )
     sent = prompt
     for attempt in range(1, MAX_ATTEMPTS + 1):
         llm_reply = client.complete(sent)
@@ -157,7 +163,7 @@ def interpret(
                 model=llm_reply.model,
                 attempts=attempt,
             )
-        logger.warning("Interpreter reply %s was not usable: %d problems", attempt, len(problems))
+        logger.warning("Interpreter reply %s was not usable: %s", attempt, problem_kinds(problems))
         write_rejected_reply(
             record.request_id,
             attempt,
@@ -181,12 +187,13 @@ def parse_reply(
     text: str, record: RequestRecord, developer_text: str
 ) -> tuple[InterpreterReply | None, list[str]]:
     """Read the reply text as JSON in the agreed shape, then run the app checks."""
-    # The reply as it is first. Think text is cleaned only if that fails, so a hint that happens
-    # to contain "</think>" is never cut (P13).
-    data = _load_json(text)
-    if data is _NOT_JSON:
-        data = _load_json(strip_think_block(text))
-    if data is _NOT_JSON:
+    # Imported here because da_reply_reader imports strip_think_block from this file.
+    from agents.da_reply_reader import NOT_JSON, pick_json
+
+    # The reply as it is first, so a hint that holds "</think>" is never cut (P13). G33: then the
+    # cleaned reply, then the last JSON object after any plain reasoning text.
+    data = pick_json(text, InterpreterReply.model_validate, "understand", record.request_id)
+    if data is NOT_JSON:
         return None, ["The reply was not valid JSON. Reply with JSON only."]
     try:
         reply = InterpreterReply.model_validate(data)
@@ -194,18 +201,6 @@ def parse_reply(
         shape_problems = describe_validation_error(error)
         return None, [f"The reply has the wrong shape: {p}" for p in shape_problems]
     return reply, find_reply_problems(reply, record, developer_text)
-
-
-def _load_json(text: str):
-    """Trim, remove a whole-reply ```json fence, and parse. _NOT_JSON if it does not parse."""
-    text = text.strip()
-    fenced = _FENCED_REPLY.match(text)
-    if fenced:
-        text = fenced.group(1)
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        return _NOT_JSON
 
 
 def strip_think_block(text: str) -> str:

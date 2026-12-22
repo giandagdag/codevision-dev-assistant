@@ -5,14 +5,14 @@ from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 from da_logging import get_logger
-from db_table_functions.da_db import begin_write, open_db, to_db_time
+from db_table_functions.da_db import add_column_if_missing, begin_write, open_db, to_db_time
 from db_table_functions.db_tbl_da_rulebook import (
     RulebookError,
     ensure_rulebook_tables,
     get_active_version_number,
     get_version,
 )
-from pydantic_classes.da_models import STATUS_DRAFT, Request, check_status_move
+from pydantic_classes.da_models import STATUS_DRAFT, STATUS_HANDED_OFF, Request, check_status_move
 from pydantic_classes.da_rulebook_models import RulebookVersion
 
 logger = get_logger(__name__)
@@ -44,6 +44,15 @@ CREATE TABLE IF NOT EXISTS da_request_counters (
 
 def ensure_request_tables(conn: sqlite3.Connection) -> None:
     conn.executescript(_CREATE_TABLES_SQL)
+    _add_follows_column(conn)
+
+
+def _add_follows_column(conn: sqlite3.Connection) -> None:
+    """Phase 10: a follow-up request points back to the handed-off one. CREATE TABLE IF NOT EXISTS
+    does not change a table that already exists, so an older database gets the column here."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(da_requests)")}
+    if "follows_request_id" not in columns:
+        add_column_if_missing(conn, "da_requests", "follows_request_id", "TEXT")
 
 
 class RequestNotFoundError(Exception):
@@ -71,12 +80,18 @@ def create_request(
 
 
 def insert_request(
-    conn: sqlite3.Connection, title: str, developer_id: str, now: datetime
+    conn: sqlite3.Connection,
+    title: str,
+    developer_id: str,
+    now: datetime,
+    follows_request_id: str | None = None,
 ) -> Request:
     """Save a new DRAFT request on the caller's connection, so it can share a transaction.
 
     The caller sets up the tables and takes the write lock (begin_write) first.
     """
+    if not developer_id.strip():
+        raise ValueError("A new request needs an owner (developer_id).")
     pinned_version = get_active_version_number(conn)
     if pinned_version is None:
         raise RulebookError(
@@ -91,10 +106,12 @@ def insert_request(
         created_at=now,
         updated_at=now,
         rulebook_version=pinned_version,
+        follows_request_id=follows_request_id,
     )
     conn.execute(
         "INSERT INTO da_requests (request_id, title, developer_id, status, version,"
-        " created_at, updated_at, rulebook_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        " created_at, updated_at, rulebook_version, follows_request_id)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             request.request_id,
             request.title,
@@ -104,6 +121,7 @@ def insert_request(
             to_db_time(request.created_at),
             to_db_time(request.updated_at),
             request.rulebook_version,
+            request.follows_request_id,
         ),
     )
     return request
@@ -116,18 +134,20 @@ def update_request(
     title: str | None = None,
     status: str | None = None,
     version: int | None = None,
+    criterion_change: bool = False,
 ) -> Request:
     """Change a request's title, status or version on the caller's connection, and return it.
 
     A status change must be a move in the spec 3.1 table. Staying on the same status is not a
     move, so it is not checked. The caller writes the matching audit event in the same
-    transaction (rule R6).
+    transaction (rule R6). `criterion_change` (Fix G28) also allows the three "Change the
+    criterion" moves; only agents/da_criterion_change.py passes it.
     """
     current = read_request(conn, request_id)
     if current is None:
         raise RequestNotFoundError(f"Request {request_id} does not exist.")
     if status is not None and status != current.status:
-        check_status_move(current.status, status)
+        check_status_move(current.status, status, criterion_change)
     changes = {"title": title, "status": status, "version": version}
     data = current.model_dump() | {k: v for k, v in changes.items() if v is not None}
     # Built through the model again, so an empty title or version 0 is refused before saving.
@@ -166,15 +186,36 @@ def list_requests(db_path: Path) -> list[Request]:
 
 
 def list_my_requests(db_path: Path, developer_id: str) -> list[Request]:
-    """Return one developer's requests, newest first (for "My recent requests")."""
+    """Return one developer's requests, newest first (for "My recent requests").
+    The LAN ID matches in any letter case (G29 R-1)."""
     with open_db(db_path) as conn:
         ensure_request_tables(conn)
         rows = conn.execute(
-            "SELECT * FROM da_requests WHERE developer_id = ?"
+            "SELECT * FROM da_requests WHERE developer_id = ? COLLATE NOCASE"
             " ORDER BY created_at DESC, request_id DESC",
             (developer_id,),
         ).fetchall()
     return [Request(**dict(row)) for row in rows]
+
+
+def list_pinned_request_ids(db_path: Path, open_only: bool = False) -> dict[int, list[str]]:
+    """For each rulebook version, the IDs of the requests pinned to it (read only).
+
+    Used by the Admin console's Version history. A version nobody is pinned to is not listed.
+    `open_only` leaves out requests already handed off (G5g).
+    """
+    with open_db(db_path) as conn:
+        ensure_request_tables(conn)
+        rows = conn.execute(
+            "SELECT rulebook_version, request_id FROM da_requests"
+            " WHERE rulebook_version IS NOT NULL AND (? = 0 OR status != ?)"
+            " ORDER BY request_id",
+            (int(open_only), STATUS_HANDED_OFF),
+        ).fetchall()
+    pinned: dict[int, list[str]] = {}
+    for row in rows:
+        pinned.setdefault(row["rulebook_version"], []).append(row["request_id"])
+    return pinned
 
 
 def get_rulebook_for_request(db_path: Path, request_id: str) -> RulebookVersion:

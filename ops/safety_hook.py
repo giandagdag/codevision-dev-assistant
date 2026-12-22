@@ -1,10 +1,10 @@
 """PreToolUse hook (workers only): the "Never" list from the chief rule, as code.
 
 Permission rules cannot look inside a path or a branch, so this checks the real command:
-no push to `main`/`master` or the integration branch, no force or delete push, no hard reset or
-branch delete, no `gh` write calls (merging goes through chief_tick's merge helper, which checks
-the base branch), no touching `.env`, no deleting files outside `logs/` and `ops/state/`, and no
-editing the guard itself (`ops/`, `.claude/`, `ops/state/usage.json`).
+no push to `main`/`master` (or the old `auto/phases-7-10`), no force or delete push, no hard
+reset or branch delete, no `gh` write calls (merging goes through chief_tick's merge helper, which
+checks the base branch), no touching `.env`, no deleting files outside `logs/` and `ops/state/`,
+and no editing the guard itself (`ops/`, `.claude/`, `ops/state/usage.json`).
 
 This is best-effort defence in depth, not a sandbox: a determined program can still find a way.
 This repo is private on a free GitHub plan, so there is NO branch protection: this hook, the
@@ -27,15 +27,70 @@ NOTE = ROOT / "ops" / "state" / "worker_note.md"
 STATUS_FILE = ROOT / "STATUS.md"
 STATUS_EDITORS = ("chief", "status-digest")
 NO_PUSH_TO = {"main", "master", "auto/phases-7-10"}
+MV_DIRS = (ROOT / "src", ROOT / "tests", ROOT / "specs")  # 16 Dec (#150): git mv only here
 DELETERS = {"rm", "rmdir", "del", "erase", "unlink", "shred", "truncate", "dd"}
 WRITERS = {"sed", "tee", "mv", "cp", "install", "chmod", "ln", "perl", "patch"} | DELETERS
 SHELLS = {"bash", "sh", "zsh", "dash", "eval", "exec", "xargs"}
 GH_OK = {"issue": None, "pr": {"create", "view", "checks", "list", "diff", "status"}}
 REMOTE_CHANGES = {"add", "set-url", "remove", "rm"}
 GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
-SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|&\n]")
 ALLOWED_VARS = ("$DA_PYTHON", "${DA_PYTHON}", "$CLAUDE_PROJECT_DIR", "${CLAUDE_PROJECT_DIR}")
 ENV_SEARCH = re.compile(r"(^|[/\\*\s])\.env")
+
+
+def split_segments(command: str) -> list[str] | None:
+    """Split a command at `&&`, `||`, `;`, `|`, `&` and newlines that sit OUTSIDE quotes (G6).
+
+    Follows bash's own quote rules, so the hook and the shell agree on where a command ends:
+    inside single quotes nothing is special; inside double quotes a backslash hides the next
+    character; outside quotes a backslash and the next character are one unit (so an escaped quote
+    opens nothing, and an escaped backslash leaves the quote after it free to open).
+    A backslash before a newline outside quotes joins the lines (no split), as in bash.
+    Returns None for an unclosed quote: fail closed, the caller refuses.
+    A `#` that starts a word (a comment) or a `<<` (a heredoc) outside quotes returns None too: a
+    stray quote inside one could hide the next line from us. A `;` `|` or `&` after a backslash, or
+    inside quotes, does not split (bash agrees; the old regex split there, which is why unclosed
+    quotes are refused).
+    """
+    segments, current, quote, i = [], [], "", 0
+    while i < len(command):
+        ch = command[i]
+        if quote == "'":
+            quote = "" if ch == "'" else quote
+        elif quote == '"':
+            if ch == "\\" and i + 1 < len(command):
+                current.append(ch)
+                i += 1
+                ch = command[i]
+            elif ch == '"':
+                quote = ""
+        elif ch == "\\" and command[i + 1:i + 2] == "\n":
+            i += 2  # a line continuation: bash joins the two lines, so the hook must too
+            continue
+        elif ch == "\\" and i + 1 < len(command):
+            # Outside quotes a backslash and the next character are ONE unit, as in bash:
+            # `\\'` is a backslash and then a quote that OPENS; `\'` and `\;` are plain text.
+            current.append(ch)
+            i += 1
+            ch = command[i]
+        elif ch in "'\"":
+            quote = ch
+        elif (ch == "#" and (not current or current[-1] in " \t")) or command[i:i + 2] == "<<":
+            # A comment or a heredoc can hold a stray quote that bash ignores but we would not
+            # (it would hide the next line). Workers do not need either, so fail closed.
+            return None
+        elif ch in ";|&\n":
+            segments.append("".join(current))
+            current = []
+            # `&&`, `||` and `|&` are ONE operator in bash, so they end one command, not two
+            i += 2 if command[i:i + 2] in ("&&", "||", "|&") else 1
+            continue
+        current.append(ch)
+        i += 1
+    if quote:
+        return None
+    segments.append("".join(current))
+    return segments
 
 
 def _inside(path: Path, base: Path) -> bool:
@@ -111,8 +166,43 @@ def _push_problem(args: list[str], cwd: Path) -> str | None:
     return None
 
 
+def _add_problem(args: list[str], cwd: Path) -> str | None:
+    """Fix 6 (H4): STATUS.md is not in git, and `--force` could push an ignored file back in.
+
+    Every word after `add` is checked, flags included, so `git add -- STATUS.md` is caught too.
+    """
+    for w in args:
+        if w.startswith("--fo") or (w.startswith("-") and not w.startswith("--") and "f" in w[1:]):
+            return "git add --force is not allowed"
+        if not w.startswith("-") and _resolve(w, cwd) == STATUS_FILE.resolve():
+            return "STATUS.md is not in git (Phase A fix 6)"
+    return None
+
+
+def _mv_problem(args: list[str], cwd: Path) -> str | None:
+    """16 Dec (#150): a worker may rename files with git mv, but only inside src/, tests/, specs/.
+
+    Every path (old and new) must sit inside one of those folders. `-f`/`--force` is refused
+    because it overwrites the target, which is a delete.
+    """
+    paths = [a for a in args if not a.startswith("-")]
+    if any(a in ("-f", "--force") or (a.startswith("-") and not a.startswith("--") and "f" in a[1:])
+           for a in args):
+        return "git mv --force is not allowed (it overwrites a file)"
+    if len(paths) < 2:
+        return "git mv needs an old and a new path"
+    for path in paths:
+        if not any(_inside(_resolve(path, cwd), d.resolve()) for d in MV_DIRS):
+            return f"git mv of {path} is not allowed (only inside src/, tests/ and specs/)"
+    return None
+
+
 def _git_problem(words: list[str], cwd: Path) -> str | None:
     sub, args = _git_sub(words)
+    if sub == "add":
+        return _add_problem(args, cwd)
+    if sub == "mv":
+        return _mv_problem(args, cwd)
     if sub in ("rm", "clean"):
         return f"git {sub} deletes files, which is not allowed"
     if sub == "reset" and "--hard" in args:
@@ -201,7 +291,10 @@ def command_problem(command: str, cwd: Path) -> str | None:
     if re.search(r"rmtree|os\.remove|os\.unlink|\.unlink\(|os\.system|subprocess|popen",
                  command):
         return "deleting or running programs from inline code is not allowed"
-    for segment in SEGMENT_SPLIT.split(command):
+    segments = split_segments(command)
+    if segments is None:
+        return "this command could not be read safely"
+    for segment in segments:
         try:
             words = shlex.split(segment.replace("\\", "/"))
         except ValueError:

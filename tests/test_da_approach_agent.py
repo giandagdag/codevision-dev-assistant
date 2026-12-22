@@ -40,7 +40,7 @@ def test_the_prompt_carries_the_task_record_hits_and_rules(seed_rulebook):
     assert "[1] app/ingestion/pdf_processor.py :: PdfProcessor.extract_text (code)" in prompt
     assert "[existing_capability] PDF extraction exists" in prompt
     assert "src/web/web_server.py" in prompt  # the protected list
-    assert "openpyxl" in prompt  # the approved libraries
+    assert "any installed package or the standard library" in prompt  # G13 K2 (spec K2)
     assert "design_choices MUST" not in prompt
 
 

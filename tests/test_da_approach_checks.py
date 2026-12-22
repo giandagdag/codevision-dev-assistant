@@ -28,7 +28,7 @@ from pydantic_classes.da_approach_models import (
 )
 from pydantic_classes.da_discovery_models import DiscoveryResult, Finding, SearchHit
 from pydantic_classes.da_request_record_models import AcceptanceCriterion, RequestRecord
-from pydantic_classes.da_rulebook_models import Policy
+from pydantic_classes.da_rulebook_models import FlagReviewZone, Policy
 
 REQUEST_ID = "CVDA-2026-0001"
 
@@ -269,6 +269,27 @@ def test_4_10_a_login_file_touches_the_login_zone(policy, discovery):
         "Touches Login. A named senior becomes a required reviewer at the pull request."
         in warnings
     )
+
+
+def test_g5_a_destructive_request_touches_the_destructive_zone_once(policy, discovery):
+    plan = reply(files=[file_entry("src/layouts/login_page.py")])
+
+    _, zones = compute_warnings(plan, policy, discovery, destructive=True)
+
+    assert zones == ["Login", "Destructive change (data or code)"]
+    assert compute_warnings(plan, policy, discovery)[1] == ["Login"]
+
+
+def test_g10_old_destructive_zone_name_still_flags_the_senior_once(policy, discovery):
+    old = FlagReviewZone(name="Destructive data change", description="d", examples=["e"],
+                         path_patterns=["*login*"])  # fmt: skip
+    old_policy = policy.model_copy(update={"flag_review_zones": [old]})
+    plan = reply(files=[file_entry("src/layouts/login_page.py")])
+
+    warnings, zones = compute_warnings(plan, old_policy, discovery, destructive=True)
+
+    assert zones == ["Destructive data change"]  # the new name is not added a second time
+    assert len(warnings) == 1 and "required reviewer" in warnings[0]
 
 
 def test_4_11_needs_people_is_a_warning(policy, discovery):

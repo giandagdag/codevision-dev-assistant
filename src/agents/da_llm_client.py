@@ -14,8 +14,8 @@ from da_logging import get_logger
 
 logger = get_logger(__name__)
 
-Role = Literal["generator", "reviewer", "tester"]
-ROLES = ("generator", "reviewer", "tester")
+Role = Literal["generator", "reviewer", "tester", "tagger"]
+ROLES = ("generator", "reviewer", "tester", "tagger")
 
 # Room for a full request record in one reply (Phase 2), so it is not cut off.
 CLAUDE_MAX_TOKENS = 2048
@@ -29,6 +29,10 @@ ONPREM_MAX_TRIES = 3
 ONPREM_RETRY_WAITS = (2, 4)
 # How much of a server's answer may appear in an error message.
 ERROR_TEXT_LIMIT = 300
+# How much of an empty reply's body may appear in the log (B1 F8).
+EMPTY_REPLY_LOG_LIMIT = 2000
+# The part of the thinking text checked for a repeat loop (Fix G4 T5).
+LOOP_TAIL = 1000
 
 
 class LLMClientError(Exception):
@@ -45,6 +49,10 @@ class LLMReply:
     text: str
     provider: str
     model: str
+    # Only the on-prem client fills these (Fix G4 T8, for the ping command).
+    finish_reason: str = ""
+    usage: dict[str, Any] | None = None
+    had_thinking: bool = False
 
 
 class LLMClient(Protocol):
@@ -112,13 +120,18 @@ class OnPremLLMClient:
         self._verify = settings.onprem_verify
         self._timeout = settings.onprem_timeout_seconds
         self._max_tokens = settings.onprem_max_tokens
+        self._sampling = sampling_for(settings)
+        self._thinking = settings.onprem_thinking
+        _log_sampling_once(self._sampling, self._thinking)
         self._api_key = settings.onprem_api_key
         self._headers = _build_headers(
             settings.onprem_api_key, settings.onprem_auth_header, settings.onprem_auth_prefix
         )
 
     def complete(self, prompt: str, system: str | None = None) -> LLMReply:
-        body = _build_body(self.model, prompt, system, self._max_tokens)
+        body = _build_body(
+            self.model, prompt, system, self._max_tokens, self._sampling, self._thinking
+        )
         for attempt in range(1, ONPREM_MAX_TRIES + 1):
             try:
                 return self._send_once(body)
@@ -175,11 +188,16 @@ class OnPremLLMClient:
     def _handle_response(self, response: requests.Response) -> LLMReply:
         status = response.status_code
         if 200 <= status < 300:
-            return _read_reply(response, self.model)
+            return _read_reply(response, self.model, self._api_key)
         if status in (401, 403):
             raise LLMClientError(
                 f"The AI server refused the request (HTTP {status}). Check DA_ONPREM_API_KEY, "
                 "DA_ONPREM_AUTH_HEADER and DA_ONPREM_AUTH_PREFIX."
+            )
+        if status == 400 and _mentions_thinking_switch(response):
+            raise LLMClientError(
+                "The AI server does not accept the thinking switch. "
+                "Leave DA_ONPREM_THINKING empty."
             )
         if status == 400:
             # CodeVision treats 400 as "too much context"; trying again would not help.
@@ -209,22 +227,47 @@ class OnPremLLMClient:
         return text[:ERROR_TEXT_LIMIT]
 
 
+def sampling_for(settings: Settings) -> tuple[float, float, float | None]:
+    """temperature, top_p and presence penalty to send (Fix G4 T2).
+
+    Thinking on and nothing set: Qwen's own thinking values, because near-greedy decoding makes a
+    thinking model repeat itself for ever."""
+    thinking_on = settings.onprem_thinking == "on"
+    temperature = settings.onprem_temperature
+    top_p = settings.onprem_top_p
+    if temperature is None:
+        temperature = 0.6 if thinking_on else ONPREM_TEMPERATURE
+    if top_p is None:
+        top_p = 0.95 if thinking_on else ONPREM_TOP_P
+    return temperature, top_p, settings.onprem_presence_penalty
+
+
 def _build_body(
-    model: str, prompt: str, system: str | None, max_tokens: int | None = None
+    model: str,
+    prompt: str,
+    system: str | None,
+    max_tokens: int | None = None,
+    sampling: tuple[float, float, float | None] = (ONPREM_TEMPERATURE, ONPREM_TOP_P, None),
+    thinking: str = "",
 ) -> dict[str, Any]:
     """The JSON body, the same fields as CodeVision sends (spec P13 2.1).
 
     A system message only when given, then the user message. max_tokens is sent only when the
-    DA_ONPREM_MAX_TOKENS setting has a number.
+    DA_ONPREM_MAX_TOKENS setting has a number. The thinking switch only when the setting says so.
     """
     messages = [{"role": "system", "content": system}] if system else []
     messages.append({"role": "user", "content": prompt})
+    temperature, top_p, presence_penalty = sampling
     body: dict[str, Any] = {
         "model": model,
         "messages": messages,
-        "temperature": ONPREM_TEMPERATURE,
-        "top_p": ONPREM_TOP_P,
+        "temperature": temperature,
+        "top_p": top_p,
     }
+    if presence_penalty is not None:
+        body["presence_penalty"] = presence_penalty
+    if thinking in ("on", "off"):
+        body["chat_template_kwargs"] = {"enable_thinking": thinking == "on"}
     if max_tokens is not None:
         body["max_tokens"] = max_tokens
     return body
@@ -238,28 +281,133 @@ def _build_headers(api_key: str, auth_header: str, auth_prefix: str) -> dict[str
     return headers
 
 
-def _read_reply(response: requests.Response, fallback_model: str) -> LLMReply:
-    """Read the text from choices[0].message.content, and the model name if the reply has one."""
+def _read_reply(
+    response: requests.Response, fallback_model: str, api_key: str = ""
+) -> LLMReply:
+    """Read the text from choices[0].message.content, and the model name if the reply has one.
+
+    An empty or missing content is logged (model, finish_reason, token counts, the first
+    EMPTY_REPLY_LOG_LIMIT characters of the body) and the error says why (B1 F8)."""
     try:
         data = response.json()
-        text = data["choices"][0]["message"]["content"]
-        model = data.get("model")
-    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
-        text = None
-    if not isinstance(text, str):
-        raise LLMClientError(
-            "The AI server answered, but not in the expected chat-completions shape "
-            "(no choices[0].message.content). Check DA_ONPREM_URL points at the chat endpoint."
+    except (ValueError, TypeError, AttributeError):
+        data = None
+    data = data if isinstance(data, dict) else {}
+    choices = data.get("choices")
+    choice = choices[0] if isinstance(choices, list) and choices else None
+    choice = choice if isinstance(choice, dict) else {}
+    message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
+    text = message.get("content")
+    model = data.get("model")
+    if not isinstance(text, str) or not text:
+        reason = choice.get("finish_reason")
+        usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+        body = str(getattr(response, "text", "") or "")
+        if api_key:
+            body = body.replace(api_key, "***")
+        logger.warning(
+            "The AI sent no text. model=%s finish_reason=%s prompt_tokens=%s "
+            "completion_tokens=%s total_tokens=%s body=%s",
+            model if isinstance(model, str) and model else fallback_model,
+            reason,
+            usage.get("prompt_tokens"),
+            usage.get("completion_tokens"),
+            usage.get("total_tokens"),
+            body[:EMPTY_REPLY_LOG_LIMIT],
         )
+        raise LLMClientError(_empty_reply_message(reason, message, bool(choice)))
+    usage = data.get("usage")
+    reason = choice.get("finish_reason")
     return LLMReply(
         text=text,
         provider="onprem",
         model=model if isinstance(model, str) and model else fallback_model,
+        finish_reason=reason if isinstance(reason, str) else "",
+        usage=usage if isinstance(usage, dict) else None,
+        had_thinking=bool(_thinking_text(message)),
     )
 
 
-def get_llm_client(role: Role, settings: Settings | None = None) -> LLMClient:
-    """Return the client for the active provider, set up for this role."""
+def _thinking_text(message: dict[str, Any]) -> str:
+    """The model's thinking text. Servers name the field reasoning_content or reasoning."""
+    for name in ("reasoning_content", "reasoning"):
+        value = message.get(name)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
+def _is_looping(thinking: str) -> bool:
+    """True when the last 1,000 characters are mostly one short piece (2 to 20 characters)
+    repeated, like NON-NON-NON (Fix G4 T5)."""
+    tail = thinking[-LOOP_TAIL:]
+    if len(tail) < LOOP_TAIL // 2:
+        return False
+    for size in range(2, 21):
+        for start in range(size):  # the piece may start at any place in the tail
+            piece = tail[start : start + size]
+            if tail.count(piece) * size > len(tail) * 0.6:
+                return True
+    return False
+
+
+def _empty_reply_message(reason: Any, message: dict[str, Any], has_choices: bool = True) -> str:
+    """The error for a reply with no text, worded for the real cause (Fix G4 T5, T6)."""
+    if not has_choices:
+        return (
+            "The AI server answered, but not in the expected chat-completions shape "
+            "(no choices[0].message.content). Check DA_ONPREM_URL points at the chat endpoint."
+        )
+    thinking = _thinking_text(message)
+    if reason == "length":
+        if thinking and _is_looping(thinking):
+            return (
+                "The AI got stuck repeating itself while thinking and used its whole length "
+                "limit. Set DA_ONPREM_THINKING=off (or add DA_ONPREM_PRESENCE_PENALTY=1.5), "
+                "restart, and resume the build."
+            )
+        return (
+            "The AI stopped at its length limit before it wrote an answer. "
+            "Raise DA_ONPREM_MAX_TOKENS, or set DA_ONPREM_THINKING=off."
+        )
+    if thinking:
+        return "The AI sent only its thinking and no answer. Set DA_ONPREM_THINKING=off."
+    if reason:
+        return f"The AI sent no answer and stopped with the reason '{reason}'."
+    return "The AI server sent an empty answer (no text and no stop reason)."
+
+
+def _mentions_thinking_switch(response: requests.Response) -> bool:
+    text = str(getattr(response, "text", "") or "")
+    return "chat_template_kwargs" in text or "enable_thinking" in text
+
+
+_sampling_logged = False
+
+
+def _log_sampling_once(sampling: tuple[float, float, float | None], thinking: str) -> None:
+    """One line per run saying which values are sent, not one per client."""
+    global _sampling_logged
+    if _sampling_logged:
+        return
+    _sampling_logged = True
+    logger.info(
+        "On-prem AI settings: thinking=%s temperature=%s top_p=%s presence_penalty=%s",
+        thinking or "server default",
+        *sampling,
+    )
+
+
+def get_llm_client(
+    role: Role, settings: Settings | None = None, model: str = "", build: bool = False
+) -> LLMClient:
+    """Return the client for the active provider, set up for this role.
+
+    build=True is for the code-writing calls: they may use DA_ONPREM_MAX_TOKENS_BUILD (Fix G4 T3).
+
+    model is the Admin's model name for the role, taken from the request's pinned rulebook
+    version (Phase 11, D-G). Empty means use the .env model. The fake provider ignores it.
+    """
     if role not in ROLES:
         raise ValueError(f"Role '{role}' is not known. Use one of: {', '.join(ROLES)}.")
     settings = settings or load_settings()
@@ -268,9 +416,9 @@ def get_llm_client(role: Role, settings: Settings | None = None) -> LLMClient:
     if provider == "fake":
         client = FakeLLMClient(role)
     elif provider == "claude":
-        client = _make_claude_client(role, settings)
+        client = _make_claude_client(role, settings, model)
     elif provider == "onprem":
-        client = _make_onprem_client(settings, role)
+        client = _make_onprem_client(settings, role, model, build)
     else:
         # load_settings already blocks this; kept so a hand-built Settings cannot slip through.
         raise ConfigError(f"DA_LLM_PROVIDER '{provider}' is not supported.")
@@ -279,21 +427,23 @@ def get_llm_client(role: Role, settings: Settings | None = None) -> LLMClient:
     return client
 
 
-def _make_claude_client(role: Role, settings: Settings) -> ClaudeLLMClient:
+def _make_claude_client(role: Role, settings: Settings, admin_model: str = "") -> ClaudeLLMClient:
     if not settings.anthropic_api_key:
         raise ConfigError(
             "ANTHROPIC_API_KEY is missing. Add it to your .env file, "
             "or set DA_LLM_PROVIDER=fake to work without Claude."
         )
     model_setting = f"DA_CLAUDE_{role.upper()}_MODEL"
-    if role == "generator":
+    if role in ("generator", "tagger"):  # the tagger uses the generator's model until Admin picks
         model = settings.claude_generator_model
+        model_setting = "DA_CLAUDE_GENERATOR_MODEL"
     elif role == "tester":
         # Empty means the generator's model, until the bake-off decides (redesign M1).
         model = settings.claude_tester_model or settings.claude_generator_model
         model_setting = "DA_CLAUDE_TESTER_MODEL or DA_CLAUDE_GENERATOR_MODEL"
     else:
         model = settings.claude_reviewer_model
+    model = admin_model or model
     if not model:
         raise ConfigError(
             f"{model_setting} is missing. Add the Claude model name for the {role} role "
@@ -302,7 +452,9 @@ def _make_claude_client(role: Role, settings: Settings) -> ClaudeLLMClient:
     return ClaudeLLMClient(model=model, api_key=settings.anthropic_api_key)
 
 
-def _make_onprem_client(settings: Settings, role: Role = "generator") -> OnPremLLMClient:
+def _make_onprem_client(
+    settings: Settings, role: Role = "generator", admin_model: str = "", build: bool = False
+) -> OnPremLLMClient:
     # One model for all roles, except a Tester model when one is set (Phase 4).
     required = (("DA_ONPREM_URL", settings.onprem_url), ("DA_ONPREM_MODEL", settings.onprem_model))
     for name, value in required:
@@ -319,7 +471,11 @@ def _make_onprem_client(settings: Settings, role: Role = "generator") -> OnPremL
         )
     if verify is False:
         logger.warning("Certificate check is OFF. Use only for the prototype.")
-    return OnPremLLMClient(settings, settings.onprem_tester_model if role == "tester" else "")
+    env_model = settings.onprem_tester_model if role == "tester" else ""
+    client = OnPremLLMClient(settings, admin_model or env_model)
+    if build and settings.onprem_max_tokens_build:
+        client._max_tokens = settings.onprem_max_tokens_build
+    return client
 
 
 def _import_anthropic():

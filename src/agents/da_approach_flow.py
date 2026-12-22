@@ -17,10 +17,12 @@ Like a change form that goes through two sign-offs, in a fixed order, with every
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from agents.da_agent_state import agent_lines, read_agent_files
+from agents.da_agent_tests import agent_test_guide
 from agents.da_approach_agent import (
     ApproachContext,
     ApproachResult,
@@ -37,11 +39,27 @@ from agents.da_approach_checks import (
     compute_gate,
     compute_warnings,
     custom_answer_problem,
+    decision_clashes,
+    decision_conflicts,
     folder_for_tests,
     gate_problem_lines,
     limit_reason_problem,
+    scope_problem_paths,
 )
+from agents.da_approach_cut import trimmed_audit
+from agents.da_approach_placement import resolved_placements, where_line
+from agents.da_approach_questions import approach_questions, card_answers, question_key
+from agents.da_approach_reasons import REJECTED_FOOTER, kept_problems
+from agents.da_discover_flow import INDEX_NOW_AVAILABLE_LINE, search_again_offered
+from agents.da_error_text import how_errors_are_reported
+from agents.da_escalation_flow import escalate as open_escalation
+from agents.da_escalation_flow import request_triggers
+from agents.da_escalation_triggers import get_help, out_of_scope_approach
+from agents.da_guidance import USED_APPROACH, take_guidance
+from agents.da_index_builds import current_build
 from agents.da_llm_client import LLMClient, LLMClientError
+from agents.da_question_popup import APPROACH_PREFIX, OWN_ANSWER, answer_problem
+from agents.da_refine_hooks import approach_lane_plan_of, finish_revision, revision_plan_of
 from agents.da_tester_agent import (
     CASE_STEP,
     PLAN_STEP,
@@ -58,6 +76,7 @@ from db_table_functions.db_tbl_da_approach import (
     confirmed_round_record_version,
     ensure_approach_tables,
     first_call_failed,
+    first_call_problems,
     highest_test_number,
     insert_approach_version,
     insert_test_plan,
@@ -67,14 +86,25 @@ from db_table_functions.db_tbl_da_approach import (
     read_latest_plan,
     save_approach_state,
 )
-from db_table_functions.db_tbl_da_audit import ensure_audit_table, insert_audit_event
+from db_table_functions.db_tbl_da_audit import (
+    discover_skip_covers,
+    ensure_audit_table,
+    insert_audit_event,
+)
+from db_table_functions.db_tbl_da_build import (
+    ensure_build_tables,
+    read_build_state,
+    read_frozen_files,
+)
 from db_table_functions.db_tbl_da_discovery import count_rounds, read_latest_result
+from db_table_functions.db_tbl_da_enhance import ensure_enhance_tables, read_accepted_net
+from db_table_functions.db_tbl_da_handoff import refuse_if_locked
 from db_table_functions.db_tbl_da_requests import (
     get_rulebook_for_request,
     read_request,
     update_request,
 )
-from db_table_functions.db_tbl_da_rulebook import ensure_rulebook_tables
+from db_table_functions.db_tbl_da_rulebook import ensure_rulebook_tables, get_active_version
 from db_table_functions.db_tbl_da_understand import (
     STALE_MESSAGE,
     StaleRevisionError,
@@ -82,6 +112,7 @@ from db_table_functions.db_tbl_da_understand import (
     read_confirmed_record,
     read_messages,
 )
+from db_table_functions.db_tbl_da_workspace import ensure_workspace_tables
 from pydantic_classes.da_approach_models import (
     MAX_CHANGES,
     MAX_DEVELOPER_CASES,
@@ -90,10 +121,13 @@ from pydantic_classes.da_approach_models import (
     ApproachStep,
     ApproachVersion,
     ApproachView,
+    Clash,
+    DraftAnswer,
     TestCase,
     TestPlanVersion,
 )
 from pydantic_classes.da_discovery_models import DiscoveryResult
+from pydantic_classes.da_enhance_models import SafetyNetRow
 from pydantic_classes.da_models import (
     STATUS_APPROACH_PROPOSED,
     STATUS_DISCOVERY_CONFIRMED,
@@ -104,7 +138,7 @@ from pydantic_classes.da_models import (
     display_status,
 )
 from pydantic_classes.da_request_record_models import RequestRecord, Speaker
-from pydantic_classes.da_rulebook_models import RulebookVersion
+from pydantic_classes.da_rulebook_models import ArchRules, RulebookVersion
 
 logger = get_logger(__name__)
 
@@ -113,6 +147,8 @@ APPROACH_DIVIDER = "🧭 Approach"
 # Button labels (the screen shows these; the keys below say which action each stands for).
 PROCEED_OPTION = "Proceed to Approach"
 TRY_AGAIN_OPTION = "Try again"
+SEARCH_AGAIN_OPTION = "Search again"
+SEARCH_AGAIN_KEY = "search_again"
 ACCEPT_APPROACH_OPTION = "Accept approach"
 CHANGE_OPTION = "Change something"
 HELP_BUTTON = "Get help"
@@ -138,6 +174,15 @@ ACCEPT_PLAN_KEY = "accept_plan"
 CHANGE_APPROACH_KEY = "change_approach"
 KEEP_KEY = "keep"
 DISCARD_KEY = "discard"
+# Fix G28 C1: the clash card at the review step, and its confirm.
+CHANGE_DECISION_KEY = "change_decision"
+CHANGE_DECISION_OPTION = "Change the decision"
+CHANGE_CRITERION_KEY = "change_criterion"
+CHANGE_CRITERION_OPTION = "Change the criterion"
+GO_UNDERSTAND_KEY = "go_understand"
+GO_UNDERSTAND_OPTION = "Go back to Understand"
+CRITERION_CANCEL_KEY = "criterion_cancel"
+CRITERION_CANCEL_OPTION = "Cancel"
 
 HELP_PREFIX = "Help requested: "
 ESCALATED_PREFIX = "Escalated in Approach: "
@@ -154,6 +199,9 @@ TYPING_PROMPTS: dict[str, str] = {
     "tests": "Type a test case in plain words, then press Add a test case.",
 }
 SEND_LABELS: dict[str, str] = {"review": "Change something", "tests": "Add a test case"}
+ANSWERS_HEAD = "Your answers:"
+CARD_RETRY_LINE = "Your answers are kept in the card, so press Finish to try again."
+CARD_QUESTION_GONE = "This question is not open any more. The page will show what is open now."
 START_FAILED_NOTE = "The plan could not be made. Press Try again"
 START_LEGACY_NOTE = "Press Proceed to Approach to plan how it will be built"
 CASE_CAP_MESSAGE = (
@@ -176,6 +224,8 @@ class _Snap:
     approach: ApproachVersion | None
     plan: TestPlanVersion | None
     developer_text: str
+    # Phase 9: the accepted safety net of this record version (None for a new-program request).
+    net: SafetyNetRow | None = None
 
 
 @dataclass
@@ -223,6 +273,9 @@ def start_approach(
         raise ApproachError(_wrong_step_message(snap))
     if snap.discovery is None:
         raise ApproachError("Discover has no saved round, so the approach cannot start.")
+    if snap.record.kind != "new" and snap.net is None:
+        # Phase 9: the safety net is accepted before the plan is made (spec section 8).
+        raise ApproachError("Accept the safety net first. Approach starts after it.")
     pinned = get_rulebook_for_request(settings.db_path, request_id)
     context = _context(pinned, snap)
     result = _generate(settings, PROPOSE, context, generator)
@@ -235,7 +288,7 @@ def start_approach(
             _say(conn, request_id, "assistant", _failure_text(result, "make a plan"), now)
             insert_audit_event(
                 conn, request_id, "system", "approach_failed",
-                {"provider": result.provider, "problems": result.problems[:5]}, now,
+                {"provider": result.provider, "problems": kept_problems(result.problems)}, now,
             )
         return get_approach_view(settings, request_id)
 
@@ -246,14 +299,14 @@ def start_approach(
         pending_choices=result.reply.design_choices,
     )
     with _write_transaction(settings.db_path) as conn:
-        request = _require_request(conn, request_id)
+        request = _require_open_request(conn, request_id)
         turn = _Turn(conn, request, state, now)
         turn.state = save_approach_state(conn, state, base_revision, now)
         insert_approach_version(conn, version, now)
         turn.move_to(STATUS_APPROACH_PROPOSED)
         turn.audit("llm", "approach_proposed", _version_details(version))
         turn.say("system", APPROACH_DIVIDER)
-        turn.say("assistant", _proposal_text(version))
+        turn.say("assistant", _proposal_text(version, snap.record))
         if state.pending_choices:
             turn.say("assistant", _ask_text(state.pending_choices[0]))
     logger.info("Approach proposed for %s", request_id)
@@ -275,14 +328,131 @@ def choose_design_option(
     pending = snap.state.pending_choices[0]
     if option == HELP_DECIDING_OPTION:
         _ask_for_help(settings, snap, pending.question, base_revision, now)
-    elif option in pending.options:
-        _answer_choice(settings, snap, option, False, base_revision, generator, now)
+    elif (detail := _detail_for(pending, option)) is not None:
+        _answer_choice(settings, snap, detail, False, base_revision, generator, now)
     else:
         raise ApproachError(
             f"'{option}' is not one of the choices. Choose one of: "
-            f"{', '.join([*pending.options, HELP_DECIDING_OPTION])}."
+            f"{', '.join([*pending.button_labels(), HELP_DECIDING_OPTION])}."
         )
     return get_approach_view(settings, request_id)
+
+
+def save_card_draft(
+    settings: Settings,
+    request_id: str,
+    key: str,
+    option: str,
+    text: str,
+    base_revision: int,
+    now: datetime | None = None,
+) -> None:
+    """G17 A4: Next in the question card. Keeps the pick as a draft and moves to the next question.
+    No AI call: the answers are applied together at Finish. A bad own answer is refused before
+    anything is saved, so the card stays on its question."""
+    now = now or datetime.now(UTC)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        state = turn.state
+        questions = approach_questions(state)
+        index = next((i for i, q in enumerate(questions) if q.key == key), -1)
+        if index < 0:
+            raise ApproachError(CARD_QUESTION_GONE)
+        problem = answer_problem(questions[index], option, text)
+        if problem:
+            raise ApproachError(problem)
+        own = next(o for o in questions[index].options if o.label == option).own
+        if own and (problem := custom_answer_problem(text)):
+            raise ApproachError(problem)
+        asked = questions[index].key.removeprefix(APPROACH_PREFIX)
+        kept = [d for d in state.draft_answers if d.question != asked]
+        typed = text.strip() if own else ""
+        state.draft_answers = [*kept, DraftAnswer(question=asked, option=option, text=typed)]
+        answered = {d.question for d in state.draft_answers}
+        missing = [
+            i for i, q in enumerate(questions)
+            if q.key.removeprefix(APPROACH_PREFIX) not in answered
+        ]  # fmt: skip
+        # the last question goes back to one still without an answer, so Finish never skips one
+        state.draft_index = missing[0] if index == len(questions) - 1 and missing else min(
+            index + 1, len(questions) - 1
+        )
+
+
+def card_next(
+    settings: Settings,
+    request_id: str,
+    key: str,
+    option: str,
+    text: str,
+    base_revision: int,
+    generator: LLMClient | None = None,
+    now: datetime | None = None,
+) -> None:
+    """G17 A4: Next or Finish in the card. Next only keeps the draft (no AI call). Finish, on the
+    last question once every question has an answer, applies all the answers (A5, A6)."""
+    save_card_draft(settings, request_id, key, option, text, base_revision, now)
+    state = get_card_state(settings, request_id)
+    questions = approach_questions(state)
+    if questions and questions[-1].key == key and len(card_answers(state)) == len(questions):
+        apply_card_answers(settings, request_id, generator, now)
+
+
+def apply_card_answers(
+    settings: Settings,
+    request_id: str,
+    generator: LLMClient | None = None,
+    now: datetime | None = None,
+) -> None:
+    """G17 A4 to A6: the drafts, in order, through the same code as the old buttons, so the one
+    settle call still comes after the last answer. One "Your answers:" chat message, posted with
+    the last applied answer. Processing stops at the first "I need help deciding": answers
+    before it are applied, answers after it stay as drafts for when the help is resolved."""
+    now = now or datetime.now(UTC)
+    state = get_card_state(settings, request_id)
+    drafts = card_answers(state)
+    todo = []  # (the pending choice, the full answer text, typed on its own?)
+    for choice in state.pending_choices:
+        draft = drafts[question_key(choice)]
+        if draft.option == HELP_DECIDING_OPTION:
+            break
+        own = draft.option == OWN_ANSWER
+        full = draft.text if own else _detail_for(choice, draft.option)
+        if full is None:  # the option is not on this question any more
+            raise ApproachError(CARD_QUESTION_GONE)
+        todo.append((choice, full, own))
+    mark = " (my own answer)"
+    lines = [ANSWERS_HEAD] + [
+        f"{choice.question}: {full}{mark if own else ''}" for choice, full, own in todo
+    ]
+    for number, (_, full, own) in enumerate(todo, start=1):
+        snap = _snapshot(settings, request_id, get_card_state(settings, request_id).revision)
+        last = number == len(todo)
+        _answer_choice(
+            settings, snap, full, own, snap.state.revision, generator, now,
+            card_summary="\n".join(lines) if last else "",
+        )  # fmt: skip
+    if len(todo) < len(state.pending_choices):  # the next one is a help answer
+        after = get_card_state(settings, request_id)
+        snap = _snapshot(settings, request_id, after.revision)
+        _ask_for_help(settings, snap, after.pending_choices[0].question, after.revision, now)
+
+
+def get_card_state(settings: Settings, request_id: str) -> ApproachState | None:
+    """G17 A1: the working state the question card is drawn from (None before Approach starts)."""
+    with open_db(settings.db_path) as conn:
+        ensure_approach_tables(conn)
+        return read_approach_state(conn, request_id)
+
+
+def card_back(
+    settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
+) -> None:
+    """G17 A4: Back in the question card (a server write like Next, no AI call)."""
+    now = now or datetime.now(UTC)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        if turn.state.step != "choices":
+            raise ApproachError(CARD_QUESTION_GONE)
+        turn.state.draft_index = max(turn.state.draft_index - 1, 0)
 
 
 def submit_text(
@@ -309,8 +479,11 @@ def submit_text(
         if typed == HELP_DECIDING_OPTION:
             _ask_for_help(settings, snap, pending.question, base_revision, now)
         else:
-            custom = typed not in pending.options
-            _answer_choice(settings, snap, typed, custom, base_revision, generator, now)
+            detail = _detail_for(pending, typed)
+            _answer_choice(
+                settings, snap, typed if detail is None else detail, detail is None,
+                base_revision, generator, now,
+            )
     elif step == "review":
         # Typing + Send is "Change something" (Phase 6 fixes). At most 3 changes (rule G9).
         if snap.state.change_count >= MAX_CHANGES:
@@ -361,6 +534,78 @@ def accept_approach(
     return get_approach_view(settings, request_id)
 
 
+def choose_placement(
+    settings: Settings,
+    request_id: str,
+    path: str,
+    component: str,
+    base_revision: int,
+    now: datetime | None = None,
+) -> ApproachView:
+    """Upgrade I B1: the developer picks the component for one planned file ("" goes back to the
+    planner's pick). Only at the review step, only a planned file, only a component of the rules
+    the request is pinned to."""
+    now = now or datetime.now(UTC)
+    snap = _snapshot(settings, request_id, base_revision)
+    _require_step(snap, "review")
+    if path not in {item.path for item in snap.approach.plan.files}:
+        raise ApproachError("That file is not in the plan.")
+    rules = _pinned_rules(settings, request_id)
+    if component and component not in {c.name for c in rules.components}:
+        raise ApproachError("That component is not in the architecture rules.")
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        if component:
+            turn.state.placements[path] = component
+        else:
+            turn.state.placements.pop(path, None)
+        turn.audit("developer", "placement_chosen", {"path": path, "component": component})
+    return get_approach_view(settings, request_id)
+
+
+def _pinned_rules(settings: Settings, request_id: str) -> ArchRules:
+    return get_rulebook_for_request(settings.db_path, request_id).rulebook.charter.arch_rules
+
+
+def _agent_lines(settings: Settings, approach: ApproachVersion | None, policy) -> list[str]:
+    """G30 W1: the agent of each workflow and step file in the plan, from the workspace copy."""
+    if approach is None or not policy.agent_standard_on:
+        return []
+    from agents.da_build_loop import resolve_reference_dir  # noqa: PLC0415 (avoids an import loop)
+
+    reference = resolve_reference_dir(settings)
+    if reference is None:
+        return []
+    paths = [item.path for item in approach.plan.files]
+    return agent_lines(paths, read_agent_files(reference, policy), policy)
+
+
+def _placement_view(
+    settings: Settings,
+    request_id: str,
+    approach: ApproachVersion | None,
+    state: ApproachState | None,
+    record: RequestRecord,
+) -> dict:
+    """The "Where this goes" fields of the view, read from the pinned rulebook."""
+    pinned = get_rulebook_for_request(settings.db_path, request_id).rulebook
+    rules = pinned.charter.arch_rules
+    active = get_active_version(settings.db_path)
+    active_rules = active.rulebook.charter.arch_rules if active else ArchRules()
+    line = where_line(rules, active_rules)
+    lines = _agent_lines(settings, approach, pinned.policy)
+    if approach is None or not rules.components:
+        return {"where_line": line, "agent_lines": lines}
+    placements = resolved_placements(
+        approach, state.placements if state else {}, rules, pinned.policy, record.kind == "new"
+    )
+    return {
+        "where_line": line,
+        "agent_lines": lines,
+        "arch_components": [c.name for c in rules.components],
+        "placements": placements,
+    }
+
+
 def request_change(
     settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
 ) -> ApproachView:
@@ -374,6 +619,76 @@ def request_change(
         raise ApproachError(CAP_MESSAGE)
     _open_change_box(settings, request_id, base_revision, now, CHANGE_OPTION, False)
     return get_approach_view(settings, request_id)
+
+
+def request_change_decision(
+    settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
+) -> ApproachView:
+    """G28 C1, "Change the decision" on the clash card: opens the change box at the review step,
+    the same box typing + Send reaches. It counts toward the 3 changes like any change."""
+    now = now or datetime.now(UTC)
+    snap = _snapshot(settings, request_id, base_revision)
+    _require_step(snap, "review")
+    if snap.state.change_count >= MAX_CHANGES:
+        raise ApproachError(CAP_MESSAGE)
+    _open_change_box(settings, request_id, base_revision, now, CHANGE_DECISION_OPTION, False)
+    return get_approach_view(settings, request_id)
+
+
+def ask_criterion_change(
+    settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
+) -> ApproachView:
+    """G28 C1, "Change the criterion": nothing changes yet. The chat says what going back to
+    Understand does, and the step waits for "Go back to Understand" or "Cancel"."""
+    now = now or datetime.now(UTC)
+    _require_step(_snapshot(settings, request_id, base_revision), "review")
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        clash, allowed = _clash_offer(turn.conn, turn.request, turn.state.step)
+        if clash is None or not allowed:
+            raise ApproachError(
+                "Change the criterion is only possible before the first build, "
+                "when a design decision clashes with a criterion."
+            )
+        turn.say("developer", CHANGE_CRITERION_OPTION)
+        turn.state.step = "criterion_confirm"
+        turn.say(
+            "assistant",
+            f"This takes the request back to Understand so you can change {clash.criterion_id}. "
+            f"Your design answers are kept, except {clash.decision_label}. "
+            "The build plan will be made again.",
+        )
+    return get_approach_view(settings, request_id)
+
+
+def cancel_criterion_question(
+    settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
+) -> ApproachView:
+    """Cancel on the "Go back to Understand?" question: back to the review step, nothing saved."""
+    now = now or datetime.now(UTC)
+    _require_step(_snapshot(settings, request_id, base_revision), "criterion_confirm")
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        turn.say("developer", CRITERION_CANCEL_OPTION)
+        turn.state.step = "review"
+        turn.say("assistant", "Nothing changed. Back to your approach.")
+    return get_approach_view(settings, request_id)
+
+
+def _clash_offer(
+    conn: sqlite3.Connection, request: Request, step: str
+) -> tuple[Clash | None, bool]:
+    """G28 C1: the clash the card names, and whether it may offer "Change the criterion":
+    only for a clash with an Approach decision (an Understand decision cannot be asked again
+    here, #192 item 4), at Approach or Ready to build, and before any build row exists."""
+    if step not in ("review", "criterion_confirm"):
+        return None, False
+    record = read_confirmed_record(conn, request.request_id, request.version)
+    clashes = decision_clashes(record, read_latest_approach(conn, request.request_id))
+    if not clashes:
+        return None, False
+    clash = next((c for c in clashes if c.from_approach), clashes[0])
+    before_build = read_build_state(conn, request.request_id) is None
+    open_status = request.status in (STATUS_APPROACH_PROPOSED, STATUS_READY_TO_BUILD)
+    return clash, clash.from_approach and open_status and before_build
 
 
 def request_plan_change(
@@ -400,14 +715,16 @@ def request_help(
         step = turn.state.step
         open_item = f"{ESCALATED_PREFIX}{step}"
         turn.say("developer", HELP_BUTTON)
-        turn.state.open_item = open_item
-        turn.state.step = "escalated"
-        turn.audit("developer", "escalated", {"step": step, "open_item": open_item})
-        turn.move_to(STATUS_ESCALATION)
-        turn.say(
-            "assistant",
-            "A senior developer will pick this up. (The escalations inbox comes in Phase 10.)",
-        )
+        decision = get_help(request_triggers(turn.conn, request_id), "Approach", step)
+        if not open_escalation(turn.conn, request_id, decision, now, open_item).switched_off:
+            turn.state.open_item = open_item
+            turn.state.step = "escalated"
+            turn.audit("developer", "escalated", {"step": step, "open_item": open_item})
+            turn.move_to(STATUS_ESCALATION)
+            turn.say(
+                "assistant",
+                "A senior developer will pick this up. (The escalations inbox comes in Phase 10.)",
+            )
     return get_approach_view(settings, request_id)
 
 
@@ -510,6 +827,8 @@ def accept_test_plan(
                 "All 4 gates passed. READY TO BUILD. The next step is choosing your workspace "
                 "folder with the button below.",
             )
+            # A requirement-lane Refine ends here (no effect for any other request).
+            finish_revision(turn.conn, request_id, now)
     return get_approach_view(settings, request_id)
 
 
@@ -527,26 +846,52 @@ def get_approach_view(settings: Settings, request_id: str) -> ApproachView:
     with open_db(settings.db_path) as conn:
         ensure_approach_tables(conn)
         ensure_audit_table(conn)
+        ensure_enhance_tables(conn)
         conn.execute("BEGIN")
         request = _require_request(conn, request_id)
         record = read_confirmed_record(conn, request_id, request.version)
         if record is None:
             raise ApproachError("This request is not confirmed yet, so Approach cannot show it.")
+        net = read_accepted_net(conn, request_id, request.version) if record.kind != "new" else None
         state = read_approach_state(conn, request_id)
         approach = read_latest_approach(conn, request_id)
         plan = read_latest_plan(conn, request_id)
         messages = read_messages(conn, request_id)
         discovery = read_latest_result(conn, request_id)
         failed = first_call_failed(conn, request_id)
+        failed_problems = first_call_problems(conn, request_id) if failed else []
+        again = (
+            state is None
+            and request.status == STATUS_DISCOVERY_CONFIRMED
+            and search_again_offered(conn, settings, request, discovery)
+        )
         checks = (
             _gate(conn, request, state)
             if state
             else compute_gate(record, request.version, None, 0, 0, None, None)
         )
         revision = read_approach_revision(conn, request_id)
+        ensure_build_tables(conn)
+        frozen = (
+            read_frozen_files(conn, request_id, approach.approach_version) if approach else {}
+        )
+        clash, can_change_criterion = _clash_offer(
+            conn, request, state.step if state else "start"
+        )
+    contract_file = frozen.get("contract")
+    error_lines, error_note = how_errors_are_reported(contract_file.text if contract_file else None)
     file_limit = _policy(settings, request_id).max_files
     step: ApproachStep = state.step if state else "start"
     buttons, prompt, note = _screen_for(step, state, failed, approach, _developer_cases(plan))
+    if clash is not None and step == "review":  # G28 C1: the card; Accept stays, still blocked
+        extra = [(CHANGE_DECISION_KEY, CHANGE_DECISION_OPTION)]
+        if can_change_criterion:
+            extra.append((CHANGE_CRITERION_KEY, CHANGE_CRITERION_OPTION))
+        buttons = [*buttons[:1], *extra, *buttons[1:]]
+        note = f"{clash.sentence} Accept approach stays blocked until they match."
+    if again:  # Fix G7 D1: the index came after Discovery, so a new search may find reuse
+        buttons = [*buttons, (SEARCH_AGAIN_KEY, SEARCH_AGAIN_OPTION)]
+        note = f"{note}. {INDEX_NOW_AVAILABLE_LINE}" if note else INDEX_NOW_AVAILABLE_LINE
     return ApproachView(
         request=request,
         record=record,
@@ -568,8 +913,16 @@ def get_approach_view(settings: Settings, request_id: str) -> ApproachView:
         tests_folder=folder_for_tests(request_id),
         file_limit=file_limit,
         failed_first_call=failed,
+        failed_problems=failed_problems,
+        option_hints=_option_hints(state) if step == "choices" else {},
         revision=revision,
         demo_mode=settings.llm_provider == "fake",
+        safety_net_cases=net.net.cases if net else [],
+        error_lines=error_lines,
+        error_note=error_note,
+        clash=clash if step == "review" else None,
+        can_change_criterion=can_change_criterion and step == "review",
+        **_placement_view(settings, request_id, approach, state, record),
     )
 
 
@@ -584,8 +937,11 @@ def _answer_choice(
     base_revision: int,
     generator: LLMClient | None,
     now: datetime,
+    card_summary: str | None = None,
 ) -> None:
-    """Record one design answer. After the LAST one, ONE settle call makes the next version."""
+    """Record one design answer. After the LAST one, ONE settle call makes the next version.
+    `card_summary` is set only for the question card (G17): the chat then gets that one message
+    (empty = none yet) instead of this answer's own lines, and its draft is dropped."""
     request_id = snap.request.request_id
     pending = snap.state.pending_choices[0]
     decision = ApproachDecision(
@@ -599,24 +955,37 @@ def _answer_choice(
         context = _context(pinned, snap, decisions=decisions)
         result = _generate(settings, SETTLE, context, generator)
         if not result.ok:
+            if _scope_refusal_to_senior(settings, snap, result, base_revision, now):
+                return
             raise ApproachError(
-                _failure_text(result, "settle the plan from your answers")
-                + " Nothing was saved, so choose again to retry."
+                _failure_text(
+                    result,
+                    "settle the plan from your answers",
+                    CARD_RETRY_LINE
+                    if card_summary is not None
+                    else "Nothing was saved, so choose again to retry.",
+                )
             )
         settled = (result, pinned)
 
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         state = turn.state
-        turn.say("developer", choice)
+        if card_summary is None:
+            turn.say("developer", choice)
+        elif card_summary:
+            turn.say("developer", card_summary)
         state.decisions = decisions
         state.pending_choices = remaining
         state.open_item = ""
+        state.draft_answers = [d for d in state.draft_answers if d.question != pending.question]
+        state.draft_index = 0
         turn.audit(
             "developer", "design_choice_recorded",
             {"question": pending.question, "choice": choice, "custom": custom},
         )
         if settled is None:
-            turn.say("assistant", _ask_text(remaining[0]))
+            if card_summary is None:
+                turn.say("assistant", _ask_text(remaining[0]))
             return
         result, pinned = settled
         version = _new_version(
@@ -626,7 +995,7 @@ def _answer_choice(
         state.step = "review"
         turn.audit("llm", "approach_settled", _version_details(version))
         turn.say("assistant", "Noted. I settled the plan from your choices:")
-        turn.say("assistant", _proposal_text(version))
+        turn.say("assistant", _proposal_text(version, snap.record))
 
 
 def _ask_for_help(
@@ -661,6 +1030,29 @@ def _open_change_box(
         turn.say("assistant", TEXT_PROMPTS["change"] + ".")
 
 
+def _scope_refusal_to_senior(
+    settings: Settings, snap: _Snap, result: ApproachResult, base_revision: int, now: datetime
+) -> bool:
+    """Escalation trigger 2b (spec section 7): the plan was refused because it needs a protected
+    file or a path outside the allowed folders, and the 3 changes (G9) are used up, so the
+    developer cannot change it again. True when the request went to a senior."""
+    paths = scope_problem_paths(result.problems)
+    if not paths or snap.state.change_count < MAX_CHANGES:
+        return False
+    request_id = snap.request.request_id
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        triggers = request_triggers(turn.conn, request_id)
+        decision = out_of_scope_approach(triggers, paths, snap.state.change_count, MAX_CHANGES)
+        open_item = decision.reason
+        if not open_escalation(turn.conn, request_id, decision, now, open_item).opened:
+            return False
+        turn.state.open_item = open_item
+        turn.state.step = "escalated"
+        turn.audit("system", "escalated", {"step": snap.state.step, "open_item": open_item})
+        turn.move_to(STATUS_ESCALATION)
+    return True
+
+
 def _change(
     settings: Settings,
     snap: _Snap,
@@ -679,8 +1071,10 @@ def _change(
     context = _context(pinned, snap, decisions=snap.state.decisions, change_text=typed)
     result = _generate(settings, CHANGE, context, generator)
     if not result.ok:
+        if _scope_refusal_to_senior(settings, snap, result, base_revision, now):
+            return
         raise ApproachError(
-            _failure_text(result, "apply your change") + " Nothing was saved. Please try again."
+            _failure_text(result, "apply your change", "Nothing was saved. Please try again.")
         )
     from_tests = snap.state.change_from_tests
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
@@ -703,7 +1097,7 @@ def _change(
         state.open_item = ""
         turn.audit("llm", "approach_changed", _version_details(version))
         turn.say("assistant", "Changed. Here is the new version:")
-        turn.say("assistant", _proposal_text(version))
+        turn.say("assistant", _proposal_text(version, snap.record))
         if state.pending_choices:
             turn.say("assistant", _ask_text(state.pending_choices[0]))
         elif state.change_count >= MAX_CHANGES and not from_tests:
@@ -722,6 +1116,12 @@ def _accept(
     """Save 1: the approach is accepted (with the reason if over the file limit). Then the
     Tester writes the test plan (save 2, in _run_tester)."""
     request_id = snap.request.request_id
+    clashes = decision_conflicts(snap.record, snap.approach)
+    if clashes:  # G23 U5: blocked until the decision and the criterion match
+        raise ApproachError(
+            f"{clashes[0]} Choose Change something to change the decision, or change the "
+            "criterion in Understand. Accept approach stays blocked until they match."
+        )
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         state = turn.state
         version = snap.approach.approach_version
@@ -755,14 +1155,28 @@ def _run_tester(
     """Save 2 of Accept approach, or the Write the test plan retry: the Tester's plan."""
     snap = _snapshot(settings, request_id, base_revision)
     decisions = snap.state.decisions
-    client, error = _tester_client(settings, PLAN_STEP, tester)
+    client, error = _tester_client(settings, request_id, PLAN_STEP, tester)
+    revision = revision_plan_of(settings.db_path, request_id)
+    # Approach lane: None = not that lane, True = same design decisions, so the plan is kept.
+    lane_keeps = approach_lane_plan_of(settings.db_path, request_id)
+    keeps_plan = lane_keeps is True
     result = None
-    if client is not None:
-        result = write_test_plan(client, snap.record, decisions, snap.developer_text)
+    # A change that only removed criteria needs no new cases: the Tester is not asked.
+    no_new_cases = keeps_plan or (revision is not None and not revision.needs_cases)
+    if client is not None and not no_new_cases:
+        # Requirement lane: the Tester sees only the new and changed criteria (spec section 5).
+        asked = snap.record
+        if revision is not None:
+            wanted = [c for c in snap.record.acceptance_criteria if c.id in revision.needs_cases]
+            asked = snap.record.model_copy(update={"acceptance_criteria": wanted})
+        guide = agent_test_guide(
+            _policy(settings, request_id), [f.path for f in snap.approach.plan.files]
+        )
+        result = write_test_plan(client, asked, decisions, snap.developer_text, guide)
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         if say_button:
             turn.say("developer", say_button)
-        if result is None or not result.ok:
+        if not no_new_cases and (result is None or not result.ok):
             detail = error or (result.message if result else "") or NOT_REACHABLE
             turn.say(
                 "assistant",
@@ -771,14 +1185,23 @@ def _run_tester(
             )
             return
         previous = read_latest_plan(turn.conn, request_id)
-        kept = [c for c in (previous.cases if previous else []) if c.source == "developer"]
+        if revision is not None:
+            # Unchanged criteria keep every case, his "Yours" too; changed and removed lose them.
+            old_cases = previous.cases if previous else []
+            kept = [c for c in old_cases if c.criterion_id not in revision.dropped]
+        elif keeps_plan:
+            kept = list(previous.cases)  # the decisions did not change: every case stays
+        else:
+            kept = [c for c in (previous.cases if previous else []) if c.source == "developer"]
         first = highest_test_number(turn.conn, request_id) + 1
+        replies = [] if no_new_cases else result.reply.cases
+        model = "" if no_new_cases else result.model
         fresh = [
             TestCase(
                 test_id=f"T-{number}", criterion_id=case.criterion_id, given=case.given,
-                expect=case.expect, source="tester",
+                expect=case.expect, source="tester", new=revision is not None,
             )
-            for number, case in enumerate(result.reply.cases, start=first)
+            for number, case in enumerate(replies, start=first)
         ]
         cases = sorted([*kept, *fresh], key=lambda c: int(c.test_id.split("-")[1]))
         plan = TestPlanVersion(
@@ -786,21 +1209,37 @@ def _run_tester(
             plan_version=(previous.plan_version + 1) if previous else 1,
             approach_version=turn.state.accepted_approach_version,
             cases=cases,
-            source_of_change="tester_plan",
-            model=result.model,
+            source_of_change=(
+                "revision" if revision is not None
+                else "refine" if lane_keeps is not None
+                else "tester_plan"
+            ),
+            model=model,
         )
         insert_test_plan(turn.conn, plan, now)
         turn.state.step = "tests"
         turn.audit(
             "llm", "test_plan_written",
-            {"plan_version": plan.plan_version, "cases": len(cases), "model": result.model},
+            {"plan_version": plan.plan_version, "cases": len(cases), "model": model},
         )
         criteria = len({case.criterion_id for case in cases})
+        if keeps_plan:
+            turn.say(
+                "assistant",
+                f"The design decisions did not change, so the {len(cases)} test cases stay as "
+                "they are. Do you accept the test plan?",
+            )
+            return
+        # F1e (FYI): a case the requirement does not back is not planned, only named.
+        not_covered = [] if result is None else result.not_covered
+        if not_covered:
+            turn.audit("system", "test_case_not_covered", {"count": len(not_covered)})
+        fyi = "".join(f"\nFYI, Not covered by the requirement: {text}" for text in not_covered)
         turn.say(
             "assistant",
             f"The Tester wrote {len(cases)} test cases covering {criteria} of "
             f"{len(snap.record.acceptance_criteria)} criteria, in plain language. Is anything "
-            "missing? You can add your own cases.",
+            f"missing? You can add your own cases.{fyi}",
         )
 
 
@@ -817,7 +1256,7 @@ def _draft_case(
         raise ApproachError(problem)
     _require_case_room(snap)
     typed = text.strip()
-    client, error = _tester_client(settings, CASE_STEP, tester)
+    client, error = _tester_client(settings, snap.request.request_id, CASE_STEP, tester)
     if client is None:
         raise ApproachError(f"The Tester could not be set up: {error} Nothing was saved.")
     result = draft_test_case(
@@ -857,14 +1296,17 @@ def _snapshot(settings: Settings, request_id: str, base_revision: int) -> _Snap:
     with open_db(settings.db_path) as conn:
         ensure_approach_tables(conn)
         ensure_audit_table(conn)
+        ensure_enhance_tables(conn)
         conn.execute("BEGIN")
-        request = _require_request(conn, request_id)
+        request = _require_open_request(conn, request_id)
         if read_approach_revision(conn, request_id) != base_revision:
             raise StaleRevisionError(STALE_MESSAGE)
         record = read_confirmed_record(conn, request_id, request.version)
         if record is None:
             raise ApproachError("This request is not confirmed yet, so Approach cannot start.")
+        net = read_accepted_net(conn, request_id, request.version) if record.kind != "new" else None
         snap = _Snap(
+            net=net,
             request=request,
             record=record,
             discovery=read_latest_result(conn, request_id),
@@ -885,6 +1327,10 @@ def _write_transaction(db_path: Path) -> Iterator[sqlite3.Connection]:
         ensure_rulebook_tables(conn)
         ensure_audit_table(conn)
         ensure_approach_tables(conn)
+        ensure_enhance_tables(conn)
+        # Phase 8: Accept test plan may close a requirement-lane Refine and reset the workspace.
+        ensure_build_tables(conn)
+        ensure_workspace_tables(conn)
         begin_write(conn)
         yield conn
 
@@ -893,13 +1339,20 @@ def _write_transaction(db_path: Path) -> Iterator[sqlite3.Connection]:
 def _turn(db_path: Path, request_id: str, base_revision: int, now: datetime) -> Iterator[_Turn]:
     """Open one action's transaction, check the revision, and save the state at the end."""
     with _write_transaction(db_path) as conn:
-        request = _require_request(conn, request_id)
+        request = _require_open_request(conn, request_id)
         state = read_approach_state(conn, request_id)
         if state is None or state.revision != base_revision:
             raise StaleRevisionError(STALE_MESSAGE)
         turn = _Turn(conn, request, state, now)
         yield turn
         save_approach_state(conn, turn.state, base_revision, now)
+
+
+def _require_open_request(conn: sqlite3.Connection, request_id: str) -> Request:
+    """For developer actions: refused when the request is handed off (Phase 10)."""
+    request = _require_request(conn, request_id)
+    refuse_if_locked(conn, request_id)
+    return request
 
 
 def _require_request(conn: sqlite3.Connection, request_id: str) -> Request:
@@ -968,6 +1421,7 @@ def _context(
         previous=snap.approach,
         decisions=decisions or [],
         change_text=change_text,
+        net_cases=snap.net.net.cases if snap.net else [],
     )
 
 
@@ -979,14 +1433,20 @@ def _generate(
         client = client or get_approach_client(settings, call)
     except (ConfigError, LLMClientError) as error:
         return ApproachResult(None, settings.llm_provider, "", 0, [str(error)], str(error))
-    return generate_approach(client, call, context)
+    # Phase 10: a senior's guidance goes into this one call, then it is marked used.
+    note = take_guidance(settings.db_path, context.record.request_id, USED_APPROACH)
+    return generate_approach(client, call, replace(context, senior_guidance=note))
 
 
 def _tester_client(
-    settings: Settings, step: str, client: LLMClient | None
+    settings: Settings, request_id: str, step: str, client: LLMClient | None
 ) -> tuple[LLMClient | None, str]:
     try:
-        return (client or get_tester_client(settings, step)), ""
+        if client:
+            return client, ""
+        # One request, one version: the Tester plans on the model pinned for this request (11-21).
+        model = _policy(settings, request_id).tester_model
+        return get_tester_client(settings, step, model), ""
     except (ConfigError, LLMClientError) as error:
         return None, str(error)
 
@@ -998,9 +1458,13 @@ def _new_version(
     call: str,
     number: int,
     decisions: list[ApproachDecision],
+    source: str | None = None,
 ) -> ApproachVersion:
-    source = {PROPOSE: "proposal", SETTLE: "settled", CHANGE: "change"}[call]
-    warnings, zones = compute_warnings(result.reply, pinned.rulebook.policy, snap.discovery)
+    # Phase 8 passes "revision" or "refine"; the calls of Phase 4 keep their own names.
+    source = source or {PROPOSE: "proposal", SETTLE: "settled", CHANGE: "change"}[call]
+    warnings, zones = compute_warnings(
+        result.reply, pinned.rulebook.policy, snap.discovery, snap.record.destructive
+    )
     return ApproachVersion(
         request_id=snap.request.request_id,
         approach_version=number,
@@ -1013,6 +1477,7 @@ def _new_version(
         warnings=warnings,
         zones_touched=zones,
         model=result.model,
+        index_build=current_build(),
     )
 
 
@@ -1022,12 +1487,14 @@ def _version_details(version: ApproachVersion) -> dict:
         "files": len(version.plan.files),
         "warnings": len(version.warnings),
         "model": version.model,
+        **trimmed_audit(version.plan),
     }
 
 
 def _gate(conn: sqlite3.Connection, request: Request, state: ApproachState | None):
     request_id = request.request_id
     confirmed_round = confirmed_discovery_round(conn, request_id)
+    round_version = confirmed_round_record_version(conn, request_id, confirmed_round)
     return compute_gate(
         read_confirmed_record(conn, request_id, request.version),
         request.version,
@@ -1036,7 +1503,12 @@ def _gate(conn: sqlite3.Connection, request: Request, state: ApproachState | Non
         confirmed_round,
         state,
         read_latest_plan(conn, request_id),
-        confirmed_round_record_version(conn, request_id, confirmed_round),
+        round_version,
+        # Phase 9: read for every request; compute_gate only asks for it when the kind is not new.
+        net_accepted=read_accepted_net(conn, request_id, request.version) is not None,
+        kept_round_covers_request=discover_skip_covers(
+            conn, request_id, round_version, request.version
+        ),
     )
 
 
@@ -1046,15 +1518,28 @@ def _say(
     add_message(conn, request_id, speaker, text, now)
 
 
-def _failure_text(result: ApproachResult, what: str) -> str:
-    return _failure_text_plain(result.message, what)
+def _failure_text(result: ApproachResult, what: str, closing: str = "") -> str:
+    """The failure line. A caller with its own last sentence passes it as `closing`, so the
+    standard "Press Try again" footer is not said twice."""
+    message = result.message
+    if closing:
+        message = message.removesuffix(REJECTED_FOOTER).rstrip()
+    return _failure_text_plain(message, what) + (f" {closing}" if closing else "")
 
 
 def _failure_text_plain(message: str, what: str) -> str:
     return f"I couldn't {what}. {message or NOT_REACHABLE}"
 
 
-def _proposal_text(version: ApproachVersion) -> str:
+def _proposal_text(version: ApproachVersion, record: RequestRecord | None = None) -> str:
+    text = _proposal_core(version)
+    clashes = decision_conflicts(record, version) if record else []
+    if clashes:  # G23 U5: said now, so he is not surprised when Accept approach refuses
+        text += f"\n{clashes[0]} Accept approach stays blocked until they match."
+    return text
+
+
+def _proposal_core(version: ApproachVersion) -> str:
     files = len(version.plan.files)
     noun = "code file" if files == 1 else "code files"
     text = (
@@ -1069,10 +1554,33 @@ def _proposal_text(version: ApproachVersion) -> str:
 
 
 def _ask_text(choice) -> str:
-    return (
-        f"Design choice: {choice.question}\n{choice.impact}\n"
-        "Choose below, or type your own answer."
-    )
+    # The chat has no hover, so a cut question or impact shows its full text here (G7, L3).
+    question = choice.full_text.get("question", choice.question)
+    impact = choice.full_text.get("impact", choice.impact)
+    return f"Design choice: {question}\n{impact}\nChoose below, or type your own answer."
+
+
+def _detail_for(pending, text: str) -> str | None:
+    """The full option text for a label or detail (pressed or typed); None = not an option."""
+    for number, (label, detail) in enumerate(
+        zip(pending.button_labels(), pending.options, strict=True), start=1
+    ):
+        if text in (label, detail):
+            return pending.full_text.get(f"option_{number}", detail)
+    return None
+
+
+def _option_hints(state: ApproachState | None) -> dict[str, str]:
+    """Button label -> the uncut option text (the cut one when nothing was cut)."""
+    if state is None or not state.pending_choices:
+        return {}
+    pending = state.pending_choices[0]
+    return {
+        label: pending.full_text.get(f"option_{number}", detail)
+        for number, (label, detail) in enumerate(
+            zip(pending.button_labels(), pending.options, strict=True), start=1
+        )
+    }
 
 
 def _screen_for(
@@ -1098,7 +1606,9 @@ def _screen_for(
         pending = state.pending_choices[0] if state and state.pending_choices else None
         if pending is None:
             return [], "", ""
-        buttons = [(CHOOSE_KEY, option) for option in pending.options]
+        # G17 A1: the page draws the question card over these and blocks them (they stay for the
+        # engine and for windows opened before G17)
+        buttons = [(CHOOSE_KEY, label) for label in pending.button_labels()]
         return [*buttons, (DECIDE_HELP_KEY, HELP_DECIDING_OPTION)], prompt, ""
     if step == "review":
         return (
@@ -1108,6 +1618,9 @@ def _screen_for(
         )
     if step == "limit_reason":
         return [*change, (HELP_KEY, HELP_BUTTON)], prompt, note
+    if step == "criterion_confirm":  # G28 C1
+        go = (GO_UNDERSTAND_KEY, GO_UNDERSTAND_OPTION)
+        return [go, (CRITERION_CANCEL_KEY, CRITERION_CANCEL_OPTION)], "", ""
     if step == "tests_pending":
         return [(WRITE_PLAN_KEY, WRITE_PLAN_OPTION), (HELP_KEY, HELP_BUTTON)], "", ""
     if step == "tests":

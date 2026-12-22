@@ -10,6 +10,7 @@ The interpreter only suggests (rule R2). Questions, decisions, statuses and the 
 gate are all decided here.
 """
 
+import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -17,18 +18,69 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from pydantic import ValidationError
+
+from agents import da_understand_advice as advice
+from agents import da_understand_rules as rules
+from agents.da_advice_reword import new_wording
+from agents.da_advisor_agent import AdvisorResult
+from agents.da_current_user import acting_id
+from agents.da_destructive import pending_for
+from agents.da_enhance_checks import (
+    available_symbols,
+    number_keep_items,
+    parse_keep_lines,
+    scope_problems,
+)
+from agents.da_enhance_flow import baseline_texts, maybe_offer_switch
+from agents.da_escalation_flow import escalate as open_escalation
+from agents.da_escalation_flow import request_triggers
+from agents.da_escalation_triggers import (
+    get_help,
+    out_of_scope_understand,
+    package_install,
+    rule_exception,
+)
 from agents.da_llm_client import LLMClient, LLMClientError
+from agents.da_purpose import (
+    PURPOSE_CHOICES,
+    PURPOSE_QUESTION,
+    PURPOSE_REASON,
+    needs_purpose_question,
+    with_consumer,
+)
+from agents.da_question_popup import HELP_CHOICE, popup_questions
+from agents.da_rule_check_agent import RuleCheckResult, run_rule_check
+from agents.da_rule_conflicts import record_fingerprint, rulebook_text
+from agents.da_safety_check import (
+    DECISION_P5,
+    DECISION_STOP,
+    EVENT_RELEASED,
+    EVENT_STOP,
+    check_request,
+    decide,
+    stop_line,
+)
+from agents.da_safety_gate import scan as safety_scan
 from agents.da_understand_agent import InterpretResult, get_understand_client, interpret
+from agents.da_understand_assume import ASSUME_BASIS, AssumeError, ask_assumptions, criteria_for
 from agents.da_understand_checks import (
     confirmation_gate_problems,
     developer_message_problem,
+    is_never_assumed,
     refresh_scope_conflicts,
 )
 from configs.da_config import ConfigError, Settings
 from da_logging import get_logger
 from db_table_functions import db_tbl_da_requests
 from db_table_functions.da_db import begin_write, open_db
-from db_table_functions.db_tbl_da_audit import ensure_audit_table, insert_audit_event
+from db_table_functions.db_tbl_da_audit import (
+    ensure_audit_table,
+    insert_audit_event,
+    list_audit_events,
+)
+from db_table_functions.db_tbl_da_escalation import read_open_escalation, update_escalation
+from db_table_functions.db_tbl_da_handoff import refuse_if_locked
 from db_table_functions.db_tbl_da_requests import (
     get_rulebook_for_request,
     insert_request,
@@ -51,31 +103,42 @@ from db_table_functions.db_tbl_da_understand import (
     read_session,
     save_session,
 )
+from pydantic_classes.da_advice_models import AdviceItem
+from pydantic_classes.da_escalation_models import ExceptionAsk
 from pydantic_classes.da_models import (
     ALLOWED_MOVES,
     STATUS_CLARIFICATION,
     STATUS_CONFIRMED,
     STATUS_DECISION_REQUIRED,
+    STATUS_ESCALATION,
     STATUS_READY,
+    STATUS_STOPPED,
     Actor,
     Request,
     display_status,
 )
 from pydantic_classes.da_request_record_models import (
+    LIST_LENGTH_LIMIT,
     QUESTION_COUNT,
+    TEXT_LIMIT,
+    AssumedCase,
+    Assumption,
     Decision,
     InputMode,
+    MustNotChange,
     PendingDecision,
     RequestRecord,
     Speaker,
     UnderstandSession,
     UnderstandView,
 )
+from pydantic_classes.da_rule_conflict_models import RuleConflict
 from pydantic_classes.da_rulebook_models import DEFAULT_MAX_MATERIAL_DECISIONS
 
 logger = get_logger(__name__)
 
 NEW_REQUEST_TITLE = "New change request"
+DECISION_BATCH_SIZE = 3  # B2 S7: open decisions are listed up to 3 per message
 
 # The fixed question wording is app text; the interpreter only adds a hint (spec 3.2).
 QUESTIONS: dict[int, str] = {
@@ -89,7 +152,7 @@ OPENING_LABEL = "The developer's opening statement:"
 OPTIONAL_QUESTION = "Optional: constraints, exclusions, or references?"
 CORRECTION_QUESTION = "What should change?"
 
-HELP_OPTION = "I need help deciding"
+HELP_OPTION = HELP_CHOICE
 PROCEED_OPTION = "Proceed with this understanding"
 CORRECT_OPTION = "Correct something"
 # Two buttons. Typing in the open text box and pressing "Correct something" is the correction
@@ -102,6 +165,15 @@ SKIP_TEXT = "Skip"
 # The form (Phase 6 fixes, U1): the 4 mandatory questions in their wording, plus the optional box.
 FORM_BOXES: tuple[tuple[int, str], ...] = tuple(QUESTIONS.items())
 FORM_OPTIONAL_BOX = QUESTION_COUNT + 1
+# Phase 9: the form of an enhance or fix request (spec section 6, step 2). Still 5 boxes. Box 1 is
+# pre-filled by the today-draft; box 3 holds the must-NOT-change items, one per line.
+ENHANCE_FORM_BOXES: tuple[tuple[int, str], ...] = (
+    (1, "What does it do today?"),
+    (2, "What should change?"),
+    (3, "What must NOT change? (one item per line, or write Nothing special)"),
+    (4, QUESTIONS[4]),
+)
+SCOPE_REQUIRED = "Tick at least one function that the change touches, then press Proceed."
 FORM_QUESTION = (
     "The developer's opening statement and the answers to the 4 mandatory questions "
     "(and the optional notes)"
@@ -127,6 +199,30 @@ SENIOR_PREFIX = "Needs a senior decision: "
 CHECKPOINT_HELP_ITEM = HELP_PREFIX + "confirmation"
 
 SENIOR_MESSAGE = "This change has many open decisions. Please get help from a senior."
+# B2 S7c: the two buttons at the decision limit. (The checkpoint has its own "Proceed".)
+NO_NEGATIVE_OPTION = "No negative scenario applies"  # B2 S8
+EDIT_ASSUMPTION_PREFIX = "Edit assumption "  # B2 P34, then the number
+OLDER_REQUEST_NOTE = "Rule check: not run (older request)"
+EXCEPTION_OFF_MESSAGE = "Exception requests are not routed to a senior at the moment."
+EDIT_ASSUMPTION_NEEDS_TEXT = (
+    "Type the new sentence in the box (one line, up to 300 characters), "
+    "then press the Edit assumption button."
+)
+NO_NEGATIVE_LIMIT = 200
+NO_NEGATIVE_NEEDS_REASON = (
+    f"Type a one-line reason in the box (up to {NO_NEGATIVE_LIMIT} characters), "
+    f"then press {NO_NEGATIVE_OPTION}."
+)
+NO_NEGATIVE_SUGGEST = (
+    f"This change has no inputs, so a failure case may not apply. You can type why and press "
+    f"{NO_NEGATIVE_OPTION}."
+)
+ASSUME_OPTION = "Proceed with these assumptions"
+SEND_SENIOR_OPTION = "Send to my senior"
+SENIOR_ONLY_MESSAGE = (
+    "Some open decisions touch security, money or customer data. These are never assumed: "
+    f"please choose {SEND_SENIOR_OPTION}."
+)
 OPTIONAL_MESSAGE = (
     f"{OPTIONAL_QUESTION}\nIf there is an existing feature to use as a reference, or something "
     "that must not change, tell me. Not sure? Press Skip."
@@ -158,6 +254,7 @@ _INPUT_MODES: dict[str, InputMode] = {
     "checkpoint": "choices",
     "senior": "waiting",
     "done": "done",
+    "stopped": "stopped",
 }
 
 
@@ -222,35 +319,48 @@ def create_understand_request(
     """
     text = _accept_developer_text(first_message)
     now = now or datetime.now(UTC)
-    developer_id = developer_id or settings.developer_id
+    developer_id = developer_id or acting_id(settings)
     with _write_transaction(settings.db_path) as conn:
-        request = insert_request(conn, NEW_REQUEST_TITLE, developer_id, now)
-        record = RequestRecord(
-            request_id=request.request_id, rulebook_version=request.rulebook_version
-        )
-        session = UnderstandSession(request_id=request.request_id, record=record, step=FORM_STEP)
-        insert_session(conn, session, now)
-        add_message(conn, request.request_id, "developer", text, now)
-        insert_audit_event(
-            conn,
-            request.request_id,
-            "developer",
-            "request_created",
-            {"rulebook_version": request.rulebook_version},
-            now,
-        )
-        update_request(conn, request.request_id, now=now, status=STATUS_CLARIFICATION)
-        insert_audit_event(
-            conn,
-            request.request_id,
-            "system",
-            "status_changed",
-            {"from": request.status, "to": STATUS_CLARIFICATION},
-            now,
-        )
-        add_message(conn, request.request_id, "assistant", FORM_MESSAGE, now)
+        request = open_new_request(conn, developer_id, text, now)
     logger.info("Created Understand request %s", request.request_id)
     return get_understand_view(settings, request.request_id)
+
+
+def open_new_request(
+    conn,
+    developer_id: str,
+    first_message: str,
+    now: datetime,
+    title: str = NEW_REQUEST_TITLE,
+    follows_request_id: str | None = None,
+) -> Request:
+    """The rows of a new request, inside the caller's write transaction: the request, its form
+    session, the first message, the move to CLARIFICATION and the form message. A Handoff
+    follow-up uses the same rows (and a title and a link), so its page opens like any new one."""
+    request = insert_request(conn, title, developer_id, now, follows_request_id)
+    record = RequestRecord(request_id=request.request_id, rulebook_version=request.rulebook_version)
+    session = UnderstandSession(request_id=request.request_id, record=record, step=FORM_STEP)
+    insert_session(conn, session, now)
+    add_message(conn, request.request_id, "developer", first_message, now)
+    insert_audit_event(
+        conn,
+        request.request_id,
+        "developer",
+        "request_created",
+        {"rulebook_version": request.rulebook_version},
+        now,
+    )
+    update_request(conn, request.request_id, now=now, status=STATUS_CLARIFICATION)
+    insert_audit_event(
+        conn,
+        request.request_id,
+        "system",
+        "status_changed",
+        {"from": request.status, "to": STATUS_CLARIFICATION},
+        now,
+    )
+    add_message(conn, request.request_id, "assistant", FORM_MESSAGE, now)
+    return request
 
 
 class FormError(UnderstandError):
@@ -284,9 +394,16 @@ def submit_form(
     if session.step != FORM_STEP:
         raise UnderstandError(_wrong_step_message(session))
     answers = _check_form_boxes(answers)
-    text = _form_text(answers)
+    boxes = form_boxes(session.record.kind)
+    # Phase 9: the must-NOT-change items are numbered by plain code before any AI call.
+    keep_items = _numbered_keep_items(settings, session, answers) if boxes != FORM_BOXES else []
+    text = _form_text(answers, boxes)
     # The interpreter sees the opening statement AND the answers together (U3).
     prompt_text = f"{OPENING_LABEL}\n{_opening_statement(settings, request_id)}\n\n{text}"
+    # Fix G5 P2: the safety check runs before any criteria are written (no lock held here).
+    safety = _stopped_by_safety(settings, session, prompt_text, text, base_revision, now)
+    if safety == DECISION_STOP:
+        return get_understand_view(settings, request_id)
     result = _interpret(settings, session, FORM_STEP, FORM_QUESTION, prompt_text, client)
     if not result.ok:
         with _write_transaction(settings.db_path) as conn:
@@ -304,9 +421,77 @@ def submit_form(
         turn.say("developer", text)
         turn.audit("developer", "form_submitted", {"optional_used": bool(answers[-1])})
         _apply_result(turn, result, answered=tuple(number for number, _ in FORM_BOXES))
+        if safety == DECISION_P5:
+            _require_destructive_items(turn)
+        if boxes != FORM_BOXES:
+            _apply_enhance_boxes(turn, answers[0], keep_items)
         turn.session.optional_done = True
         _advance(turn)
+    # Phase 9 (D-N): if the description names a program that already exists, offer to switch to
+    # Enhance or fix. Plain code only; it never changes the form's result.
+    maybe_offer_switch(settings, request_id, now=now)
     return get_understand_view(settings, request_id)
+
+
+def _stopped_by_safety(
+    settings: Settings,
+    session: UnderstandSession,
+    checked_text: str,
+    form_text: str,
+    base_revision: int,
+    now: datetime,
+) -> str:
+    """Run the word check and the AI check and return the decision (stop, needs_p5 or go). On a
+    stop, save the chat line, the audit event and the STOPPED status first. A request Admin has
+    released is never stopped again, but destructive work still goes through the P5 items."""
+    request_id = session.request_id
+    events = list_audit_events(settings.db_path, request_id)
+    released = any(event.event_type == EVENT_RELEASED for event in events)
+    gate = safety_scan(checked_text)
+    verdict = check_request(settings, checked_text)
+    decision = decide(gate, verdict)
+    if released and decision == DECISION_STOP:
+        return DECISION_P5
+    if decision != DECISION_STOP:
+        return decision
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        previous = {"previous_status": turn.request.status, "previous_step": turn.session.step}
+        turn.say("developer", form_text)
+        turn.say("assistant", stop_line(gate))
+        # Only words and the AI's one-line reason are saved, never the request text again.
+        turn.audit(
+            "system",
+            EVENT_STOP,
+            {
+                "kind": gate.kind,
+                "words": list(gate.words),
+                "ai_verdict": verdict.verdict,
+                "ai_reason": verdict.reason,
+                "ai_failed": verdict.ai_failed,
+                **previous,
+            },
+        )
+        turn.move_to(STATUS_STOPPED)
+        turn.session.step = "stopped"
+    return DECISION_STOP
+
+
+def _require_destructive_items(turn: _Turn) -> None:
+    """P5: mark the record destructive (the review zone follows) and send every missing item to a
+    senior as an open decision. Nothing is assumed."""
+    session = turn.session
+    record = session.record.model_copy(update={"destructive": True})
+    asked = [pending.question for pending in session.aside_decisions]
+    open_items = list(record.open_items)
+    for pending in pending_for(record):
+        if pending.question in asked:
+            continue
+        open_items.append(SENIOR_PREFIX + pending.question)
+        session.aside_decisions.append(pending)
+        session.needs_senior = True
+    session.record = record.model_copy(update={"open_items": open_items})
+    added = len(open_items) - len(record.open_items)
+    turn.audit("system", "safety_destructive", {"missing": added})
 
 
 def _opening_statement(settings: Settings, request_id: str) -> str:
@@ -336,9 +521,69 @@ def _check_form_boxes(answers: list[str]) -> list[str]:
     return cleaned
 
 
-def _form_text(answers: list[str]) -> str:
+def form_boxes(kind: str) -> tuple[tuple[int, str], ...]:
+    """The four titled boxes of the form for a request kind (the optional box is always last)."""
+    return FORM_BOXES if kind == "new" else ENHANCE_FORM_BOXES
+
+
+def _numbered_keep_items(
+    settings: Settings, session: UnderstandSession, answers: list[str]
+) -> list[MustNotChange]:
+    """Check box 1 and box 3 of an enhance form and number its NC items (never reusing an ID).
+    Raises FormError with the plain message under the box; nothing is saved."""
+    record = session.record
+    policy = get_rulebook_for_request(settings.db_path, record.request_id).rulebook.policy
+    lines, problems = parse_keep_lines(answers[2], policy)
+    if len(answers[0]) > TEXT_LIMIT:
+        raise FormError({1: f"Please keep this under {TEXT_LIMIT} characters."})
+    if problems:
+        raise FormError({3: problems[0]})
+    try:
+        return number_keep_items(lines, record.must_not_change, [record])
+    except ValidationError as error:
+        raise FormError({3: "Please keep each item to one short line."}) from error
+
+
+def _apply_enhance_boxes(turn: _Turn, today: str, keep_items: list[MustNotChange]) -> None:
+    """Plain code sets what the AI may not: the today text and the NC items."""
+    record = turn.session.record.model_copy(
+        update={"today": today, "must_not_change": keep_items}
+    )
+    turn.session.record = record
+    turn.session.last_changed_fields = [
+        *turn.session.last_changed_fields, "today", "must_not_change"
+    ]
+
+
+def set_functions_in_scope(
+    settings: Settings,
+    request_id: str,
+    chosen: list[str],
+    base_revision: int,
+    now: datetime | None = None,
+) -> UnderstandView:
+    """The checkpoint tick list (D-D). Plain code refuses symbols that are not in the chosen
+    programs, and an empty list. Saved in the record; confirm uses it."""
+    now = now or datetime.now(UTC)
+    texts = baseline_texts(settings, request_id)
+    available = [name for path, text in texts.items() for name in available_symbols(path, text)]
+    problems = scope_problems(chosen, available)
+    if problems:
+        raise UnderstandError("\n".join(problems))
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        if turn.session.record.kind == "new" or turn.session.step == "done":
+            raise UnderstandError("The functions in scope cannot be set on this request.")
+        turn.session.record = turn.session.record.model_copy(
+            update={"functions_in_scope": list(dict.fromkeys(chosen))}
+        )
+        turn.session.last_changed_fields = ["functions_in_scope"]
+        turn.audit("developer", "functions_in_scope_set", {"functions": chosen})
+    return get_understand_view(settings, request_id)
+
+
+def _form_text(answers: list[str], boxes: tuple[tuple[int, str], ...] = FORM_BOXES) -> str:
     """The answers as one readable message: each question's wording, then the developer's text."""
-    sections = [f"{number}. {title}\n{answers[number - 1]}" for number, title in FORM_BOXES]
+    sections = [f"{number}. {title}\n{answers[number - 1]}" for number, title in boxes]
     if answers[-1]:
         sections.append(f"{OPTIONAL_QUESTION}\n{answers[-1]}")
     return "\n\n".join(sections)
@@ -400,9 +645,48 @@ def choose_option(
     session = _load_session(settings.db_path, request_id, base_revision)
     if session.step == "decision":
         return _decide(settings, request_id, option, False, base_revision, now, client)
+    if session.step == "senior" and option == ASSUME_OPTION:
+        return _assume(settings, session, base_revision, now, client)
+    if option.startswith(rules.ASK_EXCEPTION_PREFIX):  # the reason lives in the box
+        raise UnderstandError(rules.EXCEPTION_NEEDS_REASON)
+    if option.startswith(rules.NOT_NEEDED_PREFIX):
+        raise UnderstandError(rules.NOT_NEEDED_NEEDS_REASON)
+    if option in rules.undo_buttons(session):
+        return _undo_reword(settings, session, option, base_revision, now)
+    if session.step == "correction" and option in advice.keep_buttons(session):
+        raise UnderstandError(advice.KEEP_NEEDS_REASON)  # the reason lives in the box
+    if session.step == "correction" and option in advice.switch_buttons(session):
+        return _switch_advice(settings, session, option, base_revision, now, client)
+    if session.step == "correction" and option in advice.buttons(session):
+        return _advice_button(settings, session, option, base_revision, now, client)
+    if session.step == "correction" and option in rules.buttons(session):
+        return _rule_button(settings, session, option, base_revision, now, client)
+    # Fix G10 A8: Proceed asks the design advisor first (one call per round, no lock held), and
+    # the rule check waits while advice is open. Fix G9 U2: then it reads the rules.
+    checked, advised = None, None
+    on_proceed = session.step == "checkpoint" and option == PROCEED_OPTION
+    if on_proceed and not needs_purpose_question(with_consumer(session.record)):
+        if not advice.is_fresh(session):
+            advised = advice.check(settings, session, client)
+    # A check that already read this exact text is not asked again (one AI call per round).
+    fresh = session.rule_check_state == "ok" and session.rule_check_for == record_fingerprint(
+        session.record
+    )
+    if on_proceed and not fresh and not advice.blocks(session, advised and advised[0]):
+        checked = _check_rules(settings, session, client)
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
-        if turn.session.step == "checkpoint":
+        if advised is not None:
+            _store_advice(turn, *advised)
+        reworded = len(turn.session.auto_rewords)
+        if checked is not None:
+            _store_rule_check(turn, *checked)
+        if len(turn.session.auto_rewords) > reworded:
+            # G13 L7: stop at the checkpoint so he can read the new wording and Undo it
+            _run_gate(turn)
+        elif turn.session.step == "checkpoint":
             _choose_checkpoint(turn, option)
+        elif turn.session.step == "senior":
+            _choose_at_limit(turn, option)
         else:
             raise UnderstandError(_wrong_step_message(turn.session))
     return get_understand_view(settings, request_id)
@@ -448,6 +732,10 @@ def get_understand_view(settings: Settings, request_id: str) -> UnderstandView:
         record = session.record
         if session.step == "done":
             record = read_confirmed_record(conn, request_id, request.version) or record
+        older = session.step == "done" and not _rule_check_ran(conn, request_id)
+        note = OLDER_REQUEST_NOTE if older else ""
+        question = _dropped_case_question(conn, request_id)
+        note = f"{note}\n{question}".strip() if question else note
     return UnderstandView(
         request=request,
         record=record,
@@ -466,12 +754,52 @@ def get_understand_view(settings: Settings, request_id: str) -> UnderstandView:
         text_prompt=CHECKPOINT_PROMPT if session.step == "checkpoint" else "",
         revision=session.revision,
         demo_mode=settings.llm_provider == "fake",
+        rule_check_note=note,
+        open_questions=_open_question_count(session),
+        popup_open=session.popup_open and _open_question_count(session) > 0,
     )
+
+
+def _open_question_count(session: UnderstandSession) -> int:
+    """G12 Q4 and F1: the popup asks at the correction and decision steps."""
+    return len(popup_questions(session))
+
+
+def _dropped_case_question(conn: sqlite3.Connection, request_id: str) -> str:
+    """Fix G9 T3: a test case dropped for expecting text the requirement lacks becomes a question
+    on the Summary tab ('' when none was dropped)."""
+    try:
+        rows = conn.execute(
+            "SELECT details FROM da_audit_events WHERE request_id = ? "
+            "AND event_type = 'test_case_dropped' ORDER BY event_id",
+            (request_id,),
+        ).fetchall()
+    except sqlite3.OperationalError:  # no audit table yet
+        return ""
+    names = sorted({name for row in rows for name in json.loads(row[0]).get("cases", [])})
+    if not names:
+        return ""
+    return (
+        "Open question: the requirement does not say what these tests should expect, so they "
+        f"were not written: {', '.join(names)}. Add the exact result to the requirement."
+    )
+
+
+def _rule_check_ran(conn: sqlite3.Connection, request_id: str) -> bool:
+    """The audit trail holds a `rule_check` line once the check ran (Understand or v2+)."""
+    try:
+        found = conn.execute(
+            "SELECT 1 FROM da_audit_events WHERE request_id = ? AND event_type = 'rule_check'",
+            (request_id,),
+        ).fetchone()
+    except sqlite3.OperationalError:  # no audit table yet: nothing ever ran
+        return False
+    return found is not None
 
 
 def list_my_requests(settings: Settings, developer_id: str | None = None) -> list[Request]:
     """The developer's requests, newest first, for "My recent requests"."""
-    developer_id = developer_id or settings.developer_id
+    developer_id = developer_id or acting_id(settings)
     return db_tbl_da_requests.list_my_requests(settings.db_path, developer_id)
 
 
@@ -507,6 +835,7 @@ def _interpret(
             # Told what is already decided or waiting, so only NEW questions come back (U5).
             decided=[decision.question for decision in session.record.decisions],
             queued=[pending.question for pending in session.pending_decisions],
+            rules_text=rulebook_text(pinned.rulebook),
         )
     except (ConfigError, LLMClientError) as error:
         # Shown in the chat as a plain message: e.g. onprem "not configured yet".
@@ -566,7 +895,7 @@ def _queue_material_decisions(
     session: UnderstandSession, record: RequestRecord, result: InterpretResult, limit: int
 ) -> RequestRecord:
     """Queue material ambiguities to ask one at a time (rule R3). After `limit` on one request
-    (the rulebook policy, default 5), the rest become open items and a senior is needed (3.5)."""
+    (the rulebook policy, default 8), the rest become open items and a senior is needed (3.5)."""
     already = {decision.question for decision in record.decisions}
     already |= {pending.question for pending in session.pending_decisions}
     open_items = list(record.open_items)
@@ -581,6 +910,9 @@ def _queue_material_decisions(
             session.material_decisions_asked += 1
         else:
             open_items.append(SENIOR_PREFIX + ambiguity.text)
+            session.aside_decisions.append(
+                PendingDecision(question=ambiguity.text, options=ambiguity.options)
+            )
             session.needs_senior = True
     return record.model_copy(update={"open_items": open_items})
 
@@ -635,13 +967,269 @@ def _ask_decision(turn: _Turn) -> None:
     session = turn.session
     pending = session.pending_decisions[0]
     session.step = "decision"
+    # G12 F1: the decisions are asked in the popup, from the first question, with no old answers.
+    session.question_answers, session.popup_index = [], 0
+    session.popup_open = True
     turn.move_to(STATUS_DECISION_REQUIRED)
-    turn.audit("system", "decision_asked", {"question": pending.question})
+    if session.decisions_announced > 0:
+        # B2 S7: the batch was already listed; only name the one he answers now.
+        turn.say("assistant", f"Next decision: {pending.question}")
+        return
+    batch = session.pending_decisions[:DECISION_BATCH_SIZE]
+    session.decisions_announced = len(batch)
+    for item in batch:
+        turn.audit("system", "decision_asked", {"question": item.question})
+    if len(batch) == 1:
+        text = f"One decision needed: {pending.question}\n"
+    else:
+        listed = "\n".join(f"{number}. {item.question}" for number, item in enumerate(batch, 1))
+        text = f"{len(batch)} decisions needed. I will ask them one at a time:\n{listed}\n"
     turn.say(
         "assistant",
-        f"One decision needed: {pending.question}\n"
-        "This changes what gets built, so I won't assume it. Please choose below.",
+        text + "This changes what gets built, so I won't assume it. Please choose below.",
     )
+
+
+def _check_rules(
+    settings: Settings, session: UnderstandSession, client: LLMClient | None
+) -> tuple[RuleCheckResult, str]:
+    """One rule check of the record as it is now, and the fingerprint of the text it read."""
+    rulebook = get_rulebook_for_request(settings.db_path, session.request_id).rulebook
+    result = run_rule_check(
+        settings, session.record, rulebook, client, tuple(session.answered_gaps)
+    )
+    return result, record_fingerprint(session.record)
+
+
+def _store_rule_check(turn: _Turn, result: RuleCheckResult, fingerprint: str) -> None:
+    session = turn.session
+    conflicts = result.conflicts
+    if result.ran:
+        record, conflicts, applied = rules.apply_rewords(session.record, conflicts)
+        if applied:  # G13 L7: the check read the old wording, so it now counts as reading this one
+            session.record = record
+            session.auto_rewords = [*session.auto_rewords, *applied]
+            session.last_changed_fields = ["acceptance_criteria"]
+            fingerprint = record_fingerprint(record)
+        for item in applied:
+            new = item.conflict.fix.strip()
+            turn.say(
+                "assistant",
+                f"I reworded {item.criterion} to follow {item.conflict.rule}: {new} "
+                f"(press \"{rules.UNDO_REWORD_PREFIX}{item.criterion}\" to put the old text back)",
+            )
+            turn.audit(
+                "system", "auto_reword", {"criterion": item.criterion, "rule": item.conflict.rule}
+            )
+    session.rule_conflicts = conflicts
+    if result.ran:  # a failed check keeps the old notes
+        notes = rules.rule_note_lines(rules.without_excepted(session.record, conflicts))
+        session.record = session.record.model_copy(update={"rule_notes": notes})
+    session.gaps = result.gaps
+    session.rule_check_state = "ok" if result.ran else "failed"
+    session.rule_check_for = fingerprint
+    # Counts only: never the AI's words (they stay in the rejected-reply log).
+    turn.audit(
+        "system",
+        "rule_check",
+        {"ran": result.ran, "conflicts": len(result.conflicts), "gaps": len(result.gaps)},
+    )
+
+
+def _store_advice(turn: _Turn, result: AdvisorResult, fingerprint: str) -> None:
+    session = turn.session
+    session.record = with_consumer(session.record)  # the text the advisor read
+    session.advice_open = result.advice
+    session.advice_state = "ok" if result.ran else "failed"
+    session.advice_for = fingerprint
+    seen = {(i.about, i.asked, i.suggest) for i in result.advice}
+    before = {(i.about, i.asked, i.suggest) for i in session.record.advice_items}
+    for item in result.advice:  # A7: each new piece of advice, once
+        if (item.about, item.asked, item.suggest) not in before:
+            _advice_audit(turn, "advice_given", item, "system")
+    kept =[i for i in session.record.advice_items if (i.about, i.asked, i.suggest) not in seen]
+    session.record = session.record.model_copy(update={"advice_items": [*kept, *result.advice]})
+    # Counts only: never the AI's words (they stay in the rejected-reply log).
+    turn.audit("system", "advice_check", {"ran": result.ran, "advice": len(result.advice)})
+
+
+def _advice_button(
+    settings: Settings,
+    session: UnderstandSession,
+    option: str,
+    base_revision: int,
+    now: datetime,
+    client: LLMClient | None,
+) -> UnderstandView:
+    """After a failed advice check: try again, or skip (audited; advice never blocks for good)."""
+    again = option == advice.TRY_AGAIN_ADVICE
+    advised = advice.check(settings, session, client) if again else None
+    with _turn(settings.db_path, session.request_id, base_revision, now) as turn:
+        turn.say("developer", option)
+        if advised is not None:
+            _store_advice(turn, *advised)
+        else:
+            turn.session.advice_state = "ok"
+            turn.session.advice_open = []
+            turn.session.advice_for = advice.advice_fingerprint(turn.session.record)
+            turn.audit("developer", "advice_skipped")
+        _run_gate(turn)
+    return get_understand_view(settings, session.request_id)
+
+
+def _advice_audit(turn: _Turn, event: str, item: AdviceItem, actor: Actor = "developer") -> None:
+    # Short labels only: never why, trade-off or the keep reason (A7). They stay on the record.
+    details = {"about": item.about, "rule": item.rule, "asked": item.asked,
+               "suggest": item.suggest, "output_consumer": item.consumer}  # fmt: skip
+    turn.audit(actor, event, details)
+
+
+def _switch_advice(
+    settings: Settings,
+    session: UnderstandSession,
+    option: str,
+    base_revision: int,
+    now: datetime,
+    client: LLMClient | None,
+) -> UnderstandView:
+    """Switch (A6): one AI call rewords the sentence, then the G9 rule check runs again. A failed
+    call changes nothing and keeps the advice open."""
+    item = advice.item_for(session, option, advice.SWITCH_PREFIX)
+    wording = new_wording(settings, session.record, item, client) if item else ""
+    record, field = session.record, ""
+    if wording:
+        conflict = RuleConflict(item.about, "", "", wording)
+        record, field = rules.with_wording(session.record, conflict)
+        note = advice.note_line(record, item, "switched")
+        record = record.model_copy(update={"advice_notes": [*record.advice_notes, note]})
+    checked = None
+    if wording:
+        checked = _check_rules(settings, session.model_copy(update={"record": record}), client)
+    with _turn(settings.db_path, session.request_id, base_revision, now) as turn:
+        turn.say("developer", option)
+        if checked is None:
+            shown = (item.suggest, item.about) if item else ("that wording", "the text")
+            turn.say("assistant", advice.SWITCH_FAILED.format(suggest=shown[0], about=shown[1]))
+        else:
+            turn.session.record = record
+            turn.session.last_changed_fields = [field]
+            _advice_audit(turn, "advice_switched", item)
+            _store_rule_check(turn, *checked)
+            _run_gate(turn)
+    return get_understand_view(settings, session.request_id)
+
+
+def keep_advice(
+    settings: Settings,
+    request_id: str,
+    option: str,
+    reason: str,
+    base_revision: int,
+    now: datetime | None = None,
+) -> UnderstandView:
+    """Keep (A6): the developer keeps what they asked for, with a reason of 10+ characters."""
+    now = now or datetime.now(UTC)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        session = turn.session
+        item = advice.item_for(session, option, advice.KEEP_PREFIX)
+        if session.step != "correction" or item is None:
+            raise UnderstandError(_not_a_choice_message(option, _choices_for(session)))
+        text = " ".join((reason or "").split())
+        if len(text) < advice.KEEP_MIN_CHARS:
+            raise UnderstandError(advice.KEEP_NEEDS_REASON)
+        text = _accept_developer_text(text)[:500]
+        turn.say("developer", f"{option}: {text}")
+        note = advice.note_line(session.record, item, "kept", text)
+        notes = [*session.record.advice_notes, note]
+        session.record = session.record.model_copy(update={"advice_notes": notes})
+        session.advice_open = [i for i in session.advice_open if i is not item]
+        session.last_changed_fields = []
+        _advice_audit(turn, "advice_kept", item)
+        _run_gate(turn)
+    return get_understand_view(settings, request_id)
+
+
+def is_keep_button(settings: Settings, request_id: str, option: str, revision: int) -> bool:
+    """True when this option is a Keep button of the open advice (it needs the box text)."""
+    session = _load_session(settings.db_path, request_id, revision)
+    return session.step == "correction" and option in advice.keep_buttons(session)
+
+
+def _undo_reword(
+    settings: Settings, session: UnderstandSession, option: str, base_revision: int, now: datetime
+) -> UnderstandView:
+    """G13 L7: put the old text back; the conflict is a normal question again."""
+    restored = rules.undo_reword(session, option)
+    with _turn(settings.db_path, session.request_id, base_revision, now) as turn:
+        turn.say("developer", option)
+        if restored is not None:
+            turn.session.record = restored.record
+            turn.session.auto_rewords = restored.auto_rewords
+            turn.session.rule_conflicts = restored.rule_conflicts
+            turn.session.rule_check_state = restored.rule_check_state
+            turn.session.rule_check_for = restored.rule_check_for
+            turn.session.last_changed_fields = ["acceptance_criteria"]
+            turn.audit("developer", "auto_reword_undone", {"criterion": option.rsplit(" ", 1)[-1]})
+            turn.session.step = "correction"  # the gate below lists the conflict again
+            _run_gate(turn)
+    return get_understand_view(settings, session.request_id)
+
+
+def _rule_button(
+    settings: Settings,
+    session: UnderstandSession,
+    option: str,
+    base_revision: int,
+    now: datetime,
+    client: LLMClient | None,
+) -> UnderstandView:
+    """A rule-conflict button at the correction step (U5): use the wording, change it yourself,
+    or try the check again. Wording and Try again run the check again, then the gate."""
+    request_id = session.request_id
+    record, field, checked = session.record, "", None
+    conflict = rules.conflict_for(session, option, rules.USE_WORDING_PREFIX)
+    gap = rules.gap_for(session, option, rules.ADD_CRITERION_PREFIX)
+    try:
+        if conflict is not None:
+            record, field = rules.with_wording(session.record, conflict)
+        elif gap is not None:  # F1c: the suggested criterion becomes the next AC-n
+            record, field = rules.with_gap_criterion(session.record, gap), "acceptance_criteria"
+    except ValueError as error:
+        raise UnderstandError(str(error)) from error
+    if conflict is not None or gap is not None or option == rules.TRY_AGAIN_OPTION:
+        checked = _check_rules(settings, session.model_copy(update={"record": record}), client)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        turn.say("developer", option)
+        if conflict is not None:
+            turn.session.record = record
+            turn.session.last_changed_fields = [field]
+            turn.audit("developer", "rule_wording_used", {"rule": conflict.rule})
+        if gap is not None:
+            turn.session.record = record
+            turn.session.last_changed_fields = [field]
+            number = option.removeprefix(rules.ADD_CRITERION_PREFIX)  # not the AI's words
+            turn.audit("developer", "gap_criterion_added", {"gap": number})
+        if checked is None:  # Change it myself: the box is already open
+            turn.say("assistant", rules.CHANGE_MYSELF_MESSAGE)
+        else:
+            _store_rule_check(turn, *checked)
+            _run_gate(turn)
+    return get_understand_view(settings, request_id)
+
+
+def _ask_purpose(turn: _Turn) -> bool:
+    """G10 P2: ask who reads the output, once, as an open decision. True when it was asked."""
+    session = turn.session
+    if not needs_purpose_question(session.record):
+        return False
+    if any(d.question == PURPOSE_QUESTION for d in session.pending_decisions):
+        return False
+    session.pending_decisions.append(
+        PendingDecision(question=PURPOSE_QUESTION, options=list(PURPOSE_CHOICES))
+    )
+    _ask_decision(turn)
+    turn.say("assistant", PURPOSE_REASON)  # why we ask; shown once because the question is
+    return True
 
 
 def _run_gate(turn: _Turn, announce: bool = True) -> bool:
@@ -652,14 +1240,22 @@ def _run_gate(turn: _Turn, announce: bool = True) -> bool:
     message is not shown again.
     """
     session = turn.session
+    session.record = with_consumer(session.record)  # G10 P3: plain code fills what is clear
+    if _ask_purpose(turn):
+        return False
     problems = confirmation_gate_problems(session.record, len(session.pending_decisions))
+    problems += advice.gate_lines(session) + rules.gate_lines(session)
     if problems:
         session.step = "correction"
+        # G12 Q1: a new round of questions starts at the first one, with no old answers.
+        session.question_answers, session.popup_index = [], 0
+        session.popup_open = bool(popup_questions(session))
         turn.move_to(STATUS_CLARIFICATION)
         listed = "\n".join(f"- {problem}" for problem in problems)
+        suggest = f"\n{NO_NEGATIVE_SUGGEST}" if _no_negative_offered(session.record, True) else ""
         turn.say(
             "assistant",
-            f"Before you can confirm, these items need attention:\n{listed}\n"
+            f"Before you can confirm, these items need attention:\n{listed}{suggest}\n"
             f"{CORRECTION_QUESTION}",
         )
         return False
@@ -750,7 +1346,9 @@ def _record_decision(turn: _Turn, choice: str, custom: bool) -> bool:
     """Save the choice. False means help was requested instead (nothing decided)."""
     session = turn.session
     pending = session.pending_decisions[0]
-    if choice not in _decision_choices(pending) and not custom:
+    # The purpose question fills a fixed field, so only its buttons count (no typed answer).
+    fixed_answers = pending.question == PURPOSE_QUESTION
+    if choice not in _decision_choices(pending) and (not custom or fixed_answers):
         raise UnderstandError(_not_a_choice_message(choice, _decision_choices(pending)))
     turn.say("developer", choice)
     help_item = HELP_PREFIX + pending.question
@@ -766,6 +1364,7 @@ def _record_decision(turn: _Turn, choice: str, custom: bool) -> bool:
             "Help requested. This request will wait here. You can come back and choose at any "
             "time. (A senior escalation inbox comes in a later phase.)",
         )
+        _help_to_senior(turn, "decision")
         return False
 
     decision = Decision(question=pending.question, choice=choice, decided_at=turn.now)
@@ -774,7 +1373,12 @@ def _record_decision(turn: _Turn, choice: str, custom: bool) -> bool:
     session.record = RequestRecord.model_validate(
         old.model_dump() | {"decisions": [*old.decisions, decision], "open_items": open_items}
     )
+    if pending.question == PURPOSE_QUESTION:  # G10 P2: the answer fills the field
+        session.record = session.record.model_copy(
+            update={"output_consumer": PURPOSE_CHOICES[choice]}
+        )
     session.pending_decisions.pop(0)
+    session.decisions_announced = max(0, session.decisions_announced - 1)
     session.last_changed_fields = _changed_fields(old, session.record)
     turn.audit(
         "developer",
@@ -793,6 +1397,13 @@ def _choose_checkpoint(turn: _Turn, option: str) -> None:
     session = turn.session
     if option not in CHECKPOINT_OPTIONS:
         raise UnderstandError(_not_a_choice_message(option, list(CHECKPOINT_OPTIONS)))
+    # Phase 9: an enhance or fix request needs at least one function in scope before it is saved.
+    if (
+        option == PROCEED_OPTION
+        and session.record.kind != "new"
+        and not session.record.functions_in_scope
+    ):
+        raise UnderstandError(SCOPE_REQUIRED)
     turn.say("developer", option)
 
     if option == HELP_OPTION:
@@ -811,6 +1422,7 @@ def _choose_checkpoint(turn: _Turn, option: str) -> None:
             f"Help requested. This request will wait here. When you are ready, choose Proceed "
             f"or type what should change and press {CORRECT_OPTION}.",
         )
+        _help_to_senior(turn, "checkpoint")
         return
 
     _clear_checkpoint_help(turn)
@@ -818,6 +1430,94 @@ def _choose_checkpoint(turn: _Turn, option: str) -> None:
     # one action with every move audited, no second click (review S1).
     if _run_gate(turn, announce=False):
         _confirm(turn)
+
+
+def _senior_items(session: UnderstandSession) -> list[str]:
+    return [i for i in session.record.open_items if i.startswith(SENIOR_PREFIX)]
+
+
+def _assumable(items: list[str]) -> list[str]:
+    """The open decisions the app may assume: none that touch the never-assume list (B2 S7e)."""
+    return [i for i in items if not is_never_assumed(i)]
+
+
+def _choose_at_limit(turn: _Turn, option: str) -> None:
+    """At the decision limit: assume the safe open decisions, or send the request to a senior."""
+    session = turn.session
+    if option not in _limit_choices(session):
+        raise UnderstandError(_not_a_choice_message(option, _limit_choices(session)))
+    turn.say("developer", option)
+    _help_to_senior(turn, "senior")
+
+
+def _assume(
+    settings: Settings,
+    session: UnderstandSession,
+    base_revision: int,
+    now: datetime,
+    client: LLMClient | None,
+) -> UnderstandView:
+    """Proceed with these assumptions: one AI call (no lock held) writes an assumption for each
+    open decision that may be assumed. A failed call changes nothing."""
+    if ASSUME_OPTION not in _limit_choices(session):
+        raise UnderstandError(_not_a_choice_message(ASSUME_OPTION, _limit_choices(session)))
+    items = _assumable(_senior_items(session))
+    questions = [item.removeprefix(SENIOR_PREFIX) for item in items]
+    try:
+        client = client or get_understand_client(settings, "assumptions")
+        cases = ask_assumptions(client, questions, session.record)
+    except (ConfigError, AssumeError) as error:
+        raise UnderstandError(str(error)) from error
+    request_id = session.request_id
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        turn.say("developer", ASSUME_OPTION)
+        _apply_assumptions(turn, items, cases)
+    return get_understand_view(settings, request_id)
+
+
+def _apply_assumptions(turn: _Turn, items: list[str], cases: list[AssumedCase]) -> None:
+    session = turn.session
+    record = session.record
+    added = [Assumption(text=case.text, basis=ASSUME_BASIS) for case in cases]
+    session.record = record.model_copy(
+        update={
+            "assumptions": [*record.assumptions, *added],
+            "open_items": [i for i in record.open_items if i not in items],
+        }
+    )
+    session.assumed_cases = [*session.assumed_cases, *cases]
+    session.aside_decisions = [
+        d for d in session.aside_decisions if SENIOR_PREFIX + d.question not in items
+    ]
+    session.last_changed_fields = ["assumptions", "open_items"]
+    for assumption in added:
+        turn.audit("system", "assumption_added", assumption.model_dump())
+    turn.audit("developer", "assumptions_proceeded", {"decisions": len(items)})
+    if _senior_items(session):  # a never-assume decision is left: the gate keeps blocking
+        turn.say("assistant", SENIOR_ONLY_MESSAGE)
+        return
+    session.needs_senior = False
+    _advance(turn)
+
+
+def _limit_choices(session: UnderstandSession) -> list[str]:
+    if _assumable(_senior_items(session)):
+        return [ASSUME_OPTION, SEND_SENIOR_OPTION]
+    return [SEND_SENIOR_OPTION]
+
+
+def _help_to_senior(turn: _Turn, step: str) -> None:
+    """Escalation trigger 5 at the Understand Help choices (spec section 7). With the switch on,
+    a row opens and the request moves to ESCALATION_REQUIRED, open item `Escalated in Understand:
+    <step>`. With it off, the old behaviour stays: the request waits where it is, and the shared
+    helper tells the developer to ask his senior directly (D-I)."""
+    request_id = turn.request.request_id
+    decision = get_help(request_triggers(turn.conn, request_id), "Understand", step)
+    open_item = f"Escalated in Understand: {step}"
+    if open_escalation(turn.conn, request_id, decision, turn.now, open_item).opened:
+        turn.audit("developer", "escalated", {"step": step, "open_item": open_item})
+        turn.move_to(STATUS_ESCALATION)
+        turn.say("assistant", "A senior developer will pick this up.")
 
 
 def _clear_checkpoint_help(turn: _Turn) -> None:
@@ -852,6 +1552,13 @@ def _start_correction(turn: _Turn) -> None:
 def _confirm(turn: _Turn) -> None:
     """Save record v1 and move to CONFIRMED_FOR_DISCOVERY, in the action's one transaction."""
     session = turn.session
+    # B2 S7d: the Proceed assumptions that are still on the record become success criteria now.
+    extra = criteria_for(session.record, session.assumed_cases)
+    if extra:
+        criteria = [*session.record.acceptance_criteria, *extra]
+        session.record = session.record.model_copy(update={"acceptance_criteria": criteria})
+        turn.audit("system", "assumption_criteria_added", {"ids": [c.id for c in extra]})
+    session.assumed_cases = []
     record = session.record
     insert_confirmed_record(turn.conn, record, turn.request.developer_id, turn.now)
     turn.move_to(STATUS_CONFIRMED)
@@ -862,6 +1569,16 @@ def _confirm(turn: _Turn) -> None:
     session.step = "done"
     session.last_changed_fields = []
     turn.say("assistant", _confirmed_message(turn.request, record))
+    _scope_conflict_to_senior(turn, record)
+
+
+def _scope_conflict_to_senior(turn: _Turn, record: RequestRecord) -> None:
+    """Escalation trigger 2a (spec section 7): the confirmed record still carries a
+    `Scope conflict:` open item. Plain code decides this, never the AI (D-H). Same transaction."""
+    triggers = request_triggers(turn.conn, turn.request.request_id)
+    decision = out_of_scope_understand(triggers, record.open_items)
+    if open_escalation(turn.conn, turn.request.request_id, decision, turn.now).opened:
+        turn.move_to(STATUS_ESCALATION)
 
 
 def _confirmed_message(request: Request, record: RequestRecord) -> str:
@@ -910,6 +1627,7 @@ def _turn(db_path: Path, request_id: str, base_revision: int, now: datetime) -> 
     max_decisions = _decision_limit(db_path, request_id)
     with _write_transaction(db_path) as conn:
         request = read_request(conn, request_id)
+        refuse_if_locked(conn, request_id)
         session = read_session(conn, request_id)
         if request is None or session is None:
             raise UnderstandError(f"Request {request_id} does not exist.")
@@ -921,7 +1639,7 @@ def _turn(db_path: Path, request_id: str, base_revision: int, now: datetime) -> 
             session=session,
             now=now,
             visible_before=visible_fields(session),
-            max_decisions=max_decisions,
+            max_decisions=max_decisions + session.extra_decision_rounds,
         )
         yield turn
         _highlight_revealed(turn)
@@ -929,7 +1647,7 @@ def _turn(db_path: Path, request_id: str, base_revision: int, now: datetime) -> 
 
 
 def _decision_limit(db_path: Path, request_id: str) -> int:
-    """How many AI clarifying questions the request's pinned rulebook allows (default 5)."""
+    """How many AI clarifying questions the request's pinned rulebook allows (default 8)."""
     try:
         policy = get_rulebook_for_request(db_path, request_id).rulebook.policy
     except RulebookError:
@@ -1029,15 +1747,235 @@ def _prompt_for(session: UnderstandSession) -> str:
     return ""
 
 
+def _no_negative_offered(record: RequestRecord, only_no_inputs: bool = False) -> bool:
+    """True while the gate misses a negative scenario and no reason was given (B2 S8)."""
+    if record.no_negative_reason.strip():
+        return False
+    if any(c.kind == "failure" for c in record.acceptance_criteria):
+        return False
+    return not (only_no_inputs and record.inputs.strip())
+
+
+def set_no_negative_reason(
+    settings: Settings,
+    request_id: str,
+    reason: str,
+    base_revision: int,
+    now: datetime | None = None,
+) -> UnderstandView:
+    """The developer says why no negative scenario applies; the gate runs again."""
+    now = now or datetime.now(UTC)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        session = turn.session
+        if session.step != "correction" or not _no_negative_offered(session.record):
+            raise UnderstandError(_wrong_step_message(session))
+        text = (reason or "").strip()
+        if not text:
+            raise UnderstandError(NO_NEGATIVE_NEEDS_REASON)
+        text = _accept_developer_text(text)
+        if len(text) > NO_NEGATIVE_LIMIT:
+            raise UnderstandError(NO_NEGATIVE_NEEDS_REASON)
+        turn.say("developer", f"{NO_NEGATIVE_OPTION}: {text}")
+        session.record = session.record.model_copy(update={"no_negative_reason": text})
+        session.last_changed_fields = ["no_negative_reason"]
+        turn.audit("developer", "no_negative_reason_set", {"reason": text})
+        _run_gate(turn)
+    return get_understand_view(settings, request_id)
+
+
+def ask_for_exception(
+    settings: Settings,
+    request_id: str,
+    option: str,
+    reason: str,
+    base_revision: int,
+    now: datetime | None = None,
+) -> UnderstandView:
+    """Fix G9 U6: ask the capability's senior to allow one conflict (the box holds the reason).
+    One Inbox item; the request waits at Understand. A second ask joins the open item."""
+    now = now or datetime.now(UTC)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        session = turn.session
+        if session.step != "correction":
+            raise UnderstandError(_wrong_step_message(session))
+        conflict = rules.conflict_for(session, option, rules.ASK_EXCEPTION_PREFIX)
+        if conflict is None:
+            raise UnderstandError(_not_a_choice_message(option, _choices_for(session)))
+        text = " ".join((reason or "").split())
+        if len(text) < rules.EXCEPTION_MIN_CHARS:
+            raise UnderstandError(rules.EXCEPTION_NEEDS_REASON)
+        text = _accept_developer_text(text)[:500]
+        turn.say("developer", f"{option}: {text}")
+        open_exception(turn, conflict, text)
+    return get_understand_view(settings, request_id)
+
+
+def open_exception(turn: _Turn, conflict: RuleConflict, text: str) -> None:
+    """Open (or join) the one Inbox item asking a senior to allow this conflict. The caller has
+    checked the reason and said the developer's line in the chat."""
+    line = f"{conflict.criterion} may break {conflict.rule}: {text}"
+    decision = rule_exception(request_triggers(turn.conn, turn.request.request_id), line)
+    result = open_escalation(turn.conn, turn.request.request_id, decision, turn.now, line)
+    if result.opened or result.reason_added:
+        row = read_open_escalation(turn.conn, turn.request.request_id)
+        ask = ExceptionAsk(criterion=conflict.criterion, rule=conflict.rule, reason=text)
+        asks = [*row.exception_asks, ask]
+        update_escalation(
+            turn.conn, row.model_copy(update={"exception_asks": asks}), row.revision, turn.now
+        )
+        details = {"rule": conflict.rule, "for": conflict.criterion}
+        turn.audit("developer", "rule_exception_asked", details)
+    if result.opened:
+        turn.move_to(STATUS_ESCALATION)
+        turn.say("assistant", "A senior developer will look at your exception request.")
+    elif decision.switched_off:
+        turn.say("assistant", EXCEPTION_OFF_MESSAGE)
+
+
+def open_install(turn: _Turn, conflict: RuleConflict, text: str) -> None:
+    """G13 K4: one Inbox item to the Admin users: the package, the place that needs it, why. The
+    request waits (the escalation locks it). Nobody to ask: nothing is sent, the chat says so."""
+    name = conflict.rule.removeprefix("LIB:")
+    line = f"Please install {name} on the server. Needed by {conflict.criterion}: {text}"
+    result = open_escalation(
+        turn.conn, turn.request.request_id, package_install(line), turn.now, line
+    )
+    if result.opened or result.reason_added:
+        row = read_open_escalation(turn.conn, turn.request.request_id)
+        ask = ExceptionAsk(criterion=conflict.criterion, rule=conflict.rule, reason=text)
+        asks = [*row.package_asks, ask]
+        update_escalation(
+            turn.conn, row.model_copy(update={"package_asks": asks}), row.revision, turn.now
+        )
+        details = {"package": name, "for": conflict.criterion}
+        turn.audit("developer", "package_install_asked", details)
+    if result.opened:
+        turn.move_to(STATUS_ESCALATION)
+        turn.say("assistant", "An Admin will look at your request to install the package.")
+
+
+def open_help(turn: _Turn, question_text: str, note: str) -> None:
+    """G13 Q4: "I need help" on a popup question. Opens (or joins) the one Inbox item of this
+    request, so all help asks and exceptions from one popup travel together."""
+    line = f"Help with: {question_text}" + (f" (note: {note})" if note else "")
+    decision = get_help(request_triggers(turn.conn, turn.request.request_id), "Understand", line)
+    result = open_escalation(turn.conn, turn.request.request_id, decision, turn.now, line)
+    if result.opened or result.reason_added:
+        turn.audit("developer", "help_requested", {"question": question_text})
+    if result.opened:
+        turn.move_to(STATUS_ESCALATION)
+        turn.say("assistant", "A senior developer will pick this up.")
+
+
+def gap_not_needed(
+    settings: Settings,
+    request_id: str,
+    option: str,
+    reason: str,
+    base_revision: int,
+    now: datetime | None = None,
+) -> UnderstandView:
+    """Fix G9 F1c: the developer says a gap is not needed (the box holds the reason). It is
+    recorded as an out-of-scope line, so the check never asks about it again."""
+    now = now or datetime.now(UTC)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        session = turn.session
+        if session.step != "correction":
+            raise UnderstandError(_wrong_step_message(session))
+        gap = rules.gap_for(session, option, rules.NOT_NEEDED_PREFIX)
+        if gap is None:
+            raise UnderstandError(_not_a_choice_message(option, _choices_for(session)))
+        text = " ".join((reason or "").split())
+        if len(text) < rules.EXCEPTION_MIN_CHARS:
+            raise UnderstandError(rules.NOT_NEEDED_NEEDS_REASON)
+        text = _accept_developer_text(text)
+        line = rules.not_needed_line(gap, text)
+        if len(session.record.out_of_scope) >= LIST_LENGTH_LIMIT:
+            raise UnderstandError(rules.NO_ROOM_MESSAGE)
+        turn.say("developer", f"{option}: {text}")
+        session.record = session.record.model_copy(
+            update={"out_of_scope": [*session.record.out_of_scope, line]}
+        )
+        session.gaps = [g for g in session.gaps if g != gap]
+        session.last_changed_fields = ["out_of_scope"]
+        number = option.removeprefix(rules.NOT_NEEDED_PREFIX)
+        turn.audit("developer", "gap_not_needed", {"gap": number, "reason": text})
+        _run_gate(turn)
+    return get_understand_view(settings, request_id)
+
+
+def _proceed_assumption_slots(session: UnderstandSession) -> list[int]:
+    """Positions in `record.assumptions` of the Proceed assumptions. They sit in the same order as
+    `assumed_cases`, so slot n of one is slot n of the other (P34)."""
+    marked = [i for i, a in enumerate(session.record.assumptions) if a.basis == ASSUME_BASIS]
+    return marked if len(marked) == len(session.assumed_cases) else []
+
+
+def edit_assumption(
+    settings: Settings,
+    request_id: str,
+    option: str,
+    text: str,
+    base_revision: int,
+    now: datetime | None = None,
+) -> UnderstandView:
+    """B2 P34: at the checkpoint the developer rewrites one Proceed assumption (the box holds the
+    new sentence). The matching test case follows: its "then" becomes the new sentence."""
+    now = now or datetime.now(UTC)
+    with _turn(settings.db_path, request_id, base_revision, now) as turn:
+        session = turn.session
+        slots = _proceed_assumption_slots(session)
+        if session.step != "checkpoint" or not option.startswith(EDIT_ASSUMPTION_PREFIX):
+            raise UnderstandError(_wrong_step_message(session))
+        number = option.removeprefix(EDIT_ASSUMPTION_PREFIX)
+        if not number.isdigit() or not 1 <= int(number) <= len(slots):
+            raise UnderstandError(_not_a_choice_message(option, _choices_for(session)))
+        if not (text or "").strip():
+            raise UnderstandError(EDIT_ASSUMPTION_NEEDS_TEXT)
+        new_text = _accept_developer_text(text)
+        n = int(number) - 1
+        try:
+            case = session.assumed_cases[n].model_copy(update={"text": new_text, "then": new_text})
+            assumption = session.record.assumptions[slots[n]].model_copy(update={"text": new_text})
+            AssumedCase.model_validate(case.model_dump())
+            Assumption.model_validate(assumption.model_dump())
+        except ValidationError as error:
+            raise UnderstandError(EDIT_ASSUMPTION_NEEDS_TEXT) from error
+        old = session.record.assumptions[slots[n]].text
+        assumptions = list(session.record.assumptions)
+        assumptions[slots[n]] = assumption
+        session.record = session.record.model_copy(update={"assumptions": assumptions})
+        session.assumed_cases = [*session.assumed_cases[:n], case, *session.assumed_cases[n + 1 :]]
+        session.last_changed_fields = ["assumptions"]
+        turn.say("developer", f"{option}: {new_text}")
+        turn.audit("developer", "assumption_edited", {"from": old, "to": new_text})
+    return get_understand_view(settings, request_id)
+
+
 def _choices_for(session: UnderstandSession) -> list[str]:
+    if session.step in ("correction", "checkpoint"):
+        undo = rules.undo_buttons(session)
+    else:
+        undo = []
+    if session.step == "correction":
+        no_negative = [NO_NEGATIVE_OPTION] if _no_negative_offered(session.record) else []
+        return [*advice.buttons(session), *rules.retry_buttons(session), *no_negative, *undo]
     if session.step == "decision":
         return _decision_choices(session.pending_decisions[0])
     if session.step == "checkpoint":
-        return list(CHECKPOINT_OPTIONS)
+        edits = [
+            f"{EDIT_ASSUMPTION_PREFIX}{n}"
+            for n in range(1, len(_proceed_assumption_slots(session)) + 1)
+        ]
+        return [*CHECKPOINT_OPTIONS, *edits, *undo]
+    if session.step == "senior":
+        return _limit_choices(session)
     return []
 
 
 def _progress_text(request: Request, session: UnderstandSession) -> str:
+    if session.step == "stopped":
+        return "Stopped by the safety check"
     if session.step == "done":
         return f"Confirmed and saved as version {request.version}"
     if request.status == STATUS_READY:

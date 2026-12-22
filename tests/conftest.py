@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import anthropic
 import pytest
 
-from agents import da_llm_client, da_rejected_reply_log
+from agents import da_escalation_routing, da_llm_client, da_rejected_reply_log
 from configs.da_config import Settings
 from db_table_functions.db_tbl_da_rulebook import (
     SEED_RULEBOOK_FILE,
@@ -13,6 +13,10 @@ from db_table_functions.db_tbl_da_rulebook import (
     publish_first_version,
 )
 from tests.da_browser import _chromium, make_live_page, make_page  # noqa: F401  (browser fixtures, skip when missing)
+from tests.da_browser_retry import (  # noqa: F401  (G21 B2: one retry for browser tests only)
+    pytest_runtest_protocol,
+    pytest_terminal_summary,
+)
 
 SEED_PUBLISHED_AT = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
 
@@ -31,6 +35,31 @@ def block_real_claude(monkeypatch):
 def keep_rejected_reply_log_out_of_the_project(monkeypatch, tmp_path):
     """Tests that reject replies write to a temporary log, never into the real logs/ folder."""
     monkeypatch.setattr(da_rejected_reply_log, "LOG_FILE", tmp_path / "logs" / "rejected.log")
+
+
+@pytest.fixture(autouse=True)
+def forget_admin_lookup(monkeypatch):
+    """G13 Q5: the app tells the routing module who the Admins are; a test starts with that unset
+    (an escalation with no senior stays Unassigned, as before) and sets it where it needs it."""
+    monkeypatch.setattr(da_escalation_routing, "_settings", None)
+
+
+@pytest.fixture(autouse=True)
+def sign_in_off_for_tests(monkeypatch):
+    """G29 D2: the old single-user tests run with no sign-in, as before. A G29 test that needs the
+    real guard sets this switch back to False with monkeypatch."""
+    from agents import da_current_user
+
+    monkeypatch.setattr(da_current_user, "SIGN_IN_OFF_FOR_TESTS", True)
+
+
+@pytest.fixture(autouse=True)
+def forget_package_lookup(monkeypatch):
+    """G13 K2: create_app sets the settings for the installed list; a test starts with it unset
+    (the old approved list serves) and sets it where it needs the real list."""
+    from agents import da_installed_packages
+
+    monkeypatch.setattr(da_installed_packages, "_settings", None)
 
 
 @pytest.fixture

@@ -112,11 +112,13 @@ def test_understand_i_need_help_deciding_is_outlined(settings):
     help_button = button(tree, "I need help deciding")
     assert help_button.variant == "default"
     assert help_button.style == da_styles.SECONDARY_BUTTON_BORDER
+    # G12 F1: the popup asks the decision; the help button is the only choice button left, and
+    # its id still holds the real position in the saved choices (P19)
     choices = [
         b for b in components(tree, "Button")
         if isinstance(getattr(b, "id", None), dict) and b is not help_button
     ]
-    assert choices and all(b.variant == "light" for b in choices)
+    assert choices == [] and help_button.id["index"] > 0
 
 
 def test_discover_escalate_is_outlined_and_confirm_is_not(settings):

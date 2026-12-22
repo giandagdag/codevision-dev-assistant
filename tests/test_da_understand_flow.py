@@ -10,6 +10,7 @@ from agents.da_understand_flow import (
     CUSTOM_TOO_LONG,
     DECISION_NOT_APPLIED,
     HELP_OPTION,
+    NO_NEGATIVE_OPTION,
     PROCEED_OPTION,
     SENIOR_MESSAGE,
     choose_option,
@@ -17,6 +18,7 @@ from agents.da_understand_flow import (
     create_understand_request,
     get_understand_view,
     list_my_requests,
+    set_no_negative_reason,
     skip_optional,
     submit_answer,
 )
@@ -50,6 +52,14 @@ GOOD_Q1 = stub_reply(
 @pytest.fixture
 def settings(make_settings):
     return make_settings()
+
+
+@pytest.fixture
+def limit_five(settings, published_rulebook):
+    """The seed now allows 8 decisions (fix 11-1); these tests are about the limit of 5."""
+    policy = published_rulebook.rulebook.policy.model_copy(update={"max_material_decisions": 5})
+    five = published_rulebook.rulebook.model_copy(update={"policy": policy})
+    save_new_version(settings.db_path, five, 1, "admin-0001", "Limit 5")
 
 
 def start(settings, client=None, developer_id=None):
@@ -340,7 +350,44 @@ def test_an_option_that_was_not_offered_is_refused(settings):
         choose(settings, to_decision(settings), "Only the first sheet")
 
 
-def test_help_waits_then_choosing_later_resumes(settings):
+@pytest.fixture
+def get_help_off(monkeypatch):
+    """The Admin switch for Get help is off: Help keeps the Phase 2 behaviour (the request waits
+    where it is) and the chat says to ask the senior directly (Phase 10, D-I)."""
+    from pydantic_classes.da_rulebook_models import EscalationTrigger
+
+    off = [EscalationTrigger(name="get_help", on=False)]
+    monkeypatch.setattr(da_understand_flow, "request_triggers", lambda conn, rid: off)
+
+
+def test_help_with_the_switch_on_opens_an_escalation_row(settings):
+    from db_table_functions.da_db import open_db
+    from db_table_functions.db_tbl_da_escalation import read_open_escalation
+
+    view = choose(settings, to_decision(settings), HELP_OPTION)
+
+    assert view.request.status == "ESCALATION_REQUIRED"
+    with open_db(settings.db_path) as conn:
+        row = read_open_escalation(conn, rid(view))
+    assert row.triggers == ["get_help"]
+    assert row.open_item == "Escalated in Understand: decision"
+    assert row.from_status == "DECISION_REQUIRED"
+
+
+def test_help_at_checkpoint_with_the_switch_on_opens_a_row_from_decision_required(settings):
+    from db_table_functions.da_db import open_db
+    from db_table_functions.db_tbl_da_escalation import read_open_escalation
+
+    view = choose(settings, to_checkpoint(settings), HELP_OPTION)
+
+    assert view.request.status == "ESCALATION_REQUIRED"
+    with open_db(settings.db_path) as conn:
+        row = read_open_escalation(conn, rid(view))
+    assert row.open_item == "Escalated in Understand: checkpoint"
+    assert row.from_status == "DECISION_REQUIRED"
+
+
+def test_help_waits_then_choosing_later_resumes(settings, get_help_off):
     view = choose(settings, to_decision(settings), HELP_OPTION)
 
     assert view.request.status == "DECISION_REQUIRED"
@@ -355,7 +402,7 @@ def test_help_waits_then_choosing_later_resumes(settings):
     assert later.record.decisions[0].choice == VISIBLE_ONLY
 
 
-def test_more_than_5_material_decisions_need_a_senior(settings):
+def test_more_than_5_material_decisions_need_a_senior(settings, limit_five):
     many = [
         {"text": f"Decision {n}?", "material": True, "options": ["Yes", "No"]} for n in range(7)
     ]
@@ -391,7 +438,7 @@ def material(count, start_at=0):
     ]
 
 
-def test_senior_message_shows_once_when_nothing_is_pending(settings):
+def test_senior_message_shows_once_when_nothing_is_pending(settings, limit_five):
     """2D-9 (W4): the 6th material ambiguity arrives with no decision waiting."""
     view = start(settings)
     view = answer(settings, view, client=StubClient(stub_reply(GOOD_Q1["updates"], material(5))))
@@ -405,7 +452,7 @@ def test_senior_message_shows_once_when_nothing_is_pending(settings):
     assert len(senior_messages(view)) == 1
 
 
-def test_senior_message_shows_once_after_the_last_pending_decision(settings):
+def test_senior_message_shows_once_after_the_last_pending_decision(settings, limit_five):
     """2D-10 (W4): with decisions still pending it must not appear early."""
     view = start(settings)
     view = answer(settings, view, client=StubClient(stub_reply(GOOD_Q1["updates"], material(7))))
@@ -602,7 +649,7 @@ def test_a_failed_correction_leaves_the_request_at_the_checkpoint(settings):
     assert after.record == view.record
 
 
-def test_help_at_checkpoint_then_proceed_confirms_in_one_action(settings):
+def test_help_at_checkpoint_then_proceed_confirms_in_one_action(settings, get_help_off):
     view = choose(settings, to_checkpoint(settings), HELP_OPTION)
     assert view.request.status == "DECISION_REQUIRED"
     assert view.record.open_items == [CHECKPOINT_HELP_ITEM]
@@ -642,6 +689,27 @@ def test_gate_failure_lists_every_missing_item(settings):
     assert message.startswith("Before you can confirm, these items need attention:")
     for missing in ("Title is empty.", "Outputs is empty.", "At least 1 negative scenario"):
         assert missing in message
+
+
+def test_no_negative_scenario_option_saves_the_reason_and_audits_it(settings):
+    view = start(settings, client=StubClient(stub_reply()))
+    for _ in range(4):
+        view = answer(settings, view, client=StubClient(stub_reply()))
+    view = skip_optional(settings, rid(view), view.revision)
+    assert view.choices == [NO_NEGATIVE_OPTION]
+    assert "This change has no inputs" in last_message(view)
+
+    with pytest.raises(UnderstandError, match="one-line reason"):
+        set_no_negative_reason(settings, rid(view), "  ", view.revision)
+    with pytest.raises(UnderstandError, match="one-line reason"):
+        set_no_negative_reason(settings, rid(view), "x" * 201, view.revision)
+
+    view = set_no_negative_reason(settings, rid(view), "It only reads a list", view.revision)
+
+    assert view.record.no_negative_reason == "It only reads a list"
+    assert "At least 1 negative scenario" not in last_message(view)
+    assert view.choices == []
+    assert "no_negative_reason_set" in event_types(settings, view)
 
 
 def test_scope_conflict_becomes_an_open_item(settings):

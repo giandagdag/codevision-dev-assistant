@@ -46,6 +46,20 @@ def test_home_has_two_cards_and_the_second_is_disabled():
     assert "No requests yet" in text
 
 
+def test_b2_15_full_width_page_equal_cards_and_readable_chat_lines():
+    from styles import da_styles
+
+    assert "maxWidth" not in da_styles.PAGE and da_styles.PAGE["width"] == "100%"
+    columns = da_styles.WORKSPACE_GRID["gridTemplateColumns"]
+    assert columns.endswith("1.5fr)")  # the right panel gets the extra width
+    assert "80ch" in da_styles.BUBBLE_BASE["maxWidth"]
+    home = page.render_home([])
+    assert by_id(home, "da-start-card").style["height"] == "100%"
+    assert by_id(home, "da-enhance-card").style["height"] == "100%"
+    cards = [c for c in components(home, "Paper") if getattr(c, "h", None) == "100%"]
+    assert len(cards) == 3  # all three cards fill their grid cell, so they match in height
+
+
 def test_home_rows_link_to_the_request_and_show_the_pill(settings):
     done = da_play.to_confirmed(settings)
     da_play.start(settings)
@@ -165,13 +179,11 @@ def test_decision_locks_the_text_box_and_shows_the_choices(settings):
     view = da_play.to_decision(settings)
     tree = page.render_workspace(view)
     assert view.input_mode == "choices"
-    # The buttons stay and the text box opens for "Other, type here" (W3).
-    assert by_id(tree, page.TEXT_ID).disabled is False
-    assert by_id(tree, page.TEXT_ID).placeholder == "Other, type here"
-    assert by_id(tree, page.SEND_ID).disabled is False
-    options = [b.children for b in choice_buttons(tree)]
-    assert options == view.choices and flow.HELP_OPTION == options[-1]
-    assert [b.id["index"] for b in choice_buttons(tree)] == list(range(len(options)))
+    # G12 F1: the popup asks the decision; its old buttons are not drawn and Send waits.
+    assert view.choices and view.open_questions == 1  # the engine still knows its choices
+    assert [b.children for b in choice_buttons(tree)] == [flow.HELP_OPTION]  # help stays
+    assert by_id(tree, page.SEND_ID).disabled is True
+    assert by_id(tree, page.TEXT_ID).placeholder == "Answer the open question first"
     assert "Clarification required: 1 open item" in all_text(tree)
 
 
@@ -228,6 +240,7 @@ def test_senior_stop_is_locked_and_shows_why(settings):
             "choices": [],
             "prompt": flow.SENIOR_MESSAGE,
             "custom_choice_allowed": False,
+            "open_questions": 0,  # a senior stop has no popup
         }
     )
     tree = page.render_workspace(waiting)

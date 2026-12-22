@@ -27,6 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dotenv import dotenv_values  # noqa: E402
 
+from agents.da_advice_reword import MARKER as REWORD_MARKER  # noqa: E402
+from agents.da_advisor_agent import MARKER as ADVISOR_MARKER  # noqa: E402
 from agents.da_approach_agent import TASK_MARKERS, ScriptedApproachClient  # noqa: E402
 from agents.da_build_agent import (  # noqa: E402
     CODE_MARKER,
@@ -34,7 +36,22 @@ from agents.da_build_agent import (  # noqa: E402
     TESTS_MARKER,
     scripted_build_reply,
 )
+from agents.da_code_judge import JUDGE_MARKER  # noqa: E402
+from agents.da_code_tests import CODE_TESTS_MARKER  # noqa: E402
 from agents.da_discover_agent import TASK_MARKER, ScriptedDiscoverClient  # noqa: E402
+from agents.da_enhance_agent import (  # noqa: E402
+    CORRECT_MARKER,
+    FIX_MARKER,
+    NET_MARKER,
+    TODAY_MARKER,
+)
+from agents.da_refine_agent import (  # noqa: E402
+    LANE_MARKER,
+    OWN_TEST_MARKER,
+    REPRO_MARKER,
+    REVISION_MARKER,
+)
+from agents.da_rule_check_agent import MARKER as RULE_CHECK_MARKER  # noqa: E402
 from agents.da_tester_agent import (  # noqa: E402
     CASE_MARKER,
     CASE_STEP,
@@ -42,6 +59,7 @@ from agents.da_tester_agent import (  # noqa: E402
     PLAN_STEP,
     ScriptedTesterClient,
 )
+from agents.da_tester_review import REVIEW_MARKER  # noqa: E402
 from agents.da_understand_agent import FAKE_SCRIPT_FILE, ScriptedUnderstandClient  # noqa: E402
 from agents.da_understand_flow import (  # noqa: E402
     CORRECTION_QUESTION,
@@ -88,12 +106,30 @@ NOT_JSON_REPLY = "Sorry, here is my answer in words and not in JSON."
 _APPROACH_CALLS = {marker: call for call, marker in TASK_MARKERS.items()}
 
 
-# Phase 6: the three Build calls (contract, tests, one code file), told apart by the task line each
+# Phase 6: the three Build calls (contract, tests, one code file), and the Phase 7 Tester review of
+# the code, told apart by the task line each
 # prompt carries on a line of its own. The same scripted replies as the fake provider answer them,
 # so a build through the onprem connector follows the same path as the fake one.
 _BUILD_LINES = tuple(
     re.compile(rf"^{re.escape(marker)}$", re.MULTILINE)
-    for marker in (CONTRACT_MARKER, TESTS_MARKER, CODE_MARKER)
+    for marker in (
+        CONTRACT_MARKER,
+        TESTS_MARKER,
+        CODE_MARKER,
+        REVIEW_MARKER,
+        CODE_TESTS_MARKER,  # Fix D1: the code tests written after the code passes
+        JUDGE_MARKER,  # Fix D1: the Tester judges the failing code tests
+        # Phase 8: the Refine calls are answered by the same scripted code.
+        LANE_MARKER,
+        REVISION_MARKER,
+        REPRO_MARKER,
+        OWN_TEST_MARKER,
+        # Phase 9: the today-draft and safety-net calls of Enhance.
+        TODAY_MARKER,
+        NET_MARKER,
+        FIX_MARKER,
+        CORRECT_MARKER,
+    )
 )
 
 
@@ -128,6 +164,14 @@ def reply_text(prompt: str, mode: str) -> str:
     build = _build_reply(prompt, mode)
     if build is not None:
         return build
+    if prompt.startswith(RULE_CHECK_MARKER):
+        # Fix G9: always readable, even in bad-json mode (a bad rule check blocks Confirm by design,
+        # and the bad-json tests are about the interpreter's retry).
+        return ScriptedUnderstandClient("rule_check").complete(prompt).text
+    if prompt.startswith(ADVISOR_MARKER):
+        return ScriptedUnderstandClient("advisor").complete(prompt).text
+    if prompt.startswith(REWORD_MARKER):
+        return ScriptedUnderstandClient("advice_reword").complete(prompt).text
     approach = _approach_reply(prompt, mode)
     if approach is not None:
         # bad-json is bad on every try here, as in Discover, so the failure paths can be seen.

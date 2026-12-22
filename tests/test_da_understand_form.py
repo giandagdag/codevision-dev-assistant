@@ -50,6 +50,7 @@ FILLED = stub_reply(
         "expected_behaviour": "Excel workbooks are accepted",
         "inputs": "Excel workbooks",
         "outputs": "Normal ingestion format",
+        "output_consumer": "program",  # G10: otherwise the purpose question is asked
         "functional_flow": ["Upload the workbook", "Read the sheets"],
         "in_scope": ["Excel upload"],
         "out_of_scope": ["Macros"],
@@ -372,7 +373,8 @@ def test_only_questions_still_open_after_the_form_are_asked(settings):
 
     # Nothing is open: no AI question, the gate decides (criteria are missing, so a correction).
     assert view.request.status != "DECISION_REQUIRED"
-    assert view.choices == []
+    # B2 S8: the only button is "No negative scenario applies" (no failure criterion yet).
+    assert view.choices == ["No negative scenario applies"]
 
 
 def test_a_duplicate_ai_question_is_not_asked_twice(settings):
@@ -451,23 +453,60 @@ def test_the_number_of_ai_questions_is_read_from_the_policy(
     assert sum(1 for item in view.record.open_items if item.startswith("Needs a senior")) == 2
 
 
-def test_a_higher_policy_limit_allows_more_questions_than_5(settings, published_rulebook):
-    _with_limit(settings, published_rulebook, 8)
-    many = [ambiguity(f"Question number {n}?") for n in range(7)]
+def test_a_higher_policy_limit_allows_more_questions_than_the_seed_8(settings, published_rulebook):
+    # Fix 11-1: the seed default is now 8, so the "higher" limit is 12.
+    _with_limit(settings, published_rulebook, 12)
+    many = [ambiguity(f"Question number {n}?") for n in range(10)]
 
     view = submit(
         settings, create(settings), client=StubClient(stub_reply(FILLED["updates"], many))
     )
 
-    assert len(get_session(settings.db_path, rid(view)).pending_decisions) == 7
+    assert len(get_session(settings.db_path, rid(view)).pending_decisions) == 10
     assert view.request.status == "DECISION_REQUIRED"
 
 
 def test_the_limit_of_the_pinned_version_wins_over_a_newer_one(settings, published_rulebook):
-    view = create(settings)  # pinned to v1 (limit 5)
+    view = create(settings)  # pinned to v1 (seed limit 8)
     _with_limit(settings, published_rulebook, 1)
     many = [ambiguity(f"Question number {n}?") for n in range(3)]
 
     view = submit(settings, view, client=StubClient(stub_reply(FILLED["updates"], many)))
 
     assert len(get_session(settings.db_path, rid(view)).pending_decisions) == 3
+
+
+# --- Fix batch B2, S7: limit 8 and batches of 3 (B2-8, B2-9) ---
+
+
+def test_b2_8_the_decision_limit_default_and_seed_are_8(seed_rulebook):
+    from pydantic_classes.da_rulebook_models import DEFAULT_MAX_MATERIAL_DECISIONS
+
+    assert DEFAULT_MAX_MATERIAL_DECISIONS == 8
+    assert seed_rulebook.policy.max_material_decisions == 8
+
+
+def test_b2_9_five_open_decisions_come_in_batches_of_3_then_2(settings):
+    many = [ambiguity(f"Question number {n}?", "Yes", "No") for n in range(5)]
+    view = submit(
+        settings, create(settings), client=StubClient(stub_reply(FILLED["updates"], many))
+    )
+    first = view.messages[-1].text
+    assert first.startswith("3 decisions needed")
+    assert "1. Question number 0?" in first and "3. Question number 2?" in first
+    assert "Question number 3?" not in first
+
+    def answer(view):
+        return choose_option(
+            settings, rid(view), "Yes", view.revision, now=T0,
+            client=StubClient(stub_reply({}, [])),
+        )
+
+    for _ in range(2):  # answers inside a batch do not post a new batch
+        view = answer(view)
+        assert "decisions needed" not in view.messages[-1].text
+    assert view.messages[-1].text.startswith("Next decision: Question number 2?")
+
+    second = answer(view).messages[-1].text
+    assert second.startswith("2 decisions needed")
+    assert "1. Question number 3?" in second and "2. Question number 4?" in second

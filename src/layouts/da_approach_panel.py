@@ -29,6 +29,19 @@ ACTION_LABELS = {"create": "New", "modify": "Change"}
 
 
 FOUND_IN_WORKSPACE = "Checked: found in your workspace"
+WHERE_TYPE = "da-where"  # Upgrade I B1: the id type of the "Where this goes" dropdowns
+WHERE_HEAD = "Where this goes"
+NOT_SET = "Not set"
+
+
+def _full_on_hover(component, full: str):
+    """G7: a line the app cut shows its whole text on hover and keyboard focus (plain text)."""
+    if not full:
+        return component
+    return dmc.Tooltip(
+        component, label=full, multiline=True, w=360, withinPortal=True,
+        events={"hover": True, "focus": True, "touch": True},
+    )
 
 
 def workspace_note(path: str, check: CheckResult | None) -> str:
@@ -57,6 +70,7 @@ def approach_panel(view: ApproachView, check: CheckResult | None = None) -> list
         _section("Reuse decisions", _reuse_table(view.discovery, approach), "da-reuse"),
         _section("Design decisions", _decisions(approach), "da-design-decisions"),
         _section("Libraries and zones", _libraries_and_warnings(approach, check), "da-libraries"),
+        _section("How errors are reported", _error_contract(view), "da-error-contract"),
     ]
     if view.plan is not None:
         parts.append(_section("Test plan", _test_plan(view), "da-test-plan"))
@@ -89,7 +103,8 @@ def _file_plan(view: ApproachView, approach: ApproachVersion, check: CheckResult
     plan = approach.plan
     hit_names = {hit.hit_id: hit.symbol or hit.source_path for hit in _hits(view.discovery)}
     rows = []
-    for item in plan.files:
+    for number, item in enumerate(plan.files):  # the cut keys purposes by 0-based position
+        where = [dmc.TableTd(_where_cell(view, item, plan, number))] if view.arch_components else []
         notes = []
         if item.reuses:
             notes.append("Reuses " + ", ".join(hit_names.get(n, f"hit {n}") for n in item.reuses))
@@ -109,22 +124,29 @@ def _file_plan(view: ApproachView, approach: ApproachVersion, check: CheckResult
                             styles=ID_BADGE_STYLES,
                         )
                     ),
-                    dmc.TableTd(dmc.Text(item.purpose, size="xs")),
+                    dmc.TableTd(
+                        _full_on_hover(
+                            dmc.Text(item.purpose, size="xs"),
+                            plan.full_text.get(f"purpose_{number}", ""),
+                        )
+                    ),
                     dmc.TableTd(dmc.Text("; ".join(notes), size="xs", c=da_styles.MUTED)),
                 ]
+                + where
             )
         )
-    head = dmc.TableThead(
-        dmc.TableTr(
-            [dmc.TableTh("File"), dmc.TableTh("Action"), dmc.TableTh("Why"), dmc.TableTh("Note")]
-        )
-    )
+    heads = ["File", "Action", "Why", "Note"] + ([WHERE_HEAD] if view.arch_components else [])
+    head = dmc.TableThead(dmc.TableTr([dmc.TableTh(title) for title in heads]))
     count = len(plan.files)
     noun = "code file" if count == 1 else "code files"
     return dmc.Box(
         [
-            dmc.Text(plan.summary, size="sm", mb=6),
+            dmc.Text(view.where_line, size="xs", c=da_styles.MUTED, mb=4, id="da-where-line"),
+            _full_on_hover(
+                dmc.Text(plan.summary, size="sm", mb=6), plan.full_text.get("summary", "")
+            ),
             dmc.Table([head, dmc.TableTbody(rows)]),
+            *[dmc.Text(line, size="xs", c=da_styles.MUTED) for line in view.agent_lines],
             dmc.Text(
                 f"{count} {noun}, limit {view.file_limit}",
                 size="xs",
@@ -133,6 +155,26 @@ def _file_plan(view: ApproachView, approach: ApproachVersion, check: CheckResult
             ),
         ]
     )
+
+
+def _where_cell(view: ApproachView, item, plan, number: int):
+    """One file's component: a dropdown at the review step, plain text otherwise, and the
+    planner's reason underneath."""
+    chosen = view.placements.get(item.path, "")
+    if view.step == "review":
+        pick = dmc.Select(
+            id={"type": WHERE_TYPE, "path": item.path},
+            data=view.arch_components,
+            value=chosen or None,
+            placeholder=NOT_SET,
+            size="xs",
+            clearable=True,
+            w=170,
+        )
+    else:
+        pick = dmc.Text(chosen or NOT_SET, size="xs")
+    reason = plan.full_text.get(f"component_reason_{number}") or item.component_reason
+    return dmc.Box([pick, dmc.Text(reason, size="xs", c=da_styles.MUTED)] if reason else [pick])
 
 
 def _hits(discovery: DiscoveryResult | None):
@@ -248,6 +290,13 @@ def _warning_text(warning: str, approach: ApproachVersion, check: CheckResult | 
 # --- test plan ---
 
 
+def _error_contract(view: ApproachView):
+    """G15 E1: read only, one plain line per function (or the one sentence when none is agreed)."""
+    if not view.error_lines:
+        return dmc.Text(view.error_note, size="sm")
+    return dmc.Stack([dmc.Text(line, size="sm") for line in view.error_lines], gap=2)
+
+
 def _ac_badge(criterion_id: str, negative: bool):
     """The criterion ID badge, with the asterisk of a negative scenario after it (as in 2D)."""
     mark = (
@@ -333,8 +382,41 @@ def _test_plan(view: ApproachView):
                 id="da-test-cover",
             ),
             legend,
+            *_safety_net_section(view),
         ]
     )
+
+
+def _safety_net_section(view: ApproachView) -> list:
+    """Phase 9 (spec section 9): the accepted safety-net tests, read-only, in their own section."""
+    if not view.safety_net_cases:
+        return []
+    rows = [
+        dmc.TableTr(
+            [
+                dmc.TableTd(dmc.Text(case.id, size="xs", ff="monospace")),
+                dmc.TableTd(dmc.Text(case.today_behaviour, size="xs")),
+                dmc.TableTd(
+                    dmc.Text(
+                        f"Expected to change ({case.expected_to_change})"
+                        if case.expected_to_change
+                        else "Must still pass",
+                        size="xs",
+                    )
+                ),
+            ]
+        )
+        for case in view.safety_net_cases
+    ]
+    head = dmc.TableThead(
+        dmc.TableTr(
+            [dmc.TableTh("Test"), dmc.TableTh("Today's behaviour"), dmc.TableTh("After the change")]
+        )
+    )
+    return [
+        dmc.Text("Accepted in the safety net", size="sm", fw=600, mt="md", id="da-net-title"),
+        dmc.Table([head, dmc.TableTbody(rows)], id="da-net-table"),
+    ]
 
 
 # --- the gate ---

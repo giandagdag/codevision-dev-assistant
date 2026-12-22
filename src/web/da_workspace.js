@@ -292,7 +292,31 @@
       if (found.kind !== "scan_facts" && found.kind !== "upload_facts") { return found; }
       return { ...found, kind: key === "build" ? "build_facts" : "rebuild_facts" };
     }
+    // Phase 9 freshness buttons: read ONLY the confirmed target(s) (ctx.planned_paths is the
+    // server's list, 9-48), then the server compares them with main. Nothing is written.
+    if (key.startsWith("enhance_")) {
+      let found = ctx.mode === "download" || !pickerAvailable() ? await upload(ctx) : await scan(ctx);
+      // No folder remembered yet: this click may open the picker, then read the same files.
+      if (found.kind === "cancelled" && pickerAvailable()) { found = await choose(ctx, false, false); }
+      if (found.kind === "facts") { found = { ...found, kind: "scan_facts" }; }
+      // Anything but facts (cancelled, refused, different folder) changes nothing on the server.
+      if (found.kind !== "scan_facts" && found.kind !== "upload_facts") { return { kind: "enhance_cancelled" }; }
+      return { ...found, kind: key };
+    }
+    // G17 Ready for handoff (one click): read ONLY the planned files, then the server guards,
+    // compares them with the last test and hands off. The permission prompt, if any, comes first
+    // (scan asks inside this click). Download mode has no folder handle: the folder upload.
+    if (key === "handoff_ready") {
+      let found = ctx.mode === "download" || !pickerAvailable() ? await upload(ctx) : await scan(ctx);
+      if (found.kind !== "scan_facts" && found.kind !== "upload_facts") { return { kind: "handoff_cancelled" }; }
+      return { ...found, kind: "handoff_facts" };
+    }
     if (key === "build_download") { return { kind: "build_download" }; }
+    // Phase 8 Restore build N: the server holds the build number (ctx.restore_build). Nothing is
+    // read from the folder; the edit guard of the write job protects his files.
+    if (key === "restore_go") {
+      return { kind: ctx.mode === "download" ? "restore_download" : "restore_write" };
+    }
     if (key === "download") { return { kind: "download" }; }
     if (key === "upload") { return upload(ctx); }
     return { kind: "cancelled" };

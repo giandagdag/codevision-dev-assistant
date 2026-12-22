@@ -10,6 +10,7 @@ the job itself, writing its log to the database as it goes.
 """
 
 import ast
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -20,6 +21,25 @@ from pathlib import Path
 from agents.da_approach_checks import normalise_path
 from agents.da_approach_flow import CAP_MESSAGE, CHANGE_APPROACH_OPTION, HELP_BUTTON, TEXT_PROMPTS
 from agents.da_build_checks import case_ids_from_method, find_test_methods
+from agents.da_check_words import (
+    CHECK_BANNER,
+    CHECK_CANCEL_LABEL,
+    CHECK_KIND,
+    NOT_PROVEN_TEXT,
+    SEND_TO_SENIOR_LABEL,
+    SYSTEM_HELP_LINE,
+    is_system_message,
+)
+from agents.da_code_tests import targets_of
+from agents.da_error_text import failed_counts
+from agents.da_escalation_flow import escalate as open_escalation
+from agents.da_escalation_flow import request_triggers
+from agents.da_escalation_triggers import get_help
+from agents.da_evidence_helper import hide_secret
+from agents.da_load_errors import exit_sentence, load_failed_text, reason_lines
+from agents.da_package_question import session_or_none
+from agents.da_sandbox_python import test_python
+from agents.da_test_report import case_id_of, newest_tested_round, report_summary_line
 from agents.da_workspace_checks import (
     FactsProblem,
     build_write_job,
@@ -58,12 +78,14 @@ from db_table_functions.db_tbl_da_build import (
     read_rounds,
     save_build_state,
 )
+from db_table_functions.db_tbl_da_handoff import refuse_if_locked
 from db_table_functions.db_tbl_da_requests import (
     get_rulebook_for_request,
     read_request,
     update_request,
 )
 from db_table_functions.db_tbl_da_rulebook import ensure_rulebook_tables
+from db_table_functions.db_tbl_da_test_report import read_test_reports
 from db_table_functions.db_tbl_da_understand import (
     STALE_MESSAGE,
     StaleRevisionError,
@@ -84,6 +106,7 @@ from pydantic_classes.da_build_models import (
     BuildView,
     TestRow,
 )
+from pydantic_classes.da_escalation_models import TriggerDecision
 from pydantic_classes.da_models import (
     STATUS_APPROACH_PROPOSED,
     STATUS_BUILDING,
@@ -119,7 +142,7 @@ CHANGE_APPROACH_KEY = "change_approach"
 HELP_KEY = "help"
 
 ESCALATED_PREFIX = "Escalated in Build: "
-RUNNING_STEPS = ("b_running", "b_round_failed")
+RUNNING_STEPS = ("b_running", "b_round_failed", "b_tester_review")
 # Steps from which Get help is offered (B6).
 HELP_STEPS = ("b_interrupted", "b_unable", "b_done", "b_written", "b_write_stopped")
 UNABLE_MESSAGE = "I could not write tests from your plan."
@@ -187,7 +210,7 @@ def start_build(
     is saved as a `scanned` row, and his text becomes the starting text for the build (D-K)."""
     now = now or datetime.now(UTC)
     with _write(settings.db_path) as conn:
-        request = _require_request(conn, request_id)
+        request = _require_open_request(conn, request_id)
         _check_revision(conn, request_id, base_revision)
         state = read_build_state(conn, request_id) or BuildState(request_id=request_id)
         _require_can_start(conn, request, state)
@@ -235,9 +258,16 @@ def stop_build(
         tx.close_run("", "", "Stopped by the developer.", tx.state.current_round)
         tx.say("developer", STOP_LABEL)
         tx.audit("developer", "build_stopped", {"build": tx.state.build_number})
-        tx.move_to(STATUS_READY_TO_BUILD)
-        tx.set(step="start", message="")
-        tx.say("assistant", CANCEL_MESSAGE)
+        if tx.state.return_status:
+            # Phase 8: a check run was stopped. His folder was never touched, and the request goes
+            # back to where it was, with the same buttons as before.
+            tx.move_to(tx.state.return_status)
+            tx.set(step="b_written", message="", return_status="", write_state="written")
+            tx.say("assistant", "The check was cancelled. Your folder was not changed.")
+        else:
+            tx.move_to(STATUS_READY_TO_BUILD)
+            tx.set(step="start", message="")
+            tx.say("assistant", CANCEL_MESSAGE)
     return get_state(settings, request_id)
 
 
@@ -252,11 +282,29 @@ def try_again(
         return start_build(settings, request_id, base_revision, now)
     with _turn(settings.db_path, request_id, base_revision, now) as tx:
         _require_step(tx.state, "b_interrupted")
+        _require_no_package_question(tx.conn, request_id)
         tx.say("developer", TRY_AGAIN_LABEL)
         tx.audit("developer", "build_resumed", {"build": tx.state.build_number})
         tx.say("assistant", "Resuming the build from where I stopped.")
         tx.set(step="b_running", message="")
     return get_state(settings, request_id)
+
+
+def is_system_failure(state: BuildState) -> bool:
+    """True when the build paused because of the DA's own check, not the developer's code."""
+    return state.step == "b_interrupted" and is_system_message(state.message)
+
+
+def _say_the_reason(tx: BuildTx, sentence: bool = True) -> None:
+    """Fix NP (N3, NP-8): Get help starts with the sentence that names the cause (a missing
+    server library, a frozen test) and carries the end of the trace, so the senior reads it too.
+    Not-proven pauses already said their sentence when the build paused."""
+    if sentence and tx.state.message != NOT_PROVEN_TEXT:
+        tx.say("assistant", tx.state.message)
+    rounds = read_rounds(tx.conn, tx.request.request_id, tx.state.build_number)
+    lines = reason_lines(rounds[-1].layer_b if rounds else None)
+    if lines:
+        tx.say("assistant", "\n".join(lines))
 
 
 def request_help(
@@ -267,25 +315,46 @@ def request_help(
     with _turn(settings.db_path, request_id, base_revision, now) as tx:
         _require_step(tx.state, *HELP_STEPS)
         step = tx.state.step
-        open_item = f"{ESCALATED_PREFIX}{step}"
-        approach_state = read_approach_state(tx.conn, tx.request.request_id)
-        if approach_state is None:
-            raise BuildError("There is no approach to escalate.")
-        approach_revision = approach_state.revision
-        approach_state.step = "escalated"
-        approach_state.open_item = open_item
-        if _run_is_open(tx):
-            tx.close_run("", "", "Escalated.", tx.state.current_round)
-        tx.say("developer", HELP_BUTTON)
-        tx.audit("developer", "escalated", {"step": step, "open_item": open_item})
-        tx.move_to(STATUS_ESCALATION)
-        tx.say(
-            "assistant",
-            "A senior developer will pick this up. (The escalations inbox comes in Phase 10.)",
-        )
-        save_approach_state(tx.conn, approach_state, approach_revision, now)
-        tx.set(step="escalated")
+        system = is_system_failure(tx.state)
+        tx.say("developer", SEND_TO_SENIOR_LABEL if system else HELP_BUTTON)
+        if system:  # F5: say whose fault it is before handing over
+            _say_the_reason(tx)
+            tx.say("assistant", SYSTEM_HELP_LINE)
+        else:  # rounds ran out on a load error the AI could not fix: the senior still reads why
+            _say_the_reason(tx, sentence=False)
+        escalate(tx, f"{ESCALATED_PREFIX}{step}", {"step": step, "system": system})
     return get_state(settings, request_id)
+
+
+def escalate(
+    tx: BuildTx, open_item: str, details: dict, decision: TriggerDecision | None = None
+) -> bool:
+    """Hand the request to a senior (ESCALATION_REQUIRED) with a named open item. Used by Get help
+    and by Dispute (Phase 7). Call it inside an action's transaction. The shared helper writes the
+    row first; with the trigger's switch off nothing moves and this answers False (D-I)."""
+    decision = decision or get_help(
+        request_triggers(tx.conn, tx.request.request_id), "Build", str(details.get("step", ""))
+    )
+    outcome = open_escalation(tx.conn, tx.request.request_id, decision, tx.now, open_item)
+    if outcome.switched_off:
+        return False
+    approach_state = read_approach_state(tx.conn, tx.request.request_id)
+    if approach_state is None:
+        raise BuildError("There is no approach to escalate.")
+    approach_revision = approach_state.revision
+    approach_state.step = "escalated"
+    approach_state.open_item = open_item
+    if _run_is_open(tx):
+        tx.close_run("", "", "Escalated.", tx.state.current_round)
+    tx.audit("developer", "escalated", details | {"open_item": open_item})
+    tx.move_to(STATUS_ESCALATION)
+    tx.say(
+        "assistant",
+        "A senior developer will pick this up. (The escalations inbox comes in Phase 10.)",
+    )
+    save_approach_state(tx.conn, approach_state, approach_revision, tx.now)
+    tx.set(step="escalated")
+    return True
 
 
 def change_approach(
@@ -434,7 +503,7 @@ def rebuild_after_stop(
     choosing between his version and the AI's is Phase 8."""
     now = now or datetime.now(UTC)
     with _write(settings.db_path) as conn:
-        request = _require_request(conn, request_id)
+        request = _require_open_request(conn, request_id)
         _check_revision(conn, request_id, base_revision)
         state = read_build_state(conn, request_id)
         _require_step(state or BuildState(request_id=request_id), "b_write_stopped")
@@ -585,7 +654,13 @@ def _written_text(report: WriteReport, mode: WorkspaceMode) -> str:
 
 def get_build_view(settings, request_id: str) -> BuildView:
     """Everything the Build tab, the Tests tab and the chat buttons need, read on one connection
-    (no lock held)."""
+    (no lock held). Fix G3: plus the name of the Python the tests run with (never its path)."""
+    view = _read_build_view(settings, request_id)
+    python = test_python(settings)
+    return view.model_copy(update={"tests_run_with": "" if python.error else python.label})
+
+
+def _read_build_view(settings, request_id: str) -> BuildView:
     policy = get_rulebook_for_request(settings.db_path, request_id).rulebook.policy
     # Read BEFORE the read transaction below: a second connection opened while it is open can
     # deadlock with a build that is saving at the same moment (plan item P18).
@@ -632,6 +707,7 @@ def get_build_view(settings, request_id: str) -> BuildView:
             code=code,
             known=known,
             stopped_path=stopped[-1] if stopped else "",
+            has_report=bool(read_test_reports(conn, request_id, number)),
         )
 
 
@@ -652,14 +728,15 @@ def _view(
     code=None,
     known=None,
     stopped_path="",
+    has_report=False,
 ) -> BuildView:
     frozen = frozen or {}
     test_code = frozen["test"].text if "test" in frozen else ""
     results = _latest_results(rounds)
-    tests = _test_rows(cases, test_code, results)
+    tests = _test_rows(cases, test_code, results, _latest_evidence(rounds), _latest_errors(rounds))
     rows = _build_rows(approach, code or {}, known or {}, state)
     capped = bool(approach_state and approach_state.change_count >= MAX_CHANGES)
-    server, browser = _build_buttons(state, capped)
+    server, browser = _build_buttons(state, capped, is_check_run(run))
     last = rounds[-1] if rounds else None
     kind, text = _banner(
         state, status, run, last, len(cases), policy.build_max_rounds, stopped_path
@@ -667,7 +744,9 @@ def _view(
     taken = int((run.ended_at - run.started_at).total_seconds()) if run and run.ended_at else 0
     passing = ""
     if last and last.layer_b:
-        passing = f"{last.layer_b.passed} of {len(last.layer_b.tests)}"
+        passing = load_failed_text(last.layer_b) or (
+            f"{last.layer_b.passed} of {len(last.layer_b.tests)}"
+        )
     return BuildView(
         state=state,
         revision=revision,
@@ -680,10 +759,12 @@ def _view(
         max_rounds=policy.build_max_rounds,
         time_limit=policy.build_test_timeout_seconds,
         tests=tests,
+        code_tests=_code_test_rows(rounds),  # kept apart: Refine reads `tests` as the frozen set
         # Layer A stopped every round, so no frozen test has a result (Phase 6 fixes, F9b).
         tests_not_run=bool(rounds)
         and not any(record.layer_b is not None for record in rounds)
         and any(row.result == "" for row in tests),
+        tests_not_run_note=_exit_scan_note(last),
         test_code=test_code,
         rows=rows,
         label=run.label if run else "",
@@ -695,6 +776,8 @@ def _view(
         mode=workspace.mode if workspace else "picker",
         seconds_taken=taken,
         tests_passing=passing,
+        report_summary=report_summary_line(rounds) if has_report else "",
+        has_report=has_report,
     )
 
 
@@ -711,7 +794,59 @@ def _latest_results(rounds) -> dict[str, str]:
     return {}
 
 
-def _test_rows(cases, test_code: str, results: dict[str, str]) -> list[TestRow]:
+def _latest_evidence(rounds) -> dict[str, list]:
+    """test id -> the evidence lines it recorded in the newest round that ran the tests."""
+    last = newest_tested_round(rounds)
+    found: dict[str, list] = {}
+    for item in last.layer_b.tests if last else []:
+        ids = case_ids_from_method(item.name)
+        if ids:
+            found[ids[0]] = item.evidence
+    return found
+
+
+def _latest_errors(rounds) -> dict[str, tuple[str, list]]:
+    """G15 R2: test id -> (exception type, frames) of an Error in the newest tested round."""
+    last = newest_tested_round(rounds)
+    found: dict[str, tuple[str, list]] = {}
+    for item in last.layer_b.tests if last else []:
+        ids = case_ids_from_method(item.name)
+        if ids and (item.result == "error" or (item.result == "not_run" and item.exception_type)):
+            found[ids[0]] = (item.exception_type, item.frames)
+    return found
+
+
+def _code_test_rows(rounds) -> list[TestRow]:
+    """The C-n tests of the newest tested round (Fix D1): written again for each build."""
+    last = newest_tested_round(rounds)
+    if last is None or last.code_tests is None:
+        return []
+    targets = targets_of(last.code_tests.source)
+    return [
+        TestRow(
+            test_id=case_id_of(item.name) or item.name,
+            criterion_id="",
+            description=hide_secret(item.message)
+            if item.result != "pass"
+            else targets.get(case_id_of(item.name), "Checks the written code"),
+            result=item.result,
+            evidence=item.evidence,
+            exception_type=item.exception_type,
+            frames=item.frames,
+        )
+        for item in last.code_tests.tests
+    ]
+
+
+def _test_rows(
+    cases,
+    test_code: str,
+    results: dict[str, str],
+    evidence: dict[str, list] | None = None,
+    errors: dict[str, tuple[str, list]] | None = None,
+) -> list[TestRow]:
+    evidence = evidence or {}
+    errors = errors or {}
     docs = {}
     if test_code:
         try:
@@ -728,6 +863,9 @@ def _test_rows(cases, test_code: str, results: dict[str, str]) -> list[TestRow]:
             yours=case.source == "developer",
             description=docs.get(case.test_id) or case.expect,
             result=results.get(case.test_id, ""),
+            evidence=evidence.get(case.test_id, []),
+            exception_type=errors.get(case.test_id, ("", []))[0],
+            frames=errors.get(case.test_id, ("", []))[1],
         )
         for case in cases
     ]
@@ -757,16 +895,21 @@ def _build_rows(approach, code, known, state) -> list[BuildFileRow]:
     return rows
 
 
-def _build_buttons(state: BuildState, capped: bool):
+def is_check_run(run) -> bool:
+    """True for a check run (Check my edits): the screen then says "test", not "build"."""
+    return run is not None and run.kind == CHECK_KIND
+
+
+def _build_buttons(state: BuildState, capped: bool, check_run: bool = False):
     """(server buttons, browser buttons) for one build step (spec section 1 table)."""
     step = state.step
     if step in RUNNING_STEPS:
-        return [(STOP_KEY, STOP_LABEL)], []
+        return [(STOP_KEY, CHECK_CANCEL_LABEL if check_run else STOP_LABEL)], []
     if step == "b_interrupted":
         return [
             (TRY_AGAIN_KEY, TRY_AGAIN_LABEL),
             (STOP_KEY, STOP_LABEL),
-            (HELP_KEY, HELP_BUTTON),
+            (HELP_KEY, SEND_TO_SENIOR_LABEL if is_system_failure(state) else HELP_BUTTON),
         ], []
     if step == "b_unable":
         change = [] if capped else [(CHANGE_APPROACH_KEY, CHANGE_APPROACH_OPTION)]
@@ -778,11 +921,32 @@ def _build_buttons(state: BuildState, capped: bool):
     return [], []
 
 
+def _exit_scan_note(last) -> str:
+    """G21 A5: the Tests tab sentence when the last round stopped on an A10 problem ('' if not)."""
+    hit = next((p for p in last.layer_a.problems if p.code == "A10"), None) if last else None
+    line = re.match(r"Line (\d+)", hit.text) if hit else None
+    if not line:
+        return ""
+    return exit_sentence(f"{hit.path.rsplit('/', 1)[-1]} line {line.group(1)}")
+
+
 def _banner(state, status, run, last, cases: int, limit: int, stopped_path: str):
     step = state.step
+    if step in RUNNING_STEPS and is_check_run(run):
+        return "blue", CHECK_BANNER  # F6: one test pass, no "Round 1 of 3"
     if step in RUNNING_STEPS:
         if last is not None and not (last.layer_a.ok and last.layer_b and last.layer_b.ok):
             return "red", _failed_banner(last, cases, limit)
+        if step == "b_tester_review" and last is not None:
+            return "blue", (
+                f"Round {last.round} of {limit}: tests pass. "
+                "The independent Tester is reviewing the code."
+            )
+        if step == "b_round_failed" and last is not None:  # the Tester's Must fix (Phase 7)
+            return "red", (
+                f"Round {last.round} of {limit}: the Tester found a Must fix. Only the file it "
+                f"names is regenerated. Tests stay frozen. 1 shared budget of {limit} rounds."
+            )
         number = last.round + 1 if last else 1
         return "blue", (
             f"Round {number} of {limit}. Running on the server. "
@@ -809,9 +973,11 @@ def _banner(state, status, run, last, cases: int, limit: int, stopped_path: str)
 def _failed_banner(last, cases: int, limit: int) -> str:
     report = last.failure_report
     files = ", ".join(path.rsplit("/", 1)[-1] for path in (report.files_to_fix if report else []))
-    failed = last.layer_b.failed if last.layer_b else 0
+    counts = (load_failed_text(last.layer_b) if last.layer_b else None) or failed_counts(
+        last.layer_b, cases
+    )
     head = (
-        f"Round {last.round} of {limit}: {failed} of {cases} tests failed."
+        f"Round {last.round} of {limit}: {counts}."
         if last.layer_b
         else f"Round {last.round} of {limit}: the code did not pass the checks."
     )
@@ -839,7 +1005,7 @@ def _write(db_path: Path) -> Iterator[sqlite3.Connection]:
 def _turn(db_path: Path, request_id: str, base_revision: int, now: datetime) -> Iterator[BuildTx]:
     """Open one action's transaction, check the revision, and save the state at the end."""
     with _write(db_path) as conn:
-        request = _require_request(conn, request_id)
+        request = _require_open_request(conn, request_id)
         _check_revision(conn, request_id, base_revision)
         state = read_build_state(conn, request_id)
         if state is None:
@@ -867,12 +1033,33 @@ def _require_request(conn: sqlite3.Connection, request_id: str) -> Request:
     return request
 
 
+def _require_open_request(conn: sqlite3.Connection, request_id: str) -> Request:
+    """For developer actions: the request must exist and must not be handed off (Phase 10)."""
+    request = _require_request(conn, request_id)
+    refuse_if_locked(conn, request_id)
+    return request
+
+
 def _run_is_open(tx: BuildTx) -> bool:
     run = read_build_run(tx.conn, tx.request.request_id, tx.state.build_number)
     return run is not None and run.ended_at is None
 
 
+PACKAGE_OPEN_MESSAGE = (
+    "Answer the package question first. The build waits for it. If the question is closed, "
+    "reload the page to see it again."
+)
+
+
+def _require_no_package_question(conn: sqlite3.Connection, request_id: str) -> None:
+    """G13 K3: the build cannot start or resume while a package question is open."""
+    session = session_or_none(conn, request_id)
+    if session is not None and session.package_issues:
+        raise BuildError(PACKAGE_OPEN_MESSAGE)
+
+
 def _require_can_start(conn: sqlite3.Connection, request: Request, state: BuildState) -> None:
+    _require_no_package_question(conn, request.request_id)
     if request.status != STATUS_READY_TO_BUILD:
         raise BuildError(_wrong_status_message(request.status))
     workspace = read_workspace_state(conn, request.request_id)
@@ -900,6 +1087,7 @@ def _wrong_step_message(step: str) -> str:
         "start": "Press Build first.",
         "b_running": "The build is running. You can cancel it or wait.",
         "b_round_failed": "The build is running. You can cancel it or wait.",
+        "b_tester_review": "The independent Tester is reviewing the code. You can cancel or wait.",
         "b_interrupted": "The build paused. Resume it, cancel it, or get help.",
         "b_unable": "I could not write tests. Resume the build, change the approach, or get help.",
         "b_done": "The build is finished and is being written to your folder.",

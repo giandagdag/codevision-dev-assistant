@@ -22,6 +22,7 @@ from pydantic_classes.da_rulebook_models import (
     format_rule_id,
     kind_of_rule_id,
     rule_id_number,
+    without_retired_fields,
 )
 
 logger = get_logger(__name__)
@@ -128,24 +129,47 @@ def save_new_version(
     in the meantime, the save is refused so their work is not silently overwritten (rule R4).
     """
     _check_saved_by_and_note(saved_by, note)
+    # A new version never carries the retired fields, even when it was edited from an old one.
+    rulebook = without_retired_fields(rulebook)
     with open_db(db_path) as conn:
         ensure_rulebook_tables(conn)
         begin_write(conn)
-        active = _require_active_version(conn)
-        if base_version != active.version_number:
-            raise StaleSaveError(
-                f"Your changes are based on v{base_version}, but v{active.version_number} "
-                f"is now the active version (someone saved first). "
-                f"Reload v{active.version_number}, redo your changes, and save again."
-            )
-        _refuse_if_problems(
-            find_rulebook_problems(rulebook) + _ids_not_handed_out(conn, rulebook)
-        )
-        _refuse_if_unchanged(rulebook, active)
+        active = _check_new_version(conn, rulebook, base_version)
         version = _insert_version(
             conn, active.version_number + 1, rulebook, saved_by, note, now, restored_from=None
         )
     return version
+
+
+def check_before_save(
+    db_path: Path, rulebook: Rulebook, base_version: int, saved_by: str, note: str
+) -> Rulebook:
+    """Upgrade H (D1): every refusal save_new_version would give, but nothing is written.
+
+    Returns the rulebook as Save would store it (retired fields removed), so a draft made from it
+    can never be refused by Publish for a reason Check impact could have seen."""
+    _check_saved_by_and_note(saved_by, note)
+    rulebook = without_retired_fields(rulebook)
+    with open_db(db_path) as conn:
+        ensure_rulebook_tables(conn)
+        _check_new_version(conn, rulebook, base_version)
+    return rulebook
+
+
+def _check_new_version(
+    conn: sqlite3.Connection, rulebook: Rulebook, base_version: int
+) -> RulebookVersion:
+    """The stale-base, rule and "no changes" checks shared by Save and Check impact."""
+    active = _require_active_version(conn)
+    if base_version != active.version_number:
+        raise StaleSaveError(
+            f"Your changes are based on v{base_version}, but v{active.version_number} "
+            f"is now the active version (someone saved first). "
+            f"Reload v{active.version_number}, redo your changes, and save again."
+        )
+    _refuse_if_problems(find_rulebook_problems(rulebook) + _ids_not_handed_out(conn, rulebook))
+    _refuse_if_unchanged(rulebook, active)
+    return active
 
 
 def restore_version(
@@ -173,16 +197,16 @@ def restore_version(
             raise RulebookError(
                 f"v{number} is already the active version, so there is nothing to restore."
             )
+        # The copy is the new shape: five triggers (mapped on load) and no retired fields.
+        restored = without_retired_fields(source.rulebook)
         # Old versions passed these checks when saved, but check again in case the rules
         # have tightened since. The restore is refused rather than bringing back a bad rulebook.
-        _refuse_if_problems(
-            find_rulebook_problems(source.rulebook) + _ids_not_handed_out(conn, source.rulebook)
-        )
-        _refuse_if_unchanged(source.rulebook, active)
+        _refuse_if_problems(find_rulebook_problems(restored) + _ids_not_handed_out(conn, restored))
+        _refuse_if_unchanged(restored, active)
         version = _insert_version(
             conn,
             active.version_number + 1,
-            source.rulebook,
+            restored,
             saved_by,
             note,
             now,
@@ -262,7 +286,9 @@ def _refuse_if_problems(problems: list[str]) -> None:
 
 
 def _refuse_if_unchanged(rulebook: Rulebook, active: RulebookVersion) -> None:
-    if rulebook == active.rulebook:
+    # Compare without the retired fields, so an old-shape active version does not make an
+    # unchanged form look like a change.
+    if rulebook == without_retired_fields(active.rulebook):
         raise RulebookError(
             f"No changes to save. The rulebook is the same as the active version "
             f"v{active.version_number}."
@@ -345,6 +371,16 @@ def _active_version(conn: sqlite3.Connection) -> RulebookVersion | None:
         "SELECT * FROM da_rulebook_versions ORDER BY version_number DESC LIMIT 1"
     ).fetchone()
     return _version_from_row(row) if row else None
+
+
+def active_version_on(conn: sqlite3.Connection) -> RulebookVersion | None:
+    """The newest version, read on the caller's connection (inside its transaction)."""
+    return _active_version(conn)
+
+
+def version_on(conn: sqlite3.Connection, number: int) -> RulebookVersion | None:
+    """Version `number`, read on the caller's connection (inside its transaction)."""
+    return _version_by_number(conn, number)
 
 
 def _require_active_version(conn: sqlite3.Connection) -> RulebookVersion:

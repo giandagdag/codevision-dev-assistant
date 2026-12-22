@@ -63,8 +63,7 @@ def test_a_bad_box_shows_its_message_and_every_box_keeps_its_text(
     assert box(page, 4).input_value() == da_play.ANSWERS[3]
     view = flow.get_understand_view(settings, _request_id(live_url))
     assert view.input_mode == "form"  # nothing was saved
-    # No Dash error about a form id. (A console error about the workspace store da-ws-ctx is
-    # already there on every Understand page before this change; it is reported, not fixed here.)
+    # No Dash error about a form id.
     assert [p for p in problems if re.search(r"id of this object is `[^`]*da-form", p)] == []
 
 
@@ -78,7 +77,8 @@ def test_a_good_submit_moves_on_to_the_first_ai_question(make_live_page, live_ur
 
     page.get_by_text("Should hidden worksheets be extracted too?").first.wait_for(timeout=WAIT_MS)
     assert page.get_by_role("button", name="Submit", exact=True).count() == 0  # the form is gone
-    assert page.get_by_role("button", name="Visible worksheets only").count() == 1
+    # G12 F1: the decision is a popup question; its first option is the recommended one
+    assert page.get_by_text("Visible worksheets only (Recommended)").count() == 1
     view = flow.get_understand_view(settings, _request_id(live_url))
     assert view.record.answered_questions == [1, 2, 3, 4]
 

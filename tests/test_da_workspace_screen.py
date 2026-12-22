@@ -112,12 +112,12 @@ def test_5_31_a_ready_workspace_has_a_status_only_chip_the_build_tab_and_the_app
 
     chip = chip_text(tree)
     assert "codevision" in chip and "✅" in chip
-    # P30: the chip is status only. Change folder and Reconnect are chat buttons, once each.
+    # P30: the chip is status only. Pick a different folder and Reconnect are chat buttons.
     # F7: no manual Re-scan button; the Build button already re-scans by itself.
     assert [b for b in components(by_id(tree, "da-ws-chip"), "Button")] == []
     assert sorted(button_labels(tree, panel.WS_BTN_TYPE)) == [
         "Build",
-        "Change folder",
+        "Pick a different folder",
         "Reconnect",
     ]
     reconnect = by_id(tree, panel.ws_button_id("reconnect", "bar"))
@@ -181,9 +181,9 @@ def test_5_31_download_mode_at_ready_offers_zip_and_upload_in_the_bar_only(setti
 
     assert flow.get_workspace_view(settings, request_id).step == "ws_ready"
     assert button_labels(tree, panel.WS_BTN_TYPE) == [
+        "Build",  # G13 P7-6: Build first; in download mode the pre-build re-scan is the upload
         "Download ZIP",
         "Upload folder to re-scan",
-        "Build",  # in download mode the pre-build re-scan is the upload (JavaScript)
     ]
     assert components(by_id(tree, "da-ws-chip"), "Button") == []
     assert "Download mode" in chip_text(tree)
@@ -396,13 +396,32 @@ def test_register_attaches_the_workspace_hops():
     app = Dash(__name__, suppress_callback_exceptions=True)
     cb.register_da_developer_assistant_page_callbacks(app)
 
-    hops = app._callback_list[5:]  # after draw, action, enter-to-send, the build poll, the form
+    # after draw, action, card 2 (Phase 9), enter-to-send, the build poll, the form, the finding
+    # buttons (Phase 7)
+    # (Fix G5 N6 put one more page-content callback at index 1, so the hops start at 8.)
+    hops = app._callback_list[8:]
 
-    assert len(hops) == 8
+    # 8 workspace hops, then the 3 Refine callbacks of Phase 8 step 16 (buttons, picks, add case)
+    # then the card 1 switch offer answer of Phase 9 step 18a
+    # then the mark dropdowns of the Safety net tab (Phase 9 step 18b)
+    # then the scope tick list (step 18c) and the multi-pick confirm (step 18d)
+    # then the Handoff buttons and the Copy summary script (Phase 10 step 5)
+    # then one more (B1 step 6: the two buttons of a test that disagrees with a criterion)
+    # then one more (B2 step 10: Let the AI describe it)
+    # then three at the very end (Fix G9: See the findings scroll, keep and restore the open tab)
+    # then three at the very end (Fix G12 Q1: Next/Back, the answer box, the reopen button)
+    # then one more at the very end (Upgrade I step 8: the "Where this goes" dropdown)
+    # then one more at the very end (Fix G16 step 7: the question card draft; the Reopen callback
+    # was replaced by the Answer later one, so it adds none)
+    # then one more at the very end (Fix G17 step 4, spec A3: Next waits for a pick)
+    # then Fix G22: the Choose button's light colour became its own callback (the first 8 hops
+    # are the same as before, so this one makes it 9 workspace hops)
+    # then Fix G29 step 11: one more at the end (Assign owner)
+    assert len(hops) == 9 + 3 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 3 + 3 + 1 + 1 + 1 + 1
     click_hop = hops[0]
     assert click_hop["prevent_initial_call"] is True
     assert click_hop["clientside_function"]["function_name"]
-    outputs = [h["output"] for h in hops]
+    outputs = [h["output"] for h in hops[:8]]
     assert "da-ws-event.data" in outputs[0] and "da-ws-report.data" in outputs[2]
     assert any("use_remembered" in str(out) for out in outputs)
     assert hops[1]["running"]["running"] == {"da-busy.style": {"display": "block"}}

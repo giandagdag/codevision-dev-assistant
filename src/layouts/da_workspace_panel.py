@@ -39,9 +39,12 @@ STATUS_OUTCOME_TEXT = {
 ACTION_TEXT = {"create": "New", "modify": "Change"}
 
 
-def workspace_context(view: WorkspaceView, build=None) -> dict:
+def workspace_context(
+    view: WorkspaceView, build=None, restore_build: int = 0, handoff_revision: int = 0
+) -> dict:
     """What the browser script needs for a click: the plan's paths, the policy and the revision.
-    With a BuildView it also carries what the Build clicks and the automatic write need."""
+    With a BuildView it also carries what the Build clicks and the automatic write need.
+    `restore_build` (Phase 8): the build the Restore button would put back, 0 when none."""
     context = {
         "request_id": view.request.request_id,
         "ws_revision": view.revision,
@@ -54,6 +57,8 @@ def workspace_context(view: WorkspaceView, build=None) -> dict:
         "build_revision": 0,
         "build_step": "start",
         "auto_write": False,
+        "restore_build": restore_build,
+        "handoff_revision": handoff_revision,
     }
     if build is not None:
         context["build_revision"] = build.revision
@@ -62,10 +67,13 @@ def workspace_context(view: WorkspaceView, build=None) -> dict:
     return context
 
 
-def workspace_stores(view: WorkspaceView, build=None) -> list:
+def workspace_stores(
+    view: WorkspaceView, build=None, restore_build: int = 0, handoff_revision: int = 0
+) -> list:
     """The store that tells the browser script where the request stands (revision, plan paths).
     It is redrawn with the page, so it always holds the current values."""
-    return [dcc.Store(id=WS_CTX_ID, data=workspace_context(view, build))]
+    context = workspace_context(view, build, restore_build, handoff_revision)
+    return [dcc.Store(id=WS_CTX_ID, data=context)]
 
 
 def workspace_hop_stores() -> list:
@@ -96,7 +104,7 @@ def _blocked_by_folder(check: CheckResult | None) -> bool:
 
 def workspace_chip(view: WorkspaceView) -> dmc.Group:
     """The header chip (spec section 3). It shows STATUS ONLY: the folder name and its state. It
-    has no buttons; Change folder and Reconnect are buttons under the chat (work test, P30)."""
+    has no buttons; Pick a different folder and Reconnect are buttons under the chat (P30)."""
     if view.mode == "download" and view.step in ("ws_fallback", "ws_ready", "ws_blocked"):
         return dmc.Group([dmc.Text("📁 Download mode", size="sm", fw=600)], gap=6, id="da-ws-chip")
     if not view.folder_name or view.step == "start":

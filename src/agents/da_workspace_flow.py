@@ -18,6 +18,9 @@ from pathlib import Path
 
 from agents.da_approach_checks import normalise_path
 from agents.da_approach_flow import CAP_MESSAGE, CHANGE_APPROACH_OPTION, HELP_BUTTON, TEXT_PROMPTS
+from agents.da_escalation_flow import escalate as open_escalation
+from agents.da_escalation_flow import request_triggers
+from agents.da_escalation_triggers import get_help
 from agents.da_workspace_checks import (
     FactsProblem,
     build_write_job,
@@ -37,6 +40,7 @@ from db_table_functions.db_tbl_da_approach import (
     save_approach_state,
 )
 from db_table_functions.db_tbl_da_audit import ensure_audit_table, insert_audit_event
+from db_table_functions.db_tbl_da_handoff import refuse_if_locked
 from db_table_functions.db_tbl_da_requests import (
     get_rulebook_for_request,
     read_request,
@@ -90,7 +94,7 @@ logger = get_logger(__name__)
 CHOOSE_KEY, CHOOSE_LABEL = "choose", "Choose workspace folder"
 CHOOSE_OTHER_LABEL = "Choose another folder"
 RESCAN_KEY, RESCAN_LABEL = "rescan", "Re-scan"
-CHANGE_FOLDER_KEY, CHANGE_FOLDER_LABEL = "change_folder", "Change folder"
+CHANGE_FOLDER_KEY, CHANGE_FOLDER_LABEL = "change_folder", "Pick a different folder"
 DOWNLOAD_KEY, DOWNLOAD_LABEL = "download", "Download ZIP"
 UPLOAD_KEY, UPLOAD_LABEL = "upload", "Upload folder to check"
 RETRY_PICKER_KEY, RETRY_PICKER_LABEL = "retry_picker", "Try the folder picker again"
@@ -192,6 +196,8 @@ def judge_facts(
     now = now or datetime.now(UTC)
     snap = _snapshot(settings, request_id, base_revision)
     _require_step(snap, "start", "ws_blocked", "ws_ready", "ws_fallback")
+    if snap.step == "start":
+        _refuse_if_main_changed(settings, request_id, now)
     result, job = _evaluate(snap, facts, request_id)
     if result.passed:
         return Judgement(job, get_workspace_view(settings, request_id))
@@ -199,6 +205,19 @@ def judge_facts(
         tx = _begin(conn, request_id, base_revision, now)
         _save_blocked(tx, snap, facts, result, "picker", base_revision)
     return Judgement(None, get_workspace_view(settings, request_id))
+
+
+def _refuse_if_main_changed(settings, request_id: str, now: datetime) -> None:
+    """Phase 9 (spec section 5, step 8): at the first workspace check of an Enhance request, a
+    target whose `main` version changed since Find shows the freshness banner again. A request
+    that is not an Enhance request is not touched."""
+    # Imported here: the Enhance flow is only needed by Enhance requests.
+    from agents.da_enhance_flow import recheck_main
+    from agents.da_main_source import stale_message
+
+    result = recheck_main(settings, request_id, now)
+    if result is not None:
+        raise WorkspaceError(stale_message(result))
 
 
 def save_check(
@@ -306,7 +325,10 @@ def different_folder(
 
 
 def different_folder_text(name: str) -> str:
-    return f"This is a different folder that is also called {name}. Use Change to link it."
+    return (
+        f"This is a different folder that is also called {name}. "
+        f"Press {CHANGE_FOLDER_LABEL} to link it."
+    )
 
 
 def use_fallback(
@@ -429,10 +451,14 @@ def request_help(
         approach_state = read_approach_state(conn, request_id)
         if approach_state is None:
             raise WorkspaceError("There is no approach to escalate.")
+        tx.say("developer", HELP_BUTTON)
+        decision = get_help(request_triggers(conn, request_id), "Workspace", snap.step)
+        if open_escalation(conn, request_id, decision, now, open_item).switched_off:
+            save_workspace_state(conn, snap.state, base_revision, now)  # D-I: nothing moves
+            return get_workspace_view(settings, request_id)
         approach_revision = approach_state.revision
         approach_state.step = "escalated"
         approach_state.open_item = open_item
-        tx.say("developer", HELP_BUTTON)
         tx.audit("developer", "escalated", {"step": snap.step, "open_item": open_item})
         tx.move_to(STATUS_ESCALATION)
         tx.say(
@@ -445,6 +471,19 @@ def request_help(
 
 
 # --- what the screen shows ---
+
+
+def code_ever_written(settings, request_id: str) -> bool:
+    """G23 S1: true once any build wrote files for this request. Read from the append-only audit
+    log (`workspace_written` is logged only when files were written), because the build's own
+    write state goes back to "not written" on a refine, a check run or a rebuild."""
+    with open_db(settings.db_path) as conn:
+        ensure_audit_table(conn)
+        row = conn.execute(
+            "SELECT 1 FROM da_audit_events WHERE request_id = ? AND event_type = ? LIMIT 1",
+            (request_id, "workspace_written"),
+        ).fetchone()
+    return row is not None
 
 
 def get_workspace_view(settings, request_id: str) -> WorkspaceView:
@@ -517,8 +556,9 @@ def _evaluate(snap: _Snap, facts: FolderFacts, request_id: str) -> tuple[CheckRe
     (Phase 6, C1). It stays a job so the browser steps of Phase 5 keep their shape."""
     try:
         verify_facts(facts, snap.planned_paths)
+        wrote = [path for path, item in snap.known.items() if item.kind == "written"]
         result = check_facts(
-            facts, snap.planned, snap.policy, snap.state.folder_name if snap.state else ""
+            facts, snap.planned, snap.policy, snap.state.folder_name if snap.state else "", wrote
         )
     except FactsProblem as error:
         raise WorkspaceError(str(error)) from error
@@ -682,13 +722,14 @@ def _buttons_for(
     step: str, mode: str, capped: bool, linked: bool = False, check: CheckResult | None = None
 ):
     """(server buttons, browser buttons, note) for one step (spec section 1 table). Once a
-    folder has been linked, Change folder is also offered at start, so a same-named different
-    folder (P26) can be linked on purpose. At ws_blocked, Change the approach is offered only when
+    folder has been linked, start offers only Pick a different folder (G22; the page adds
+    "Use /<folder>" in front), so a same-named different folder (P26) can be linked on purpose.
+    At ws_blocked, Change the approach is offered only when
     a blocker is about a planned file (Phase 6 fixes, F6). At ws_ready there is no manual Re-scan
     button (F7): Build re-scans by itself; Phase 8 brings Re-scan back after a build."""
     if step == "start":
-        change = [(CHANGE_FOLDER_KEY, CHANGE_FOLDER_LABEL)] if linked else []
-        return [], [(CHOOSE_KEY, CHOOSE_LABEL), *change], ""
+        pick = (CHANGE_FOLDER_KEY, CHANGE_FOLDER_LABEL) if linked else (CHOOSE_KEY, CHOOSE_LABEL)
+        return [], [pick], ""
     if step == "ws_blocked":
         about_plan = check is not None and any(
             blocker.code in PLANNED_FILE_BLOCKERS for blocker in check.blockers
@@ -733,7 +774,7 @@ def _snapshot(settings, request_id: str, base_revision: int) -> _Snap:
         ensure_workspace_tables(conn)
         ensure_audit_table(conn)
         conn.execute("BEGIN")
-        request = _require_request(conn, request_id)
+        request = _require_open_request(conn, request_id)
         if read_workspace_revision(conn, request_id) != base_revision:
             raise StaleRevisionError(STALE_MESSAGE)
         if request.status != STATUS_READY_TO_BUILD:
@@ -772,7 +813,14 @@ def _begin(conn: sqlite3.Connection, request_id: str, base_revision: int, now: d
     """Inside the write lock: the revision must still be the one the window saw."""
     if read_workspace_revision(conn, request_id) != base_revision:
         raise StaleRevisionError(STALE_MESSAGE)
-    return _Tx(conn, _require_request(conn, request_id), now)
+    return _Tx(conn, _require_open_request(conn, request_id), now)
+
+
+def _require_open_request(conn: sqlite3.Connection, request_id: str) -> Request:
+    """For developer actions: refused when the request is handed off (Phase 10)."""
+    request = _require_request(conn, request_id)
+    refuse_if_locked(conn, request_id)
+    return request
 
 
 def _require_request(conn: sqlite3.Connection, request_id: str) -> Request:
@@ -789,10 +837,10 @@ def _require_step(snap: _Snap, *steps: str) -> None:
 
 def _wrong_step_message(step: str) -> str:
     messages = {
-        "start": f"Please press {CHOOSE_LABEL} first.",
+        "start": f"Please press {CHOOSE_LABEL} first (or {CHANGE_FOLDER_LABEL} if you linked one).",
         "ws_blocked": "This folder doesn't match the plan yet. Choose another folder, change "
         f"the approach, or {HELP_BUTTON}.",
-        "ws_ready": "The workspace is ready. Press Build, or use Change folder.",
+        "ws_ready": f"The workspace is ready. Press Build, or use {CHANGE_FOLDER_LABEL}.",
         "ws_fallback": "Download mode is on. Download the ZIP or upload your folder.",
         "escalated": "This request was handed to a senior developer.",
     }

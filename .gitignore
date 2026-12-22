@@ -14,6 +14,9 @@ __pycache__/
 data/*.db
 data/*.db-*
 
+# The built CodeVision code index (fix B1): made at work, never committed
+src/data/da_code_index/
+
 # Windows folder settings file
 desktop.ini
 
@@ -25,3 +28,11 @@ logs/
 
 # Usage guard state, machine-specific (Phase A)
 ops/state/
+
+# The chief's live notepad: machine-only, never in git (Phase A fix 6).
+# A fresh copy comes from ops/STATUS.template.md; the tick keeps a backup in ops/state/.
+/STATUS.md
+# Per-laptop Claude Code settings (Ponytail trial, 13 Nov): never in git
+.claude/settings.local.json
+# CI test report from a local run with --junitxml (Fix CI-1)
+ci-junit.xml

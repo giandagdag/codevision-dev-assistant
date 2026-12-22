@@ -8,9 +8,11 @@ library, right object names, nothing on the protected list.
 """
 
 import re
-import sys
+from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 
+from agents.da_destructive import DESTRUCTIVE_ZONE, zone_key
+from agents.da_installed_packages import allowed
 from agents.da_understand_checks import (
     developer_message_problem,
     find_code,
@@ -27,6 +29,7 @@ from pydantic_classes.da_approach_models import (
     ApproachReply,
     ApproachState,
     ApproachVersion,
+    Clash,
     GateCheck,
     TestCaseReply,
     TestPlanReply,
@@ -67,9 +70,11 @@ def find_approach_problems(
     discovery: DiscoveryResult,
     answered_questions: set[str],
     call: str,
+    targets: list[str] | None = None,
 ) -> list[str]:
     """Every reason the reply cannot be used. An empty list means it is fine."""
     problems = _file_problems(reply, policy)
+    problems += _target_problems(reply, targets or [])
     problems += _needs_people_problems(reply)
     problems += _reuse_problems(reply, discovery)
     problems += _library_problems(reply, policy)
@@ -113,6 +118,36 @@ def _file_problems(reply: ApproachReply, policy: Policy) -> list[str]:
         if lower in seen:
             problems.append(f"{path} is listed more than once.")
         seen.add(lower)
+    return problems
+
+
+_SCOPE_MARKERS = (" is protected.", " is not in an allowed folder.")
+
+
+def scope_problem_paths(problems: list[str]) -> list[str]:
+    """The paths named in problems that are about scope (a protected file, or a path outside the
+    allowed folders). Plain code decides this, never the AI (Phase 10 spec, D-H)."""
+    found = []
+    for problem in problems:
+        for marker in _SCOPE_MARKERS:
+            if marker in problem:
+                found.append(problem.split(marker)[0])
+    return found
+
+
+def _target_problems(reply: ApproachReply, targets: list[str]) -> list[str]:
+    """Phase 9 (spec section 9): each confirmed target appears in the file plan as `modify`.
+    A target that a person must change (needs_people) is the one allowed exception."""
+    modified = {normalise_path(i.path).lower() for i in reply.files if i.action == "modify"}
+    people = {normalise_path(i.path).lower() for i in reply.needs_people}
+    problems = []
+    for target in targets:
+        lower = normalise_path(target).lower()
+        if lower not in modified and lower not in people:
+            problems.append(
+                f"{normalise_path(target)} is the program being enhanced. List it in files "
+                "with action modify."
+            )
     return problems
 
 
@@ -179,13 +214,11 @@ def library_name(name: str) -> str:
 
 
 def _library_problems(reply: ApproachReply, policy: Policy) -> list[str]:
-    approved = {library_name(name) for name in policy.approved_libraries}
-    allowed = approved | {name.lower() for name in sys.stdlib_module_names}
     return [
-        f"Library '{name}' is not in the Python standard library or on the approved list "
-        f"({', '.join(policy.approved_libraries)})."
+        f"Library '{name}' is not in the Python standard library or installed on the server."
         for name in reply.libraries
-        if library_name(name) not in allowed
+        # The top-level part decides: xml.etree.ElementTree is the standard library's xml.
+        if not allowed(name, policy)
     ]
 
 
@@ -201,14 +234,13 @@ def _design_choice_problems(
             f"There are {len(choices)} design choices. The limit is {policy.max_design_choices}."
         )
     seen: set[str] = set()
-    for choice in choices:
+    for number, choice in enumerate(choices, 1):
         key = question_key(choice.question)
+        # Named by number: the AI's own words are never echoed to the screen (G7, R2).
         if key in seen:
-            problems.append(f'The design question "{choice.question}" is asked twice.')
+            problems.append(f"Design question {number} is asked twice.")
         elif key in answered:
-            problems.append(
-                f'The design question "{choice.question}" was already answered. Do not ask again.'
-            )
+            problems.append(f"Design question {number} was already answered. Do not ask again.")
         seen.add(key)
     return problems
 
@@ -224,21 +256,23 @@ def _code_problems(reply: ApproachReply) -> list[str]:
         code = find_code(text)
         if code is not None:
             problems.append(
-                f'The reply contains code: "{code[:60]}". Describe the change in plain words '
+                "The reply contains code. Describe the change in plain words "
                 "only, and do not start a line with def, class, import or from ... import."
             )
     return problems
 
 
 def _reply_texts(reply: ApproachReply) -> list[str]:
-    texts = [reply.summary, *reply.libraries]
+    # The uncut text counts too: code must not hide in the part that was cut off (G7).
+    texts = [reply.summary, *reply.libraries, *reply.full_text.values()]
     for item in reply.files:
         texts += [item.path, item.purpose]
     for item in reply.needs_people:
         texts += [item.path, item.reason]
     texts += [item.reason for item in reply.reuse_decisions]
     for choice in reply.design_choices:
-        texts += [choice.question, choice.impact, *choice.options]
+        texts += [choice.question, choice.impact, *choice.options, *choice.labels]
+        texts += list(choice.full_text.values())
     return texts
 
 
@@ -262,7 +296,7 @@ def normalise_reply_paths(reply: ApproachReply) -> ApproachReply:
 
 
 def compute_warnings(
-    reply: ApproachReply, policy: Policy, discovery: DiscoveryResult
+    reply: ApproachReply, policy: Policy, discovery: DiscoveryResult, destructive: bool = False
 ) -> tuple[list[str], list[str]]:
     """The warnings and the flag-for-review zones touched. Warnings never refuse a plan."""
     warnings: list[str] = []
@@ -288,6 +322,29 @@ def compute_warnings(
             warnings.append(
                 f"Touches {zone.name}. A named senior becomes a required reviewer at the "
                 "pull request."
+            )
+    # G30 Y6: the shared agent list, when a zone covers it.
+    list_file = normalise_path(policy.agent_list_file).lower()
+    if policy.agent_standard_on and any(
+        normalise_path(i.path).lower() == list_file and i.action == "modify" for i in reply.files
+    ) and any(matches_any(list_file, z.path_patterns) for z in policy.flag_review_zones):
+        warnings.append("Changes the shared agent list. A senior reviews it.")
+    # Fix G5 P5: destructive data work is its own zone, whatever the paths are. Added here even if
+    # a pinned rulebook has no such zone entry.
+    if destructive and DESTRUCTIVE_ZONE not in {zone_key(zone) for zone in zones}:
+        zones.append(DESTRUCTIVE_ZONE)
+        warnings.append(
+            f"Touches {DESTRUCTIVE_ZONE}. A named senior becomes a required reviewer at the "
+            "pull request."
+        )
+    # Phase 9 (spec section 7): a caller found by impact inside a zone adds that zone, warning only.
+    impact_rows = discovery.impact.rows if discovery.impact else []
+    for name in dict.fromkeys(row.zone for row in impact_rows if row.zone):
+        if name not in zones:
+            zones.append(name)
+            warnings.append(
+                f"Touches {name}: a caller is in this zone. A named senior becomes a required "
+                "reviewer at the pull request."
             )
     return warnings, zones
 
@@ -352,6 +409,70 @@ def _case_problems(
     return problems
 
 
+# --- G23 U5: a design decision must agree with the accepted criteria ---
+
+# The marker for #175: approach versions saved before this moment are skipped by U5.
+G23_LIVE_FROM = datetime(2026, 12, 19, tzinfo=UTC)
+_ALL_RESULTS = re.compile(r"for all failures|every failure|always print|all errors", re.I)
+_CAPS_RESULT = re.compile(r"\b[A-Z]{2,}(?: [A-Z]{2,})*\b")
+_QUOTE = re.compile(r"'([^']+)'|\"([^\"]+)\"")
+
+
+def _decision_result(text: str) -> str:
+    """The result a decision names: the first quoted text, else a run of CAPITAL words."""
+    quoted = _QUOTE.search(text)
+    if quoted:
+        return (quoted.group(1) or quoted.group(2)).strip()
+    caps = _CAPS_RESULT.search(text)
+    return caps.group() if caps else ""
+
+
+def decision_conflicts(record: RequestRecord, approach: ApproachVersion | None) -> list[str]:
+    """One plain sentence per clash: see `decision_clashes`."""
+    return [clash.sentence for clash in decision_clashes(record, approach)]
+
+
+def decision_clashes(record: RequestRecord, approach: ApproachVersion | None) -> list[Clash]:
+    """One clash per accepted failure criterion whose quoted result differs from the result a
+    "for all failures" style decision names. Plain code, no AI. Decisions are numbered
+    DD-1.. over the Understand decisions first, then the Approach ones.
+    Approved by Gian on #175 (Option B): a request whose approach version was saved before G23
+    went live (or has no saved date) is never checked, so an old request is not blocked."""
+    created = getattr(approach, "created_at", None)
+    if created is None or created < G23_LIVE_FROM:
+        return []
+    # Approach decisions are DD-1.. on every other screen; the Understand ones get their own label
+    labelled = [(f"Understand decision {n}", d) for n, d in enumerate(record.decisions, 1)]
+    labelled += [(f"DD-{n}", d) for n, d in enumerate(approach.decisions if approach else [], 1)]
+    approach_labels = {label for label, _d in labelled if label.startswith("DD-")}
+    found = []
+    for label, d in labelled:
+        # the trigger words may sit in the question; the result is read from the choice only
+        covers_all = _ALL_RESULTS.search(f"{d.question} {d.choice}")
+        result = _decision_result(d.choice) if covers_all else ""
+        if not result:
+            continue
+        for criterion in record.acceptance_criteria:
+            quoted = _QUOTE.search(criterion.then)
+            if criterion.kind != "failure" or not quoted:
+                continue
+            expected = (quoted.group(1) or quoted.group(2)).strip()
+            if expected.lower().rstrip(".") != result.lower().rstrip("."):
+                found.append(
+                    Clash(
+                        decision_label=label,
+                        decision_text=d.choice,
+                        criterion_id=criterion.id,
+                        from_approach=label in approach_labels,
+                        sentence=(
+                            f"{label} says every failure prints {result}, but "
+                            f"{criterion.id} expects '{expected}'."
+                        ),
+                    )
+                )
+    return found
+
+
 # --- typed text (spec section 1, rule G7) ---
 
 
@@ -403,12 +524,21 @@ def compute_gate(
     state: ApproachState | None,
     plan: TestPlanVersion | None,
     confirmed_round_record_version: int | None = None,
+    net_accepted: bool = False,
+    kept_round_covers_request: bool = False,
 ) -> list[GateCheck]:
     """The 4 checks. A false check carries a plain sentence saying why.
 
+    Phase 9 (spec section 9): for an enhance or fix request, check 4 also needs the safety net
+    accepted for this record version (`net_accepted`). A new-program request ignores it.
+
     `confirmed_round_record_version` is the request version the confirmed Discover round was
     built from (N2). None means the caller has no such round to compare, so only the round
-    numbers are checked."""
+    numbers are checked.
+
+    `kept_round_covers_request` (Fix G28, #192 item 2): a `discover_skipped` audit row links the
+    version of that round to this request version (only criteria changed), so the kept round is
+    not "built from an older version"."""
     checks = []
     ok = approach is not None and approach.record_version == request_version
     checks.append(
@@ -426,6 +556,7 @@ def compute_gate(
     stale_record = (
         confirmed_round_record_version is not None
         and confirmed_round_record_version != request_version
+        and not kept_round_covers_request
     )
     checks.append(
         GateCheck(
@@ -457,6 +588,8 @@ def compute_gate(
         )
     )
     reason = _plan_problem(record, state, plan)
+    if not reason and record is not None and record.kind != "new" and not net_accepted:
+        reason = "The safety net has not been accepted for this version of the request."
     checks.append(
         GateCheck(
             name=GATE_NAMES[3],

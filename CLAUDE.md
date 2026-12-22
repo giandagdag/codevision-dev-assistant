@@ -24,7 +24,15 @@ Gian is an experienced bank programmer (hostcentric background) but new to Pytho
 5. Build in small steps on a `phase-N` branch (for example `phase-2b`), each step with tests.
 6. When done, run the tests, ruff and the smoke check, then ask the `code-reviewer` subagent.
 7. Fix findings. Maximum 3 review rounds, then stop and report to Gian.
-8. Commit and push to the phase branch. Gian signs off by merging into `main` himself.
+8. Commit and push to the phase branch. The chief merges the green PR into `main`; Gian
+   signs off a version he tested with a `work-ok-<date>` tag.
+9. Current phase holds the fix in progress and at most the 2 most recently merged fixes, one short line each. Older history lives in STATUS.md, the specs and the PRs; delete it from here.
+
+## Quick fix lane
+Only when Gian's own words say "quick fix". Allowed: screen only (layout, style, label, button
+place); no callbacks, saved data, logic, prompts or agents; at most 3 files. Skip the spec and
+plan review; still run tests, ruff, the smoke check and one code-review round, on a branch with
+a PR. Goes beyond that, or unsure? Tell Gian why and use the full steps above.
 
 ## Stop rules (never loop)
 Stop, push the work so far to the phase branch, and tell Gian what you need when:
@@ -37,6 +45,8 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
 - Surgical changes: touch only what the step needs. Mention unrelated problems, don't fix them.
 - Checkable goals: every step says how to prove it is done, usually a test.
 - Find the cause first: when something fails, explain why before changing code.
+- Plugin rules (for example Ponytail) never override this file or the spec. No `shortcut:`
+  comments: deferrals go to `specs/parked-items.md`.
 - Quiet runner: run `pytest`, `ruff` and `git status|diff|log` as `python ops/quiet.py <command>`
   (short summary, full output in `logs/quiet/`). A hook does this for you in workers.
 - End every reply with what you skipped, and the risks.
@@ -45,20 +55,11 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-Phase A: Automation foundation. Spec: `specs/phase-a-automation.md` v1.0. Plan: `specs/phase-a-plan.md`. Branch `phase-a` (Phase 6 is merged into `main`).
-(Phase 6 and its fixes batch are done; their specs stay in `specs/`.)
-
-Phases 4 onwards were redesigned on 31 Oct 2026 (LLM writes 100% of the code, built-in testing,
-laptop workspace). Source of truth: `specs/redesign-2026-10-31.md`.
-
-| # | Phase | # | Phase |
-|---|---|---|---|
-| 0 | Foundations | 6 | Build + test loop |
-| 1 | Rulebook core | 7 | Independent Tester |
-| 2 | Understand | 8 | Refine (3 lanes, edit protection) |
-| 3 | Discover | 9 | Enhance existing program |
-| 4 | Approach | 10 | Review my code, Handoff, Escalations inbox |
-| 5 | Workspace | 11 | Admin console and health metrics |
+- Fix G32 (sign-in follow-ups): merged, PR #215.
+- Fix G33 (read AI replies that think out loud): merged, PR #209.
+- Fix G29 (interim login): merged, PR #202.
+"Review my code" (10b in the spec) comes later.
+Phases 10 (Handoff, Escalations inbox) and 11 (Admin console) are in `specs/redesign-2026-10-31.md`.
 
 ## Technical rules
 - Python 3.14 only, inside `.venv`. Never use Python 3.15 features.
@@ -79,6 +80,6 @@ laptop workspace). Source of truth: `specs/redesign-2026-10-31.md`.
 - No real UOB code, data, names, or internal addresses. Use made-up examples only.
 - No secrets in code, logs, or tests. Secrets only live in `.env`, which Git ignores.
 - Tests never call a real AI or the internet. Use the `fake` provider or mocks.
-- Push only to `phase-N`, `auto/phase-N` or setup branches on `origin`, plus `auto/phases-7-10`
-  (only the chief merges into it, never into `main`). Never push to `main`, never force-push.
+- Push only to `phase-N`, `auto/phase-N` or setup branches on `origin`. `main` changes only through a
+  green PR (only the chief merges, with the helper). Never push to `main`, never force-push.
 - Never commit `.env`, database files (`*.db`), keys or tokens.

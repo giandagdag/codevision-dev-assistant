@@ -1,0 +1,21 @@
+"""Who may open the Admin console (spec section 3, work fact WF-2).
+
+Fix G29: the Admin list file `da_admins.json` decides. While the file is missing, DA_ADMIN_IDS is
+the fallback. A bad file means nobody is Admin. Case is ignored.
+"""
+
+from agents.da_admin_list import load_admin_list
+from configs.da_config import Settings
+
+NOT_ADMIN_MESSAGE = "This page is for the CodeVision core team."
+
+
+def is_admin(settings: Settings, user_id: str) -> bool:
+    if not user_id or not user_id.strip():
+        return False
+    user_id = user_id.strip()
+    admins = load_admin_list(settings)
+    if admins.from_file:  # the file exists: it alone decides, even when it is bad (empty list)
+        return user_id.upper() in admins.lan_ids
+    # File missing: DA_ADMIN_IDS; case ignored, because sign-in LAN IDs are always in capitals.
+    return user_id.upper() in (admin.strip().upper() for admin in settings.admin_ids)
