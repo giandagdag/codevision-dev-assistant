@@ -1,10 +1,10 @@
 """PreToolUse hook (workers only): the "Never" list from the chief rule, as code.
 
 Permission rules cannot look inside a path or a branch, so this checks the real command:
-no push to `main`/`master` or the integration branch, no force or delete push, no hard reset or
-branch delete, no `gh` write calls (merging goes through chief_tick's merge helper, which checks
-the base branch), no touching `.env`, no deleting files outside `logs/` and `ops/state/`, and no
-editing the guard itself (`ops/`, `.claude/`, `ops/state/usage.json`).
+no push to `main`/`master` (or the old `auto/phases-7-10`), no force or delete push, no hard
+reset or branch delete, no `gh` write calls (merging goes through chief_tick's merge helper, which
+checks the base branch), no touching `.env`, no deleting files outside `logs/` and `ops/state/`,
+and no editing the guard itself (`ops/`, `.claude/`, `ops/state/usage.json`).
 
 This is best-effort defence in depth, not a sandbox: a determined program can still find a way.
 This repo is private on a free GitHub plan, so there is NO branch protection: this hook, the

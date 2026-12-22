@@ -24,7 +24,8 @@ Gian is an experienced bank programmer (hostcentric background) but new to Pytho
 5. Build in small steps on a `phase-N` branch (for example `phase-2b`), each step with tests.
 6. When done, run the tests, ruff and the smoke check, then ask the `code-reviewer` subagent.
 7. Fix findings. Maximum 3 review rounds, then stop and report to Gian.
-8. Commit and push to the phase branch. Gian signs off by merging into `main` himself.
+8. Commit and push to the phase branch. The chief merges the green PR into `main`; Gian
+   signs off a version he tested with a `work-ok-<date>` tag.
 9. Current phase holds the fix in progress and at most the 2 most recently merged fixes, one short line each. Older history lives in STATUS.md, the specs and the PRs; delete it from here.
 
 ## Quick fix lane
@@ -79,6 +80,6 @@ Phases 10 (Handoff, Escalations inbox) and 11 (Admin console) are in `specs/rede
 - No real UOB code, data, names, or internal addresses. Use made-up examples only.
 - No secrets in code, logs, or tests. Secrets only live in `.env`, which Git ignores.
 - Tests never call a real AI or the internet. Use the `fake` provider or mocks.
-- Push only to `phase-N`, `auto/phase-N` or setup branches on `origin`, plus `auto/phases-7-10`
-  (only the chief merges into it, never into `main`). Never push to `main`, never force-push.
+- Push only to `phase-N`, `auto/phase-N` or setup branches on `origin`. `main` changes only through a
+  green PR (only the chief merges, with the helper). Never push to `main`, never force-push.
 - Never commit `.env`, database files (`*.db`), keys or tokens.

@@ -96,8 +96,7 @@ fix 3 is pulled there (Phase 9 starts from it).
 **The stall alarm** (`ops/stall.py`, run by `ops/chief_tick.py` on a tick that ends `idle`). The team
 is stalled, first match wins, when:
 1. STATUS.md has no `- Next:` line, or more than one: "no valid Next line".
-2. `Next: none`, no open `needs-gian` issue, and the final PR (`auto/phases-7-10` into `main`) is not
-   open: "nothing to do, but the job is not finished".
+2. `Next: none`, no open `needs-gian` issue: "nothing to do, but the job is not finished".
 3. A finished worker left commits that `origin` lacks: "unpushed commits on auto/phase-N". This one
    is checked even while a `needs-gian` issue is open.
 
@@ -249,7 +248,7 @@ does not sit in MSGW waiting for you.
 
 | # | The team does by itself | Was a question like |
 |---|---|---|
-| SO-1 | Branch out of date, cannot switch, PR conflict: merge `auto/phases-7-10` in and resolve | #36, #48 |
+| SO-1 | Branch out of date, cannot switch, PR conflict: merge `origin/main` in and resolve | #36, #48 |
 | SO-2 | One step stuck after 2 tries: park it, keep building the rest, tell you (`gian-later`) | #51 |
 | SO-3 | Phase too big for one run: continue on the same spec | #31 |
 | SO-4 | Finish the approved scope now, Should fix items included | #33 |
@@ -331,16 +330,18 @@ work laptop). You get a phone notification and answer in a comment. The chief re
 **Branch protection is not available** (private repo on the free GitHub plan), so GitHub itself
 will not refuse a push or merge into `main`. Only your own rules and tools do. The safety net is:
 1. **The safety hook** (`ops/safety_hook.py`): checks every command a worker runs.
-2. **The deny list** (`ops/worker_settings.json`): no push or merge to `main`, no force push, no
+2. **The deny list** (`ops/worker_settings.json`): no push to `main`, no `gh pr merge`, no force push, no
    `git remote add / set-url / remove`, no `.env`, no deleting outside `logs/` and `ops/state/`.
 3. **The ZIP backup of `main`** (see "Before the first unattended run").
-4. **The merge helper** only merges into `auto/phases-7-10`, and only when the check is green.
+4. **The merge helper** only merges a PR into `main`, and only when the check is green.
 
 What to do once:
 1. **Agents use your own GitHub login** (`gh auth login`; your decision, 6 Nov: no bot account).
    They have your rights, including admin on this repo, so the three items above matter.
 2. **Create the labels** `needs-gian` and `needs-work-test` in the repo (Issues, Labels).
-3. **Create the branch `auto/phases-7-10`** from `main` (the chief merges phase PRs into it).
+3. **One long-lived branch: `main`** (Phase A fix 17, 22 Dec). The chief merges green PRs into it.
+   A version Gian tested at work gets a tag `work-ok-<date>`; to go back, download that tag's ZIP.
+   Until 22 Dec this branch was `auto/phases-7-10`; older text below and in `specs/` still names it.
 
 ## Honest limits of the safety hook
 `ops/safety_hook.py` is best-effort. A worker can run Python (`.venv` python is allowed because it
@@ -348,15 +349,15 @@ must run pytest), and a program can build a forbidden path from pieces. With no 
 available, nothing on GitHub catches that. So the ZIP backup of `main` is not optional: take it
 before the first unattended run, and again before each A-P4 round. Also check at A-P1 that the
 permission layer accepts the quiet runner's rewritten command (it uses an absolute path).
-Spec AC-5 ("a merge into `main` is refused by GitHub") therefore cannot be met on this plan; the
-hook, the deny list and the merge helper refuse it instead.
+The hook and the deny list refuse a direct push to `main`; the merge helper refuses a PR that is
+not green.
 
 ## Laptop power (O3)
 Settings, System, Power: set "sleep" to Never while plugged in, during the hours the team works.
 
 ## Checks (GitHub Action)
 `.github/workflows/ci.yml` runs pytest, ruff and the smoke check (Python 3.14, fake AI, no secrets)
-on every push to `auto/**` and `phase-*`, and on pull requests into `auto/phases-7-10` and `main`.
+on every push to `auto/**` and `phase-*`, and on pull requests into `main`.
 The chief's merge helper only merges when this check is green, and it still refuses when a PR has
 no checks.
 It has not run on GitHub yet: its first run is the push of branch `phase-a`. Look at the Actions
@@ -371,10 +372,9 @@ Do these once, in this order:
    folder, so a `git pull`, `git switch` or file edit under them breaks their work. For your own
    reading or testing, use a second clone in another folder. Pull `main` only when the team is stopped.
 3. **If a bad merge happens, revert it, do not delete history.**
-   - A bad merge into `auto/phases-7-10`: on GitHub open the merged pull request, press **Revert**,
+   - A bad merge into `main`: on GitHub open the merged pull request, press **Revert**,
      and merge the revert pull request it creates. Or on the laptop (team stopped):
-     `git switch auto/phases-7-10`, `git revert -m 1 <merge commit id>`, `git push`.
+     `git switch main`, `git pull`, `git revert -m 1 <merge commit id>`, `git push`.
      Find the id with `git log --merges --oneline`.
-   - A bad merge into `main` (you merged it): the same, through a revert pull request.
    - Never force-push. If everything is lost, unzip the backup from step 1 into a new folder.
-4. Confirm the labels and the `auto/phases-7-10` branch exist (O2 above), then follow the pilot list.
+4. Confirm the labels exist (O2 above), then follow the pilot list.

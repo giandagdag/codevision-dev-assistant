@@ -133,7 +133,7 @@ def reason(text: str, finished: Callable[[], bool], unpushed: tuple[str, int] | 
     """Why the team is stalled, or None. Call it only when the tick came out `idle`.
 
     First match wins. `finished()` says whether the team is waiting for Gian on purpose (an open
-    `needs-gian` issue) or the final PR is open; it is asked only when needed.
+    `needs-gian` issue); it is asked only when needed.
     """
     found = next_lines(text)
     if len(found) != 1:

@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STATUS_FILE = ROOT / "STATUS.md"
 TEMPLATE_FILE = ROOT / "ops" / "STATUS.template.md"  # fix 6: STATUS.md is not in git
 FALLBACK_STATUS = "# STATUS\n\n## Where we are\n- Next: none\n\n## Log\n"
-MERGE_BASE = "auto/phases-7-10"
+MERGE_BASE = "main"  # Phase A fix 17: one long-lived branch (was auto/phases-7-10)
 LABELS = ("needs-gian", "needs-work-test", "gian-later")  # fix 7: gian-later never blocks
 GUARD_BLIND_TITLE = "guard blind: usage cannot be read"
 GREEN = {"SUCCESS", "NEUTRAL", "SKIPPED"}
@@ -116,7 +116,7 @@ def open_gian_issue(title: str, body: str, label: str, gh: Gh = run_gh) -> str |
 # ---- merging (AC-5, code side) ----
 
 def merge_pr(number: int, gh: Gh = run_gh) -> None:
-    """Merge a PR only into `auto/phases-7-10` and only when every check is green."""
+    """Merge a PR only into `main` and only when every check is green."""
     info = json.loads(gh(["pr", "view", str(number), "--json", "baseRefName,statusCheckRollup"]))
     if info.get("baseRefName") != MERGE_BASE:
         raise MergeRefused(
@@ -138,13 +138,13 @@ PR_HEAD_PREFIXES = ("phase-", "auto/phase-", "upgrade-")
 
 
 def open_pr(head: str, title: str, body_file: str, gh: Gh = run_gh) -> str:
-    """Open a PR from `head` into `auto/phases-7-10` and return its address.
+    """Open a PR from `head` into `main` and return its address.
 
     Workers may not run `gh` themselves (dont-ask mode), so this command does it for them, with
     the same kind of checks `merge_pr` has. Every check runs before anything is written. A PR that
     is already open for the head is not opened twice: re-running is safe.
     """
-    if head in ("main", MERGE_BASE) or not head.startswith(PR_HEAD_PREFIXES):
+    if head == MERGE_BASE or not head.startswith(PR_HEAD_PREFIXES):
         raise MergeRefused(f"head {head!r} is not a fix branch (it must start with "
                            f"{', '.join(PR_HEAD_PREFIXES)})")
     logs = (ROOT / "logs").resolve()  # ROOT is read now, so tests can point it at a tmp folder
@@ -615,24 +615,20 @@ def heal_running_line(status_file: Path, now: float) -> None:
 
 # ---- the stall alarm (Phase A fix 3, F1) ----
 
-FINAL_PR = ["pr", "list", "--base", "main", "--head", MERGE_BASE, "--state", "open",
-            "--json", "number", "--limit", "5"]
 STALL_HELP = {
     stall.NO_NEXT: "STATUS.md must have exactly one `- Next:` line. Set it with "
                    "`chief_tick.py next \"...\"`.",
-    stall.NOT_FINISHED: "STATUS.md says `Next: none`, no `needs-gian` issue is open and the "
-                        "final PR (auto/phases-7-10 into main) is not open. Decide the next step.",
+    stall.NOT_FINISHED: "STATUS.md says `Next: none`, and no `needs-gian` issue is open. "
+                        "Decide the next step, or set `idle: <why>`.",
 }
 
 
 def _job_finished(gh: Gh) -> bool:
-    """True when the team waits for Gian on purpose or the final PR is open (not a stall)."""
+    """True when the team waits for Gian on purpose (not a stall)."""
     asked = json.loads(gh(["issue", "list", "--label", "needs-gian", "--state", "open",
                            "--json", "title", "--limit", "100"]) or "[]")
     # Our own "Team stalled" issue is the alarm, not a question: it must not hide the stall.
-    if any(not stall.is_stall_title(str(x.get("title", ""))) for x in asked):
-        return True
-    return bool(json.loads(gh(FINAL_PR) or "[]"))
+    return any(not stall.is_stall_title(str(x.get("title", ""))) for x in asked)
 
 
 def stall_alarm(status_file: Path, gh: Gh, git: stall.Git, now: float, as_of: str) -> None:

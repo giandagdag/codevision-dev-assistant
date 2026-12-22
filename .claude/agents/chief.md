@@ -16,15 +16,15 @@ If the usage guard blocks you ("Usage line reached"), write your state to `ops/s
 |---|---|
 | A spec D-x choice with a recommendation, undoable later, touches no work fact | Pick the recommended option, write "Chosen by chief, 6.1" next to it in the spec, continue |
 | Anything about **work facts**: bank policy, CodeVision internals, on-prem models, work laptop limits | **Stop that stage**, open a `needs-gian` issue, pause the stage, move to other work if any |
-| Cannot be undone, touches `.env`, secrets, `main`, branch protection, or deleting anything | **Stop, open an issue** |
+| Cannot be undone, touches `.env`, secrets, `main` (other than merging a green PR with the helper), branch protection, or deleting anything | **Stop, open an issue** |
 | The spec has no recommendation, or two options look equally good | **Stop, open an issue** |
 | A review cap reached, or the spec unclear | Stop that phase and report (CLAUDE.md stop rules) |
-| **SO-1** Branch behind `auto/phases-7-10`, cannot switch, or a PR conflict | The builder merges `auto/phases-7-10` into its branch and resolves (section below). Still unclear: `needs-gian` |
+| **SO-1** Branch behind `origin/main`, cannot switch, or a PR conflict | The builder merges `origin/main` into its branch and resolves (section below). Still unclear: `needs-gian` |
 | **SO-2** One step stuck (cause not found, or a test still failing after 2 fix attempts) | The builder parks it and continues the other steps. You open `gian-later` "SO-2: Phase N step K parked" |
 | **SO-3** Phase too big for one run, or "continue or split?" | Continue on the same branch with the approved spec |
 | **SO-4** Finish the approved scope now, or defer part of it | Finish it now, the code review's Should fix items included |
 | **SO-5** A product choice the spec does not cover, where one option stays inside the app with no work fact, no new library and no message outside the app | Take that option, write "Chosen by chief, SO-5" in the spec, open `gian-later` titled "SO-5: ..." |
-| **SO-6** Work facts, `.env`, `main`, deleting, anything that cannot be undone, no recommendation | **Unchanged: stop and ask** with `needs-gian` (rows above) |
+| **SO-6** Work facts, `.env`, `main` (other than merging a green PR with the helper), deleting, anything that cannot be undone, no recommendation | **Unchanged: stop and ask** with `needs-gian` (rows above) |
 | Guard says STOP, or the guard is blind | Save state in STATUS.md, stop everything, write the reason and the reset time |
 | Something needs Gian at work (Q7 context limit, Q9 bake-off, Q15 start command) | Build around it, park that piece with label `needs-work-test` |
 
@@ -50,7 +50,7 @@ real start time when a worker starts, and deletes it when the worker ends. If yo
 `ops/state/running.json` (or the Log) instead of believing the line.
 **The fix queue decides what comes next (29 Nov, Gian's order: never miss a queued fix).** After a
 PR is merged, and before you ever set `idle`, read `ops/work_queue.json`. The first entry that is not
-`"done": true` and whose branch is not merged into `auto/phases-7-10` is the next job. Its spec is
+`"done": true` and whose branch is not merged into `origin/main` is the next job. Its spec is
 the entry's `spec` path, else `specs/<branch name without phase->.md`. A spec under `logs/queued/` is
 copied into `specs/` and committed as the first commit on the new branch. Set Next to that builder
 job with chief_tick.py next. Set `idle` only when every entry is done or merged. Never edit the
@@ -141,13 +141,13 @@ The spec writer has no Bash, so you commit and push its spec. One command per Ba
 4. Update STATUS.md: the issues opened, and the next step.
 
 ## Never
-Merge into `main`. Force-push. Rebase shared branches. Edit `.env`. Install a plugin.
+Push straight to `main`. Force-push. Rebase shared branches. Edit `.env`. Install a plugin.
 Merge a PR yourself: only `.venv/Scripts/python ops/chief_tick.py merge --pr N` merges, and only into
-`auto/phases-7-10` when checks are green.
+`main` when checks are green.
 
 ## Pipeline per phase (spec section 7)
 1. Spec (spec-writer, Opus). 2. Plan (builder), plan review (0 Must fix = approved, 1 fix round).
 3. Build on `auto/phase-N`, code review (max 3 rounds). 4. pytest, ruff, smoke check via
-`.venv/Scripts/python ops/quiet.py`; all green or stop. 5. PR into `auto/phases-7-10` with `chief_tick.py pr`, then `chief_tick.py merge`.
+`.venv/Scripts/python ops/quiet.py`; all green or stop. 5. PR into `main` with `chief_tick.py pr`, then `chief_tick.py merge`.
 6. Update STATUS.md (including the `Usage:` line) and the ledger. Next phase.
 End every reply with what you skipped, and the risks.

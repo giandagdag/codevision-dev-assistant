@@ -61,7 +61,7 @@ def test_claude_md_is_under_the_size_budget_and_has_the_auto_branch_rule():
     raw = (ROOT / "CLAUDE.md").read_bytes()
     assert len(raw) <= 6000
     text = raw.decode("utf-8")
-    assert "auto/phase-N" in text and "auto/phases-7-10" in text
+    assert "auto/phase-N" in text and "Never push to `main`" in text
     assert "only the chief merges" in text
     assert "ops/quiet.py" in text
 

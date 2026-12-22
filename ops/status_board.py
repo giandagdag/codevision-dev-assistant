@@ -26,7 +26,7 @@ import work_queue
 ROOT = Path(__file__).resolve().parent.parent
 TITLE = "🤖 Team status"
 LABEL = "team-status"
-MERGE_BASE = "auto/phases-7-10"
+MERGE_BASE = "main"
 # Fix 5e (13 Nov): Phase 11 is built in three parts before Phase 10 (on hold), so the board
 # follows that order. A part is named like its branch and commits (auto/phase-11a,
 # "Phase 11a step 3").

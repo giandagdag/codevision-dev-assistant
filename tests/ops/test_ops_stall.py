@@ -191,10 +191,11 @@ def test_our_own_stall_issue_does_not_hide_a_case_2_stall(tmp_path):
     assert stall.read_stall() is None  # a real question is open: waiting on purpose
 
 
-def test_next_none_with_the_final_pr_open_is_finished_not_stalled(tmp_path):
+def test_an_open_pr_no_longer_hides_a_next_none_stall(tmp_path):  # A17: there is no final PR now
     f, gh = idle_status(tmp_path), FakeGh(prs=[41])
-    assert tick(f, gh, FakeGit()) == "idle"
-    assert gh.created() == [] and stall.read_stall() is None
+    tick(f, gh, FakeGit())
+    assert stall.read_stall() == stall.NOT_FINISHED
+    assert not [a for a in gh.calls if a[:2] == ["pr", "list"]]
 
 
 def test_next_none_with_nothing_open_is_a_stall(tmp_path):
@@ -226,7 +227,7 @@ def test_the_note_goes_when_the_cause_is_gone_and_the_tick_never_closes_the_issu
     tick(f, gh, FakeGit())
     assert stall.read_stall()
     idle_status(tmp_path, "- Next: none")  # a valid Next line returns
-    gh2 = FakeGh(prs=[41])
+    gh2 = FakeGh(open_titles=["Q: which model?"])
     tick(f, gh2, FakeGit())
     assert stall.read_stall() is None
     assert all(a[:2] != ["issue", "close"] for a in gh.calls + gh2.calls)
@@ -241,7 +242,7 @@ def test_the_note_goes_when_the_tick_finds_work(tmp_path):
 
 
 def test_a_pushed_branch_is_no_longer_a_stall(tmp_path):
-    f, gh = idle_status(tmp_path), FakeGh(prs=[41])
+    f, gh = idle_status(tmp_path), FakeGh(open_titles=["Q: which model?"])
     stall.remember_unpushed("auto/phase-8")
     tick(f, gh, FakeGit({"auto/phase-8": 0}))
     assert stall.read_stall() is None and stall.current_unpushed(FakeGit()) is None

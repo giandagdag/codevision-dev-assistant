@@ -7,7 +7,7 @@ on:
   push:
     branches: ["auto/**", "phase-*"]
   pull_request:
-    branches: ["auto/phases-7-10", "main"]
+    branches: ["main"]
 
 permissions:
   contents: read

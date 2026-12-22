@@ -5,7 +5,7 @@ whole queue that has ended normally, plus how far the running entry is.
 
 The list lives in `ops/work_queue.json`. Claude chat or Gian edit it; the builder never does (guard
 files). Both copies are read: the working folder (where the chat adds new fixes, often before they
-are committed) and `origin/auto/phases-7-10` (a newer pushed list). The copy with MORE entries wins,
+are committed) and `origin/main` (a newer pushed list). The copy with MORE entries wins,
 the working folder on a tie (29 Nov: the board said "12 of 12 done" from the old pushed copy while
 the laptop's list had 20 entries and two still to build). Entries are only added, never removed.
 

@@ -53,7 +53,7 @@ def test_a15_1_opens_the_pr_into_the_merge_base(repo):
     gh = PrGh()
     out = c.open_pr(HEAD, "A15 title", "logs/pr-body.md", gh)
     assert out == "https://example.invalid/pull/8"
-    assert gh.writes() == [["pr", "create", "--base", "auto/phases-7-10", "--head", HEAD,
+    assert gh.writes() == [["pr", "create", "--base", "main", "--head", HEAD,
                             "--title", "A15 title", "--body-file",
                             str((repo / "logs" / "pr-body.md").resolve())]]
 

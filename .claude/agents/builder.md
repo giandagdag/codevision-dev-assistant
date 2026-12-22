@@ -39,7 +39,7 @@ turn ends the process ends and takes a background reviewer with it. Start `plan-
 - STATUS.md is not in git (fix 6). Never add or commit it.
 
 ## Opening the PR (Phase A fix 15)
-- New branch: cut it from the newest `origin/auto/phases-7-10` (run `git fetch origin` first), never from a local copy that may be days old (19 Dec: A15 was cut from a 13 Dec base).
+- New branch: cut it from the newest `origin/main` (run `git fetch origin` first), never from a local copy that may be days old (19 Dec: A15 was cut from a 13 Dec base).
 - When the build, code review and full test batches are done and pushed, write the PR body to `logs/pr-body-<branch>.md` (use `-` for `/` in the file name), then open the PR with one plain line:
   `.venv/Scripts/python ops/chief_tick.py pr --head <branch> --title "<title>" --body-file logs/pr-body-<branch>.md`
 - Never run `gh pr create` yourself: it is refused in dont-ask mode. If `pr` prints `Refused: ...`, open a `needs-gian` issue with that text. `already open: <url>` means the PR exists: carry on.
@@ -56,8 +56,8 @@ turn ends the process ends and takes a background reviewer with it. Start `plan-
   spec (no severity column = High): build the other steps, then stop before code review and write
   "stopped before code review" and why in the worker note (the chief asks Gian with `needs-gian`).
   A parked Medium or lower step goes into the PR body as a known gap.
-- **SO-1** Branch behind `auto/phases-7-10`, cannot switch, or a merge conflict: merge
-  `auto/phases-7-10` into your branch. Conflicts in `docs/`, `specs/`, `tests/`, `ops/` text or plan
+- **SO-1** Branch behind `origin/main`, cannot switch, or a merge conflict: merge
+  `origin/main` (after `git fetch origin`; the local `main` may be old) into your branch. Conflicts in `docs/`, `specs/`, `tests/`, `ops/` text or plan
   files: resolve, keeping both sides. Conflicts in `src/` logic: resolve only when one side clearly
   contains the other, then run the full tests. Still unclear: stop and say so in the worker note.
 - **SO-3** Too big for one run: continue on the same branch, never split. **SO-4** Finish the approved

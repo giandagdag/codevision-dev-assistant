@@ -35,7 +35,7 @@ You did not write this code. Do not trust the builder's summary. Check everythin
 ## Test runs (Gian, 17 Dec)
 Applies from Fix G24 on. On any earlier fix, run the tests as before.
 - Do not run the full suite. The builder runs the 5 full-test batches before asking you and writes each batch's pass, fail and skip counts in the plan. Check those counts are there for this round and show 0 fails, or that each fail is named with a reason. Counts missing, or a fail with no reason: Must fix.
-- Run yourself only the tests that touch this change: the test files the branch added or changed, and the test files that use a changed `src/` module (Grep for the module name in `tests/`). List the changed files with `git diff --name-only auto/phases-7-10...HEAD`.
+- Run yourself only the tests that touch this change: the test files the branch added or changed, and the test files that use a changed `src/` module (Grep for the module name in `tests/`). List the changed files with `git diff --name-only origin/main...HEAD`.
 - In round 2 or 3, run only the tests for files changed since your last round.
 - Always run `ruff check .` yourself. CI still runs the full suite on the PR.
 

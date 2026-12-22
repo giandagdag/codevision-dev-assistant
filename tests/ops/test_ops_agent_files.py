@@ -34,7 +34,7 @@ def test_chief_has_every_row_of_the_decision_rule_and_the_never_list():
                 "`.env`", "no recommendation", "equally good", "2 fix attempts",
                 "Guard says STOP", "Never assume"):
         assert row in text or row.replace("no recommendation", "has no recommendation") in text
-    for never in ("Merge into `main`", "Force-push", "Rebase shared branches", "Edit `.env`",
+    for never in ("Push straight to `main`", "Force-push", "Rebase shared branches", "Edit `.env`",
                   "Install a plugin"):
         assert never in text
 
@@ -103,7 +103,7 @@ def test_code_reviewer_runs_only_the_tests_for_the_change():
     # Gian, 17 Dec: the builder already ran the 5 full batches; the reviewer checks their counts.
     _, text = front("code-reviewer")
     for need in ("## Test runs", "from Fix G24 on", "Do not run the full suite",
-                 "git diff --name-only auto/phases-7-10...HEAD", "Counts missing",
+                 "git diff --name-only origin/main...HEAD", "Counts missing",
                  "ruff check ."):
         assert need in text
 

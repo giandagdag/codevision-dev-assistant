@@ -156,15 +156,15 @@ def pr(base, checks):
 GREEN = [{"name": "tests", "conclusion": "SUCCESS"}]
 
 
-def test_merge_into_the_integration_branch_with_green_checks_works():
-    gh = FakeGh(pr=pr("auto/phases-7-10", GREEN))
+def test_merge_into_main_with_green_checks_works():
+    gh = FakeGh(pr=pr("main", GREEN))
     c.merge_pr(7, gh)
     assert gh.merged() == [["pr", "merge", "7", "--merge"]]
 
 
-def test_merge_into_main_is_refused_before_anything_is_merged():
-    gh = FakeGh(pr=pr("main", GREEN))
-    with pytest.raises(c.MergeRefused, match="only merges into auto/phases-7-10"):
+def test_merge_into_another_branch_is_refused_before_anything_is_merged():
+    gh = FakeGh(pr=pr("auto/phases-7-10", GREEN))
+    with pytest.raises(c.MergeRefused, match="only merges into main"):
         c.merge_pr(7, gh)
     assert gh.merged() == []
 
@@ -174,7 +174,7 @@ def test_merge_into_main_is_refused_before_anything_is_merged():
     GREEN + [{"name": "lint", "conclusion": "FAILURE"}],
 ])
 def test_merge_refused_when_checks_are_missing_red_or_pending(checks):
-    gh = FakeGh(pr=pr("auto/phases-7-10", checks))
+    gh = FakeGh(pr=pr("main", checks))
     with pytest.raises(c.MergeRefused):
         c.merge_pr(7, gh)
     assert gh.merged() == []
@@ -211,9 +211,9 @@ def test_real_launcher_sets_the_worker_variable(monkeypatch):
 
 
 def test_main_refuses_a_bad_merge_with_a_plain_message(capsys):
-    gh = FakeGh(pr=pr("main", GREEN))
+    gh = FakeGh(pr=pr("auto/phases-7-10", GREEN))
     assert c.main(["merge", "--pr", "7"], gh) == 1
-    assert "Refused: PR 7 targets main, and the chief only merges" in capsys.readouterr().err
+    assert "Refused: PR 7 targets auto/phases-7-10, and the chief" in capsys.readouterr().err
     assert gh.merged() == []
 
 

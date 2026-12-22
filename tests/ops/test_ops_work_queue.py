@@ -5,7 +5,7 @@ import json
 import status_board as sb
 import work_queue as wq
 
-BASE = "auto/phases-7-10"
+BASE = "main"
 QUEUE = {
     "title": "Fix queue",
     "items": [
