@@ -346,7 +346,7 @@ def test_launch_starts_one_named_worker_and_writes_a_ledger_line(status_file, is
                           lambda: usage(), FakeGh(), launcher, status_file, NOW, ok_hooks)
     assert out == "ran" and seen == ["spec-writer"]
     row = (isolated / "ledger.csv").read_text(encoding="utf-8").splitlines()[1]
-    assert ",7,spec,opus," in row  # NOW is in 2027, after the fix 5c Fable offer ended
+    assert ",7,spec,claude-opus-5-6," in row  # NOW is in 2027, after the fix 5c Fable offer ended
 
 
 # ---- Phase A fix 5: Fable for the judging agents from Thu 12 Nov 19:00 SGT ----
@@ -364,7 +364,7 @@ def test_fix5_fable_starts_at_the_thursday_reset_for_the_judging_agents_only():
 def test_fix5e_the_builder_forces_opus_on_its_reviewers():
     for now in (c.FABLE_FROM - 1, c.FABLE_FROM, c.FABLE_UNTIL):
         env = c.worker_env("builder", {}, "linux", lambda p: False, now=now)
-        assert env["CLAUDE_CODE_SUBAGENT_MODEL"] == "opus"
+        assert env["CLAUDE_CODE_SUBAGENT_MODEL"] == "claude-opus-5-6"
         assert env["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"] == "1"
     chief = c.worker_env("chief", {}, "linux", lambda p: False, now=c.FABLE_FROM)
     assert "CLAUDE_CODE_SUBAGENT_MODEL" not in chief
@@ -431,7 +431,7 @@ def test_a_crash_while_reading_usage_after_the_run_does_not_lose_the_ledger_line
 def test_launch_command_line_passes_the_agent_and_its_model():
     cmd = c.worker_command("go", "spec-writer", c.AGENT_MODELS["spec-writer"])
     assert cmd[cmd.index("--agent") + 1] == "spec-writer"
-    assert cmd[cmd.index("--model") + 1] == "opus"
+    assert cmd[cmd.index("--model") + 1] == "claude-opus-5-6"
 
 
 # ---- A-P1 fixes (Gian, 6 Nov): see why a worker stopped ----
@@ -559,7 +559,7 @@ def test_quick_fix_review_runs_on_sonnet_and_full_fixes_keep_opus():
     assert quick["CLAUDE_CODE_SUBAGENT_MODEL"] == "sonnet"
     assert quick["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"] == "1"
     full = c.worker_env("builder", {}, "linux", lambda p: False)
-    assert full["CLAUDE_CODE_SUBAGENT_MODEL"] == "opus"
+    assert full["CLAUDE_CODE_SUBAGENT_MODEL"] == "claude-opus-5-6"
     chief = c.worker_env("chief", {}, "linux", lambda p: False, quick=True)
     assert "CLAUDE_CODE_SUBAGENT_MODEL" not in chief
 
@@ -578,7 +578,7 @@ def test_real_launcher_picks_the_review_model_from_the_prompt(monkeypatch):
     monkeypatch.setattr(c.subprocess, "run", fake_run)
     c.real_launcher("Gian: quick fix, rename the Export label", "builder")
     c.real_launcher("builder continue Phase G24 from step 1", "builder")
-    assert seen == ["sonnet", "opus"]
+    assert seen == ["sonnet", "claude-opus-5-6"]
 
 
 def test_real_launcher_uses_the_worker_env(monkeypatch):
@@ -602,11 +602,11 @@ def test_fix5c_fable_ends_with_the_launch_offer_and_the_fable_bar():
     assert c.FABLE_UNTIL == 1794888000.0  # 17 Nov 2026 12:00 SGT = 04:00 UTC
     assert c.model_for("spec-writer", inside, fable_bar=None) == "fable"  # unknown: date rules
     assert c.model_for("spec-writer", inside, fable_bar=89.0) == "fable"
-    assert c.model_for("spec-writer", inside, fable_bar=90.0) == "opus"  # bar nearly full
-    assert c.model_for("code-reviewer", inside, fable_bar=0.0) == "opus"  # fix 5e
+    assert c.model_for("spec-writer", inside, fable_bar=90.0) == "claude-opus-5-6"  # bar full
+    assert c.model_for("code-reviewer", inside, fable_bar=0.0) == "claude-opus-5-6"  # fix 5e
     for agent in c.AGENT_MODELS:  # offer over: every agent back to its own model
         assert c.model_for(agent, c.FABLE_UNTIL, fable_bar=0.0) == c.AGENT_MODELS[agent]
-    assert c.model_for("builder", inside, fable_bar=0.0) == "sonnet"  # fix 5d
+    assert c.model_for("builder", inside, fable_bar=0.0) == "claude-opus-5-6"  # Opus 5.6 (22 Dec)
 
 
 def test_fix5c_fable_bar_is_read_from_the_raw_usage_reading(tmp_path):

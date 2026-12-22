@@ -5,8 +5,9 @@ from pathlib import Path
 import pytest
 
 AGENTS = Path(__file__).resolve().parents[2] / ".claude" / "agents"
-EXPECTED = {"chief": "sonnet", "spec-writer": "opus", "builder": "sonnet",
-            "status-digest": "haiku", "plan-reviewer": "opus", "code-reviewer": "opus"}
+EXPECTED = {"chief": "sonnet", "spec-writer": "claude-opus-5-6", "builder": "claude-opus-5-6",
+            "status-digest": "haiku", "plan-reviewer": "claude-opus-5-6",
+            "code-reviewer": "claude-opus-5-6"}
 
 
 def front(name):

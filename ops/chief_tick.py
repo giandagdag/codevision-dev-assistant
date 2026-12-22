@@ -38,8 +38,9 @@ LABELS = ("needs-gian", "needs-work-test", "gian-later")  # fix 7: gian-later ne
 GUARD_BLIND_TITLE = "guard blind: usage cannot be read"
 GREEN = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 HOOKS_BROKEN_TITLE = "hooks cannot start: no worker was launched"
-AGENT_MODELS = {"chief": "sonnet", "spec-writer": "opus", "builder": "sonnet",
-                "status-digest": "haiku", "plan-reviewer": "opus", "code-reviewer": "opus"}
+AGENT_MODELS = {"chief": "sonnet", "spec-writer": "claude-opus-5-6", "builder": "claude-opus-5-6",
+                "status-digest": "haiku", "plan-reviewer": "claude-opus-5-6",
+                "code-reviewer": "claude-opus-5-6"}
 # Phase A fix 5 (Gian, 10 Nov): from the weekly reset on Thu 12 Nov 19:00 SGT, the agents that
 # judge (spec writing and the two reviews) run on Fable.
 # Fix 5c (Gian, 12 Nov): the builder runs on Fable too, but only inside the Fable 5.2 launch offer
@@ -412,7 +413,10 @@ def _tick(reader, gh, launcher, status_file, now, preflight, alive, killer, git=
     tick goes on, so the chief wakes up and acts on the result.
     """
     now = time.time() if now is None else now
-    if check_queue(reader, status_file, now, alive, killer, git) == "busy":
+    queue = check_queue(reader, status_file, now, alive, killer, git)
+    if git is not None:  # watchers on: a stale Next must not show WAITING while the team works
+        _fix_stale_next_safely(status_file, gh, now)
+    if queue == "busy":
         return "busy"
     heal_running_line(status_file, now)
     usage = usage_guard.get_usage(reader, now=now)
@@ -511,9 +515,42 @@ def _close_answered(number: int, status_file: Path, gh: Gh) -> None:
         return
     gh(["issue", "comment", str(number), "--body", CLOSED_BY_TICK])
     gh(["issue", "close", str(number)])
-    if note is not None and mentions:
-        agent = note.get("agent", "worker")
-        status.set_next(status_file, f"check the {agent} result (answer to #{number} acted on)")
+    _fix_stale_next(status_file, gh)  # A16 N2: one rule for both orders of closing
+
+
+def _fix_stale_next_safely(status_file: Path, gh: Gh, now: float) -> None:
+    """A16 N3: a gh problem is logged once and never stops the tick."""
+    try:
+        _fix_stale_next(status_file, gh, now)
+    except Exception as problem:  # noqa: BLE001 - housekeeping, never a stop
+        status_board.log_failure(problem, now)
+
+
+def _fix_stale_next(status_file: Path, gh: Gh, now: float | None = None) -> bool:
+    """Phase A fix 16, N1: rewrite a `Next:` line that waits for Gian on questions all closed.
+
+    19 Dec (#183, #187, #188): the chief closed the issues but left "wait for Gian on #N", so the
+    board said WAITING FOR YOU while the builder worked. If any named issue is still open, the
+    line is right and stays. Returns True when the line was rewritten.
+    """
+    text = status_file.read_text(encoding="utf-8")
+    found = stall.next_lines(text)
+    if len(found) != 1 or "wait for gian" not in found[0].lower():
+        return False
+    named = list(dict.fromkeys(int(n) for n in re.findall(r"#(\d+)", found[0])))
+    if not named or set(named) & answers.open_issue_numbers(gh):
+        return False
+    refs = ", ".join(f"#{n}" for n in named)
+    note = _read_note(running_path()) if running_path().exists() else None
+    if note is not None:
+        new = f"check the {note.get('agent', 'worker')} result ({refs} closed)"
+    else:
+        new = f"decide the next step ({refs} answered and closed)"
+    status.set_next(status_file, new)
+    stamp = usage_guard.format_sgt(time.time() if now is None else now)
+    status.add_log(status_file, f"{stamp}: Next rewritten: "
+                                f"waited on closed {refs}")
+    return True
 
 
 def _marks(status_file: Path, gh: Gh):
