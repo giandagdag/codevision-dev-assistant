@@ -28,8 +28,8 @@ from agents.da_guidance import guidance_block
 from agents.da_llm_client import LLMClient, LLMClientError, LLMReply, get_llm_client
 from agents.da_problem_kinds import problem_kinds
 from agents.da_rejected_reply_log import write_rejected_reply
+from agents.da_reply_reader import NOT_JSON, pick_json
 from agents.da_understand_advice import prompt_lines as advice_prompt_lines
-from agents.da_understand_agent import strip_think_block
 from agents.da_understand_rules import exception_prompt_lines
 from configs.da_config import Settings
 from da_logging import get_logger
@@ -67,14 +67,12 @@ SCRIPT_MODEL = "fake-approach-script"
 MAX_ATTEMPTS = 2
 
 _PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
-_FENCED_REPLY = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 # A hit line in the prompt: "[3] path :: symbol (kind)".
 _HIT_LINE = re.compile(r"^\[(\d+)\] (\S+) :: (.*?) \(\w+\)$", re.MULTILINE)
 # A target line of the enhance section: "- Target (list it in files with action modify): path".
 _TARGET_LINE = re.compile(
     r"^- Target \(list it in files with action modify\): (\S+)$", re.MULTILINE
 )
-NOT_JSON = object()
 
 CALL_RULES: dict[str, str] = {
     PROPOSE: "This is the first plan. Ask a design choice only when the developer must decide.",
@@ -396,7 +394,7 @@ def parse_reply(
     text: str, context: ApproachContext, call: str, answered: set[str]
 ) -> tuple[ApproachReply | None, list[str]]:
     """Read the reply text as JSON in the agreed shape, then run the app checks."""
-    data = load_json(text)
+    data = load_json(text, _approach_check, "approach", context.record.request_id)
     if data is NOT_JSON:
         return None, ["The reply was not valid JSON. Reply with JSON only."]
     try:
@@ -410,19 +408,15 @@ def parse_reply(
     )
 
 
-def load_json(text: str):
-    """Trim, remove a whole-reply code fence and a leading think block, and parse. The reply as
-    it is comes first, so a value that happens to contain a closing think tag is never cut."""
-    for candidate in (text, strip_think_block(text)):
-        candidate = candidate.strip()
-        fenced = _FENCED_REPLY.match(candidate)
-        if fenced:
-            candidate = fenced.group(1)
-        try:
-            return json.loads(candidate)
-        except json.JSONDecodeError:
-            continue
-    return NOT_JSON
+def _approach_check(data) -> None:
+    ApproachReply.model_validate(cut_reply(data))
+
+
+def load_json(text: str, check=None, step: str = "", request_id: str = ""):
+    """Parse the reply (G33: the first candidate that parses and passes check, see
+    da_reply_reader.pick_json). The reply as it is comes first, so a value that happens to
+    contain a closing think tag is never cut. NOT_JSON if nothing parses."""
+    return pick_json(text, check, step, request_id)
 
 
 def retry_note(problems: list[str], was_cut_text: bool = False) -> str:

@@ -590,6 +590,23 @@ def test_clean_code_reply_removes_think_blocks_and_one_whole_fence():
     assert checks.clean_code_reply("  \n ") == ""
 
 
+def test_clean_code_reply_takes_the_last_fence_after_reasoning():
+    text = "Let me think.\n```python\nold = 0\n```\nBetter:\n```python\nx = 1\n```\nDone."
+    assert checks.clean_code_reply(text) == "x = 1\n"
+    assert checks.clean_code_reply("Here:\n```python\nx = 1\n```") == "x = 1\n"
+
+
+def test_clean_code_reply_reads_a_fence_with_text_after_it():
+    # the judge (da_code_judge.py:49) reads a reply that starts with a fence this way
+    assert checks.clean_code_reply('```json\n{"a": 1}\n```\nHope that helps.') == '{"a": 1}\n'
+
+
+def test_clean_code_reply_leaves_edit_blocks_next_to_a_fence_alone():
+    text = "Note:\n```\nx\n```\n<<<<<<< FIND\na\n=======\nb\n>>>>>>> REPLACE"
+    assert [e.find for e in checks.parse_edit_blocks(text)] == ["a"]
+    assert checks.clean_code_reply(text).startswith("Note:")
+
+
 def test_parse_edit_blocks_reads_every_block_and_allows_an_empty_replacement():
     reply = (
         "Here you go:\n"

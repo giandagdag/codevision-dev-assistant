@@ -1,13 +1,10 @@
 """B2 S7d: "Proceed with these assumptions". One AI call writes one assumption per open decision,
 each with a Given, When, Then. The AI only suggests: the app checks the reply and saves it."""
 
-import json
-import re
-
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from agents.da_llm_client import LLMClient, LLMClientError
-from agents.da_understand_agent import strip_think_block
+from agents.da_reply_reader import pick_json
 from pydantic_classes.da_request_record_models import (
     AcceptanceCriterion,
     AssumedCase,
@@ -45,7 +42,8 @@ def ask_assumptions(
         text = client.complete(prompt).text
     except LLMClientError as error:
         raise AssumeError(f"{ASSUME_FAILED} ({error})") from error
-    data = _load(text) or _load(strip_think_block(text))
+    # G33: the first candidate (see da_reply_reader) whose assumptions all pass the shape check.
+    data = pick_json(text, _Assumptions.model_validate, "assumptions", record.request_id)
     try:
         cases = [AssumedCase.model_validate(item) for item in (data or {}).get("assumptions", [])]
     except (ValidationError, AttributeError, TypeError) as error:
@@ -55,13 +53,10 @@ def ask_assumptions(
     return cases
 
 
-def _load(text: str) -> dict | None:
-    fenced = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text.strip(), re.DOTALL)
-    try:
-        data = json.loads(fenced.group(1) if fenced else text.strip())
-    except json.JSONDecodeError:
-        return None
-    return data if isinstance(data, dict) else None
+class _Assumptions(BaseModel):
+    """The reply shape the check needs: an assumptions key whose items are all valid."""
+
+    assumptions: list[AssumedCase]
 
 
 def criteria_for(record: RequestRecord, cases: list[AssumedCase]) -> list[AcceptanceCriterion]:
