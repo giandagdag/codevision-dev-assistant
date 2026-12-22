@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from agents.da_admin_audit import add_admin_event
-from agents.da_admin_list import is_on_admin_list, is_valid_lan_id
+from agents.da_admin_list import is_on_admin_list, is_valid_lan_id, load_admin_list
 from configs.da_config import Settings
 from db_table_functions.da_db import open_db, to_db_time
 from db_table_functions.db_tbl_da_accounts import (
@@ -36,6 +36,8 @@ SINGAPORE = timezone(timedelta(hours=8), "SGT")
 
 PENDING, ACTIVE, REJECTED, DISABLED = "pending", "active", "rejected", "disabled"
 AUTO_ACTIVATED = "sign-in (Admin list)"  # decided_by of an account turned active at sign-in (G32)
+# decided_by of a pending account that only an Admin may approve (#214). The decision overwrites it.
+NEEDS_ADMIN = "an Admin must approve"
 
 # The same text for an unknown LAN ID and a wrong password (S-6). Never says which one was wrong.
 WRONG_MESSAGE = "That LAN ID or password is not right. {left} tries left before the account locks."
@@ -123,7 +125,11 @@ def request_account(
     code_ok = bool(settings.admin_setup_code) and hmac.compare_digest(
         setup_code.encode(), settings.admin_setup_code.encode()
     )
-    admin_now = code_ok and is_on_admin_list(settings, lan_id)
+    admins = load_admin_list(settings)
+    admin_now = code_ok and lan_id in admins.lan_ids
+    # #214: a listed LAN ID without the code must wait for an Admin, or anyone could skip the code.
+    # A list file that cannot be read cannot say "not listed", so it counts as listed.
+    waits_for = NEEDS_ADMIN if lan_id in admins.lan_ids or admins.error else ""
     with open_db(settings.db_path) as conn:
         existing = get_account(conn, lan_id)
         if get_account_by_email(conn, email) and (existing is None or existing["email"] != email):
@@ -138,7 +144,7 @@ def request_account(
             "password_hash": generate_password_hash(password),
             "status": ACTIVE if admin_now else PENDING, "reject_reason": "",
             "must_change_password": 0, "failed_count": 0, "locked_until": "",
-            "created_at": moment, "decided_by": "setup code" if admin_now else "",
+            "created_at": moment, "decided_by": "setup code" if admin_now else waits_for,
             "decided_at": moment if admin_now else "",
         }
         if existing is None:
@@ -192,10 +198,11 @@ def check_sign_in(
 
 
 def _turn_active_on_admin_list(settings: Settings, conn, row, moment: datetime) -> bool:
-    """G32 F1: a pending account on the Admin list, after a right password, turns active. Only the
-    pending status moves (rejected and disabled never do); a lost race changes nothing."""
+    """G32 F1: a pending account on the Admin list, after a right password, turns active, but only
+    if it asked while its LAN ID was not listed yet (#214). Only the pending status moves (rejected
+    and disabled never do); a lost race changes nothing."""
     lan_id = row["lan_id"]
-    if not is_on_admin_list(settings, lan_id):
+    if row["decided_by"] == NEEDS_ADMIN or not is_on_admin_list(settings, lan_id):
         return False
     changes = {"status": ACTIVE, "reject_reason": "", "decided_by": AUTO_ACTIVATED,
                "decided_at": to_db_time(moment)}

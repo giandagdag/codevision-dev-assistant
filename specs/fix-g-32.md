@@ -65,6 +65,11 @@ in the plan), full pytest, ruff, smoke check, screenshots. Commit subjects "G32 
 **Gian's choice (21 Dec): auto-activate.** He was told this skips the setup-code check (someone who
 requested with an Admin's LAN ID before `da_admins.json` existed would become Admin) and accepted it.
 
+**Gian's choice (22 Dec, #214, option A):** auto-activate only for requests made while the LAN ID was
+not on the Admin list yet. A request without the right setup code from a LAN ID that is already
+listed stays pending until an Admin approves it. Requests saved before G32 count as made before the
+list. This narrows F1 and G32-5 below.
+
 | # | Piece |
 |---|---|
 | F1 | At sign-in, an account with status **pending** whose LAN ID is on the Admin list (`is_on_admin_list`) and whose password is right turns **active** and signs in as Admin. The password check comes first: a wrong password changes nothing and shows today's message |

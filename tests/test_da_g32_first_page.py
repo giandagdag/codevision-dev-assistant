@@ -34,11 +34,11 @@ def open_in_fresh_process(tmp_path, db_path, make_settings, published_rulebook, 
     # Also for this process: the account request below writes to the audit file in that folder.
     monkeypatch.setenv("DA_CODE_INDEX_DIR", str(tmp_path / "index"))
     admins = tmp_path / "da_admins.json"
-    admins.write_text(json.dumps([{"lan_id": "ADM001", "name": "Ada Min"}]), encoding="utf-8")
-    da_accounts.request_account(  # pending; being on the Admin list makes it active at sign-in
+    da_accounts.request_account(  # asked before the list exists, so it turns active at sign-in
         make_settings(admins_file=admins), "ADM001", "Ada Min", "adm001@uobgroup.com", GOOD, GOOD,
         now=NOW,
     )  # fmt: skip
+    admins.write_text(json.dumps([{"lan_id": "ADM001", "name": "Ada Min"}]), encoding="utf-8")
     # Drop every DA_ value of this computer, then set only the test's own.
     env = {name: value for name, value in os.environ.items() if not name.startswith("DA_")}
     env |= {

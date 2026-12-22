@@ -615,10 +615,14 @@ pill shows the step (`e_find` to `s_accepted`).
 
 ## Sign-in setup (G29, G32)
 
-- Create `da_admins.json` before the first account request. An account that asks before the file
-  exists stays pending; if its LAN ID is on the list when it next signs in with the right password,
-  it turns active as Admin (audit `account_auto_activated`). Without the file, `DA_ADMIN_IDS` is
-  the Admin list.
+- Create `da_admins.json` before the first account request. Set `DA_ADMIN_SETUP_CODE` in `.env` as
+  well: the first Admin needs that code, because no other Admin can approve the request yet.
+- An account that asks while its LAN ID is not on the list stays pending. If the LAN ID is on the
+  list when it next signs in with the right password, it turns active as Admin (audit
+  `account_auto_activated`).
+- An account that asks when its LAN ID is already on the list, without the right setup code, stays
+  pending until an Admin approves it.
+- Without the file, `DA_ADMIN_IDS` is the Admin list.
 
 ## How Phase 11a works
 
