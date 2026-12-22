@@ -88,7 +88,7 @@ def test_wrong_password_message_and_form_token_required(make_settings):
 
     wrong = sign_in(client, password="wrong password!").text
     assert "That LAN ID or password is not right. 4 tries left before the account locks." in wrong
-    assert "Interim sign-in. Bank single sign-on (SSO) will replace it." in wrong
+    assert "Interim sign-in" not in wrong  # G34 C5: the line is gone
     assert "Forgot your password? Ask an Admin to reset it." in wrong
     assert "Request an account" in wrong and "aria-label" in wrong
     no_token = client.post("/login", data={"lan_id": "DEV001", "password": GOOD})

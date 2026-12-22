@@ -14,6 +14,7 @@ from agents.da_admin_audit import add_admin_event
 from configs.da_config import Settings
 from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_accounts import get_account
+from web.da_brand import CODEVISION_LOGO, UOB_LOGO, logo_image
 from web.da_sign_in import form_token, safe_next, start_session, token_is_good
 
 NAVY, BLUE, RED_TEXT = "#14284B", "#1F6FE0", "#B42318"
@@ -38,6 +39,12 @@ border-radius:6px;font-size:15px;cursor:pointer}} button{{cursor:pointer}}
 .note{{font-size:13px;color:#4A5568;margin-top:14px}}
 .box{{background:#FDECEA;color:{RED_TEXT};padding:10px;border-radius:6px;margin-bottom:12px;
 font-size:14px}} a{{color:{BLUE}}}
+.brand{{text-align:center;margin-bottom:20px;color:#4A5568}}
+.brand img{{display:block;margin:0 auto 4px;height:40px;max-width:100%;object-fit:contain}}
+.brand b{{display:block;font-size:20px;font-weight:800;color:{NAVY}}}
+.barred{{box-sizing:border-box;padding-top:60px}}
+.bar{{position:absolute;top:0;left:0;right:0;height:60px;box-sizing:border-box;padding:0 16px;
+background:#fff;display:flex;align-items:center;justify-content:flex-end}} .bar img{{height:28px}}
 """
 
 SHOW_HIDE = """<script>
@@ -46,9 +53,18 @@ f.type=s?'text':'password';b.textContent=s?'Hide':'Show';}</script>"""
 
 
 def _page(title: str, body: str) -> str:
+    """One sign-in page. The logos are inside the page (G34), so nobody needs a session for them."""
+    codevision, uob = logo_image(CODEVISION_LOGO), logo_image(UOB_LOGO)
+    name = f"<img src='{codevision}' alt='CodeVision'>" if codevision else "<b>CODEVISION</b>"
+    # The body keeps 60px free for the bar, so the card is never under it.
+    body_tag, bar = "<body>", ""
+    if uob:
+        body_tag = "<body class='barred'>"
+        bar = f"<header class='bar'><img src='{uob}' alt='UOB'></header>"
     return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>{escape(title)}"
             f"</title><meta name='viewport' content='width=device-width,initial-scale=1'>"
-            f"<style>{STYLE}</style></head><body><main class='card'>{body}</main>{SHOW_HIDE}"
+            f"<style>{STYLE}</style></head>{body_tag}{bar}<main class='card'>"
+            f"<div class='brand'>{name}Developer Assistant</div>{body}</main>{SHOW_HIDE}"
             "</body></html>")
 
 
@@ -78,8 +94,7 @@ def login_page(message: str = "", lan_id: str = "", next_address: str = "") -> s
         + "<button class='main' type='submit'>Sign in</button></form>"
         "<p class='note'>New to the Developer Assistant? "
         "<a href='/request-account'>Request an account</a></p>"
-        "<p class='note'>Forgot your password? Ask an Admin to reset it.</p>"
-        "<p class='note'>Interim sign-in. Bank single sign-on (SSO) will replace it.</p>"))
+        "<p class='note'>Forgot your password? Ask an Admin to reset it.</p>"))
 
 
 def request_page(errors: dict[str, str] | None = None, values: dict[str, str] | None = None,
