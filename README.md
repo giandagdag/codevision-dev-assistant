@@ -613,6 +613,18 @@ pill shows the step (`e_find` to `s_accepted`).
   program, a tick list is shown at once with the Best match ticked (same result, one click less).
   The real-browser test 9-50 is written and skipped until a browser is available.
 
+## Sign-in setup (G29, G32)
+
+- Create `da_admins.json` before the first account request. Set `DA_ADMIN_SETUP_CODE` in `.env` as
+  well: the first Admin needs that code, because no other Admin can approve the request yet.
+- An account that asks while its LAN ID is not on the list stays pending. If the LAN ID is on the
+  list when it next signs in with the right password, it turns active as Admin (audit
+  `account_auto_activated`).
+- An account that asks when its LAN ID is already on the list, without the right setup code, stays
+  pending until an Admin approves it. The same goes for a request made while the file exists but
+  cannot be read.
+- Without the file, `DA_ADMIN_IDS` is the Admin list.
+
 ## How Phase 11a works
 
 Phase 11a is the first part of the **Admin console** (the `/admin` page, menu entry **Admin**).

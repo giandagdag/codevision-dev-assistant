@@ -3,6 +3,7 @@
 import dash_mantine_components as dmc
 
 from agents.da_account_cards import AccountCard
+from agents.da_accounts import AUTO_ACTIVATED
 from styles import da_styles
 
 ACCOUNT_BUTTON = "da-inbox-account-act"
@@ -28,6 +29,8 @@ def _card(card: AccountCard) -> dmc.Paper:
     if card.state != "pending":
         verb = "Approved" if card.state == "approved" else "Rejected"
         line = f"{verb} by {card.decided_by} on {card.decided_at}"
+        if card.decided_by == AUTO_ACTIVATED:  # G32 F2: nobody decided; say why it is active
+            line = "Turned active at sign-in: on the Admin list."
         if card.reason:
             line += f": {card.reason}"
         return _paper([head, dmc.Text(line, size="sm", c=da_styles.MUTED)])

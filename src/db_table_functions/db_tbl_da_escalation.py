@@ -159,6 +159,20 @@ def read_escalations(conn: sqlite3.Connection, request_id: str) -> list[Escalati
     return [_row_from_db(row) for row in rows]
 
 
+def read_newest_escalations(
+    conn: sqlite3.Connection, request_ids: list[str]
+) -> dict[str, EscalationRow]:
+    """The newest escalation of each request that has one, in one read. The ids go in as one JSON
+    list, because SQLite limits how many `?` one statement may have."""
+    rows = conn.execute(
+        "SELECT * FROM da_escalations WHERE escalation_id IN ("
+        " SELECT MAX(escalation_id) FROM da_escalations"
+        " WHERE request_id IN (SELECT value FROM json_each(?)) GROUP BY request_id)",
+        (json.dumps(request_ids),),
+    ).fetchall()
+    return {row["request_id"]: _row_from_db(row) for row in rows}
+
+
 def last_fired_count(
     conn: sqlite3.Connection,
     request_id: str,

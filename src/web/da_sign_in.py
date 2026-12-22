@@ -24,7 +24,7 @@ from db_table_functions.db_tbl_da_accounts import get_account
 
 # Addresses that work without a session. Everything else needs one (S-1). A test lists every Flask
 # rule and fails when a new one is neither here nor behind the guard.
-OPEN_PATHS = ("/login", "/request-account", "/logout")
+OPEN_PATHS = ("/login", "/request-account", "/logout", "/favicon.ico")
 # The change-password page needs a session (stricter than the spec's "its own form post"): a forced
 # change happens after sign-in, so the person already has one.
 CHANGE_PASSWORD_PATH = "/change-password"
@@ -80,7 +80,9 @@ def install_sign_in(server: Flask, settings: Settings) -> None:
     def guard():
         if da_current_user.SIGN_IN_OFF_FOR_TESTS or request.path in OPEN_PATHS:
             return None
-        if not session.get("lan_id") or _idle(settings):
+        if not session.get("lan_id"):
+            return _no_session()  # no clear: a side request must not wipe the form token (#204)
+        if _idle(settings):
             session.clear()
             return _no_session()
         if _is_page_open() and (message := _account_problem(settings)):

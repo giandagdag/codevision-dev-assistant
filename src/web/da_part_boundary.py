@@ -5,9 +5,14 @@ nothing is needed from CodeVision's `assets` folder. Dash draws any component wh
 browser global, so these two classes are all the Python side needs.
 """
 
+import sys
 from pathlib import Path
 
 from dash.development.base_component import Component
+
+# #205: Dash imports a component's namespace by its bare name while it draws. Give it this module,
+# never a second copy (src/web is on the path when the server file is started as a script).
+sys.modules["da_part_boundary"] = sys.modules[__name__]
 
 SCRIPT = Path(__file__).with_name("da_part_boundary.js").read_text(encoding="utf-8")
 
