@@ -294,3 +294,11 @@ to another answer while the call runs.
   Two pictures with made-up data: `docs/g36-full-list-1366.png` and `docs/g36-merge-1366.png`.
 - **Step 6 checks:** the f1, question popup, understand, g12, g13, g16, g17, g24, g25, g29 and g36 tests: 840 passed.
   After the scroll change (item 3), the card's browser tests again: all passed. Ruff clean.
+- **Full batches on 36aee4d (steps 1 to 6, 23 Dec):** `tests/ops` 735 passed; `test_da_a*` 928 passed, 1 skipped (one
+  Admin browser test needed its retry: `test_catalog_view_in_the_address`); `test_da_[b-f]*` 1068 passed, 2 xpassed;
+  `test_da_[g-q]*` 1707 passed, 1 skipped; `test_da_[r-s]*` 1107 passed (the G12 safety net is here);
+  `test_da_[t-z]*` 620 passed, 1 failed; `test_d[!a]*` 120 passed. The other two patterns of batch 5 match no file.
+  Ruff clean, smoke check passed.
+- **The one failure was from step 6 and is fixed:** `test_da_workspace_screen.py` counts the page's callbacks, and the
+  card added three. The count goes from 30 to 33, with a line that names them, as earlier fixes did. The file passes
+  when run again. The `test_da_fake_onprem_server.py` failure of the last run did not come back.
