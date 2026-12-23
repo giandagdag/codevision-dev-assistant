@@ -1845,8 +1845,8 @@ def bars_now() -> tuple[list, list]:
 
 
 # (lock name, button) of every job-starting button. One group = buttons that are always drawn
-# together (Fix G37 B5): Dash runs a callback only when all its items are on the page, and Re-check, Suggest
-# and a tab that is not open yet are not always there.
+# together (Fix G37 B5): Dash runs a callback only when all its items are on the page, and
+# Re-check, Suggest and a tab that is not open yet are not always there.
 LOCK_GROUPS = (
     (("delta", REBUILD_BTN), ("full", REBUILD_FULL_BTN), ("usebuild", BUILD_USE_BTN)),
     (("try", TRY_BTN),),

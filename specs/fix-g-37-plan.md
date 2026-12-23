@@ -237,4 +237,11 @@ question, PR.
   `da_admin_page.py`, one file more than the touch list, because the Overview redraw after a job reads it.
   No such box is drawn before step 4, so the list of waiting tabs is empty until then.
 - **Step 3 checks:** the new tests, the pins, the watcher, locked buttons, job bar, Admin gates and tab address
-  tests: 85 passed. Ruff clean.
+  tests: 85 passed. Builder's mistake: the step 3 commit (c63f38d) still had one comment line that was too long for ruff,
+  while this line said "Ruff clean". The next commit wraps that comment, and ruff is clean there.
+- **Full batches on c63f38d (steps 1 to 3, 23 Dec):** `tests/ops` 735 passed; `test_da_a*` 928 passed, 1 skipped;
+  `test_da_[b-f]*` 1068 passed, 2 xpassed; `test_da_[g-q]*` 1732 passed, 1 skipped; `test_da_[r-s]*` 1107 passed (the G12
+  safety net is here); `test_da_[t-z]*` with `test_d[!a]*` 741 passed. Total: 6311 passed, 2 skipped, 2 xpassed, 0
+  failed. Smoke check passed. After that only the comment above changed.
+- **Seen in the new log line** (made-up data, this laptop, cold start): the package list took 3.27 s of a 4.26 s open.
+  That fits the spec's code facts; Parts B and C take it out of the first open.
