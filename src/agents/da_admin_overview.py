@@ -28,7 +28,7 @@ from agents.da_admin_suggestions import suggestions
 from agents.da_admin_tag_cards import ai_cards
 from agents.da_llm_client import sampling_for
 from agents.da_safety_release import TITLE, StoppedRequest, list_stopped
-from agents.da_sandbox_python import test_python
+from agents.da_sandbox_python import python_if_known, test_python
 from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_build import ensure_build_tables
 from db_table_functions.db_tbl_da_escalation import list_escalations
@@ -321,10 +321,15 @@ def area_summaries(rulebook: Rulebook, open_unassigned: int) -> dict[str, str]:
     }
 
 
-def _tests_run_with(settings) -> str:
-    """Fix G3: the Python the sandbox will use and its version, or why it cannot be used."""
-    python = test_python(settings)
-    return python.error or python.label
+TESTS_RUN_WITH = "Tests run with"
+READING_PYTHON = "Reading the Python version..."
+
+
+def tests_run_with(settings, wait: bool = True) -> str:
+    """Fix G3: the Python the sandbox will use and its version, or why it cannot be used. Without
+    `wait`, a version that is not known yet gives READING_PYTHON (Fix G37 C3)."""
+    python = test_python(settings) if wait else python_if_known(settings)
+    return READING_PYTHON if python is None else python.error or python.label
 
 
 THINKING_LABEL = "AI thinks before answering"
@@ -337,9 +342,10 @@ def _thinking_text(settings) -> str:
     return f"{word}; temperature {temperature}, top_p {top_p}"
 
 
-def server_settings_view(settings) -> list[tuple[str, str]]:
+def server_settings_view(settings, wait: bool = True) -> list[tuple[str, str]]:
     """The read-only "Server settings" block of Repository and index (spec 11): .env name and the
-    value to show. The folder is only "set" or "not set": no path, no key, no secret."""
+    value to show. The folder is only "set" or "not set": no path, no key, no secret.
+    `wait`: see tests_run_with."""
     return [
         ("DA_SEARCH_PROVIDER", str(settings.search_provider)),
         ("DA_SEARCH_TOP_K", str(settings.search_top_k)),
@@ -348,7 +354,7 @@ def server_settings_view(settings) -> list[tuple[str, str]]:
         ("DA_SANDBOX_SOURCE_DIR", "set" if settings.sandbox_source_dir else "not set"),
         ("DA_CODEVISION_SRC", "set" if settings.codevision_src else "not set"),
         ("DA_CODEVISION_PYTHON", "set" if settings.codevision_python else "not set"),
-        ("Tests run with", _tests_run_with(settings)),
+        (TESTS_RUN_WITH, tests_run_with(settings, wait)),
         (THINKING_LABEL, _thinking_text(settings)),
         # URL and token are only "set" / "not set": never the value
         ("DA_SONAR_URL", "set" if settings.sonar_url else "not set"),

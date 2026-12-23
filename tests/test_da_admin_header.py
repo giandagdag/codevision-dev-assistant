@@ -5,6 +5,7 @@ from datetime import datetime
 import pytest
 
 from callbacks.screen_callbacks.da_admin_page_callbacks import admin_content, run_action
+from layouts.da_admin_address import TAB_KEYS
 from layouts.da_admin_common import header_version, version_pill
 from layouts.da_admin_page import ADMIN_PATH, EDITABLE_TABS, admin_page
 from tests.test_da_admin_page import all_text, walk
@@ -26,12 +27,13 @@ def test_the_header_shows_version_date_who_and_no_history_button(published_ruleb
 
 def test_no_tab_repeats_the_version(make_settings, published_rulebook):
     settings = make_settings(admin_ids=(ADMIN,), developer_id=ADMIN)
-    page = admin_content(settings, ADMIN_PATH)
-
-    panels = [c for c in walk(page) if type(c).__name__ == "TabsPanel"]
-    assert len(panels) == 9  # G29: the Users tab is the ninth
-    for panel in panels:
-        assert "Active rulebook" not in all_text(panel), panel.value
+    assert len(TAB_KEYS) == 9  # G29: the Users tab is the ninth
+    for key, tab in TAB_KEYS.items():  # G37: only the tab in the address is built
+        page = admin_content(settings, ADMIN_PATH, f"?tab={key}")
+        panels = {c.value: c for c in walk(page) if type(c).__name__ == "TabsPanel"}
+        assert len(panels) == 9
+        text = all_text(panels[tab])
+        assert "Opening..." not in text and "Active rulebook" not in text, tab
 
 
 def test_edit_is_a_quiet_text_link_with_a_pen(published_rulebook):

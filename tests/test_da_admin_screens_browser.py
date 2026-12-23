@@ -25,6 +25,7 @@ from db_table_functions.db_tbl_da_rulebook import save_new_version
 from layouts.da_admin_common import TAB_CAPABILITY, TAB_CODING
 from layouts.da_admin_page import ADMIN_PATH, ADMIN_TABS, EDITABLE_TABS
 from layouts.da_capability_map_view import MAP_PATH
+from tests.da_admin_live import wait_built
 from tests.da_browser import wait_for_map_ready, wait_for_tap_hook
 from web import da_home_web_server as server_module
 
@@ -87,7 +88,7 @@ def test_af20_sixteen_screenshots_are_saved(make_live_page, live):
     for number, (tab, label, _) in enumerate(ADMIN_TABS, start=1):
         page.get_by_role("tab", name=label, exact=True).click()
         body = page.locator(f"#adm-body-{tab}")
-        body.wait_for(timeout=15000)
+        wait_built(page, tab)  # G37: the first click builds the tab
         page.wait_for_timeout(500)
         stem = f"{number:02d}-{tab}"
         page.screenshot(path=str(OUT / f"{stem}-read.png"))
@@ -117,7 +118,7 @@ def test_ag16_fix2_screenshots_are_saved(make_live_page, live):
     page = make_live_page(live)
     page.set_viewport_size(VIEWPORT)
     page.get_by_role("tab", name=labels[TAB_CAPABILITY], exact=True).click()
-    page.locator(f"#adm-body-{TAB_CAPABILITY}").wait_for(timeout=15000)
+    wait_built(page, TAB_CAPABILITY)
     page.wait_for_timeout(500)
     page.screenshot(path=str(folder / "catalog-names.png"))
     box = page.get_by_placeholder("Search capability, program, person", exact=False)
@@ -129,7 +130,7 @@ def test_ag16_fix2_screenshots_are_saved(make_live_page, live):
     page.locator("#adm-rq-list").wait_for(timeout=15000)
     page.locator("#adm-queue").screenshot(path=str(folder / "queue.png"))
     page.get_by_role("tab", name=labels[TAB_CODING], exact=True).click()
-    page.locator(f"#adm-body-{TAB_CODING}").wait_for(timeout=15000)
+    wait_built(page, TAB_CODING)
     page.wait_for_timeout(500)
     page.screenshot(path=str(folder / "coding-sonar.png"), full_page=True)
     assert len(list(folder.glob("*.png"))) == 4
@@ -221,7 +222,7 @@ def test_g4_20_26_charter_review_queue_and_bulk_bar_pictures(make_live_page, liv
         page = make_live_page(live)  # a fresh page: the filter is kept, so it must start off
         page.set_viewport_size(size)
         page.get_by_role("tab", name=labels["charter"], exact=True).click()
-        page.locator("#adm-body-charter").wait_for(timeout=15000)
+        wait_built(page, "charter")
         page.wait_for_timeout(500)
         pairs = page.evaluate(PAIR_JS)
         assert len(pairs) >= 2
@@ -229,7 +230,7 @@ def test_g4_20_26_charter_review_queue_and_bulk_bar_pictures(make_live_page, liv
             assert abs(left - right) <= 120
         page.screenshot(path=str(folder / f"charter-{size['width']}.png"), full_page=True)
         page.get_by_role("tab", name=labels[TAB_CAPABILITY], exact=True).click()
-        page.locator(f"#adm-body-{TAB_CAPABILITY}").wait_for(timeout=15000)
+        wait_built(page, TAB_CAPABILITY)
         page.locator("#adm-cat-view").get_by_text("Review queue").click()
         page.locator("#adm-rq-list").wait_for(timeout=15000)
         page.get_by_text("AI scan", exact=True).click()  # a filter on

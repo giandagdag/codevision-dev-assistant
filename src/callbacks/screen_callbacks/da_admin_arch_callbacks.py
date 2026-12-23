@@ -1,7 +1,7 @@
 """Callbacks of the architecture report buttons (Upgrade I A2 to A4). Admin only. Thin: the work is
 in agents/da_arch_report.py."""
 
-from dash import ALL, Input, Output, State, ctx, dcc
+from dash import ALL, Input, Output, State, ctx, dcc, no_update
 from dash.exceptions import PreventUpdate
 
 from agents.da_access_denied import admin_or_refuse
@@ -36,6 +36,13 @@ def last_run_note(settings) -> str:
     return summary_line(latest_run(settings.db_path))
 
 
+def notes_to_show(newest: str, notes: list, triggered) -> list:
+    """The line of each report bar. A job that starts or ends (`triggered` is set) writes them all;
+    a tab that was just built only fills its own empty line, so a "started" note on another tab
+    stays (Fix G37 B5)."""
+    return [newest if triggered or not note else no_update for note in notes]
+
+
 def register_arch_callbacks(app) -> None:
     notes = Output({"type": ARCH_NOTE_TYPE, "where": ALL}, "children", allow_duplicate=True)
 
@@ -52,10 +59,10 @@ def register_arch_callbacks(app) -> None:
     @app.callback(
         Output({"type": ARCH_NOTE_TYPE, "where": ALL}, "children"),
         Input(DATA_VERSION_ID, "data"),
-        State({"type": ARCH_NOTE_TYPE, "where": ALL}, "id"),
+        State({"type": ARCH_NOTE_TYPE, "where": ALL}, "children"),
     )
-    def on_open_or_job_end(_data, ids):  # page open and every job end: show the newest run
-        return [last_run_note(get_admin_settings())] * len(ids)
+    def on_open_or_job_end(_data, notes):
+        return notes_to_show(last_run_note(get_admin_settings()), notes, ctx.triggered_id)
 
     @app.callback(
         Output(IMPACT_FILE_ID, "data", allow_duplicate=True),

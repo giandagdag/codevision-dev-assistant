@@ -6,6 +6,7 @@ tests call without Dash; the Dash wrappers at the bottom only read ids and value
 """
 
 import base64
+from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import replace
 from functools import lru_cache
@@ -53,8 +54,10 @@ from agents.da_admin_modules import (
 from agents.da_admin_overview import (
     MISSING_BACKUP_FILTER,
     REVIEW_QUEUE_FILTER,
+    TESTS_RUN_WITH,
     build_overview,
     server_settings_view,
+    tests_run_with,
 )
 from agents.da_admin_rebuild import running_since, start_rebuild
 from agents.da_admin_recheck import retry_one, start_recheck
@@ -88,6 +91,7 @@ from agents.da_admin_tag_cards import (
     reject_cards,
 )
 from agents.da_admin_tag_store import read_tags
+from agents.da_admin_timing import part, tab_log
 from agents.da_admin_watch import watch_step
 from agents.da_advice_decisions import accept_suggestion, dismiss_suggestion, key_of
 from agents.da_advice_suggestions import suggested_rules
@@ -211,7 +215,6 @@ from layouts.da_admin_job_bar import (
     BAR_CATALOG,
     BAR_QUEUE,
     JOB_STOP_TYPE,
-    LOCK_NAMES,
     job_bar,
     lock_id,
     lock_state,
@@ -246,6 +249,7 @@ from layouts.da_admin_page import (
     EXCLUSION_COLUMNS,
     GLOSSARY_COLUMNS,
     GOLDEN_COLUMNS,
+    GOTO_STORE_ID,
     GOTO_TYPE,
     HEADER_VERSION_ID,
     HEALTH_ID,
@@ -261,6 +265,7 @@ from layouts.da_admin_page import (
     MODULE_TABLE,
     MOVE_TYPE,
     NOTE_ID_NAME,
+    OPENING_TYPE,
     Q_APPLY,
     Q_APPLY_PATTERN,
     Q_APPROVE,
@@ -293,6 +298,7 @@ from layouts.da_admin_page import (
     WATCH_ID,
     WINDOW_ID,
     ZONE_COLUMNS,
+    _tab_content_body,
     admin_page,
     body_id,
     catalog_list,
@@ -334,6 +340,7 @@ from layouts.da_admin_queue_ids import (
     VIEW_QUEUE,
     queue_button_id,
 )
+from layouts.da_admin_repo_tab import PYTHON_LINE_ID, setting_text
 from layouts.da_admin_review_view import bulk_bar, empty_list
 from layouts.da_capability_map_view import MAP_PATH
 from layouts.da_inbox_page import INBOX_PATH
@@ -347,6 +354,7 @@ NO_RULEBOOK_MESSAGE = (
 )
 LOCATION_ID = "url"  # the same dcc.Location the home shell draws (spec D-B)
 DEV_WRAP_ID = "da-dev-wrap"
+OPENING_IDS = {"type": OPENING_TYPE, "tab": ALL}  # the boxes of the tabs not built yet (Fix G37)
 
 # The tables each tab owns. An emptied table has no cells on screen, so it must still be in the
 # form (otherwise removing the last row could never be saved).
@@ -408,20 +416,50 @@ def admin_content(
     if active is None:
         return html.Div(dmc.Text(NO_RULEBOOK_MESSAGE, c=da_styles.MUTED), style=da_styles.PAGE)
     tab, view = tab_and_view(search)
-    queue = queue_data(settings)
-    if view:
-        queue["review"] = {**(queue.get("review") or {}), "view": view}
-    return admin_page(
-        active,
-        build_timeline(settings.db_path),
-        cited_counts(settings.db_path),
-        queue,
-        build_overview(settings),
-        health_report(settings.db_path, WINDOW_ALL),
-        server_settings_view(settings),
-        fires_in(settings.db_path),
-        tab=tab,
-    )
+    with tab_log(tab):  # Fix G37 A1: one log line with the seconds of each part
+        data = _tab_data(settings, tab, view)
+        if tab == TAB_HISTORY:
+            with part("timeline"):
+                data["history_rows"] = build_timeline(settings.db_path)
+        return admin_page(active, tab=tab, only=tab, **data)
+
+
+def _tab_data(settings: Settings, tab: str, view: str | None = None) -> dict:
+    """What the layout needs to draw this one tab, by argument name (Fix G37 B1). Version history
+    is not here: its first look differs between the address and a click (see both callers)."""
+    data: dict = {}
+    if tab == TAB_OVERVIEW:
+        with part("overview"):
+            data["overview"] = build_overview(settings)
+        with part("health"):
+            data["report"] = health_report(settings.db_path, WINDOW_ALL)
+    elif tab == TAB_CODING:
+        data = {"cited": cited_counts(settings.db_path), "fires": fires_in(settings.db_path)}
+    elif tab == TAB_CAPABILITY:
+        with part("queue"):
+            data["queue"] = queue_data(settings, review={"view": view} if view else None)
+    elif tab in (TAB_REPO, TAB_BUILD):
+        with part("settings"):
+            data["server"] = server_settings_view(settings, wait=False)
+    return data
+
+
+def open_tab_body(settings: Settings, tab: str | None, waiting: list[str], goto: str = ""):
+    """The body of a tab at its first click (Fix G37 B3). Nothing when the tab is built already, so
+    a form that is open is never replaced. `goto` is the name of the link that was clicked, if any:
+    it may ask for a view or a filter of the catalog (B8)."""
+    if tab not in waiting or not admin_or_refuse(settings, "open_tab_body"):
+        raise PreventUpdate
+    active = get_active_version(settings.db_path)
+    if active is None:
+        raise PreventUpdate
+    with tab_log(tab):
+        if tab == TAB_HISTORY:
+            with part("timeline"):
+                return history_content(settings)
+        data = _tab_data(settings, tab, VIEW_QUEUE if REVIEW_QUEUE_FILTER in goto else None)
+        missing = MISSING_BACKUP_FILTER in goto
+        return _tab_content_body(tab, active, missing_backup=missing, **data).children
 
 
 def overview_content(settings: Settings):
@@ -625,7 +663,7 @@ def _content(settings: Settings, tab: str, version, **kwargs):
     """tab_content, plus the Cited counts on the Coding tab (read from the Tester's findings)."""
     cited = cited_counts(settings.db_path) if tab == TAB_CODING else None
     queue = queue_data(settings) if tab == TAB_CAPABILITY else None
-    server = server_settings_view(settings) if tab in (TAB_REPO, TAB_BUILD) else None
+    server = server_settings_view(settings, wait=False) if tab in (TAB_REPO, TAB_BUILD) else None
     fires = fires_in(settings.db_path) if tab == TAB_CODING else None
     check_stall(settings.db_path)  # Fix G14 I5, on every page draw
     draft = open_draft_for(settings, tab)
@@ -1264,10 +1302,12 @@ def register_da_admin_page_callbacks(app) -> None:
         TABS_TO_ADDRESS_JS,
         Output(TAB_MEMORY_ID, "data", allow_duplicate=True),
         Input(ADMIN_TABS_ID, "value"),
-        Input(CAT_VIEW_ID, "value"),
+        # Fix G37 B5: null until the catalog tab is built; the address then has only the tab
+        Input(CAT_VIEW_ID, "value", allow_optional=True),
         prevent_initial_call=True,
     )
 
+    _register_open_tab(app)
     for tab in EDITABLE_TABS:
         _register_tab(app, tab)
     _register_history(app)
@@ -1306,15 +1346,45 @@ def register_da_admin_page_callbacks(app) -> None:
         return message, source_pill(load_snapshot()), sonar_sample_view(chosen)
 
 
+def _register_open_tab(app) -> None:
+    """Fix G37 B3: the first click on a tab builds its body. One callback for all tabs, because
+    Dash then ignores the answer to an older click when a newer click is waiting (B9)."""
+
+    @app.callback(
+        *[Output(body_id(name), "children", allow_duplicate=True) for name, _, _ in ADMIN_TABS],
+        Input(ADMIN_TABS_ID, "value"),
+        Input(GOTO_STORE_ID, "data"),
+        State(OPENING_IDS, "id"),
+        prevent_initial_call=True,
+    )
+    def build_tab_on_open(tab, goto, waiting):
+        # the store keeps the last link, so it counts only when it changed in this same click
+        by_link = f"{GOTO_STORE_ID}.data" in ctx.triggered_prop_ids
+        body = open_tab_body(
+            get_admin_settings(), tab, _waiting_tabs(waiting), (goto or "") if by_link else ""
+        )
+        return [body if name == tab else no_update for name, _, _ in ADMIN_TABS]
+
+
 def installed_list_action(settings: Settings, query, again: bool):
     """Admin only. The search box filters the list; Check again reads it fresh first."""
-    from agents.da_installed_packages import check_again, installed_packages
+    from agents.da_installed_packages import check_again, installed_if_known, installed_packages
     from layouts.da_admin_coding_tab import installed_view
 
     if not admin_or_refuse(settings, "installed_list_action"):
         raise PreventUpdate
-    found = check_again(settings) if again else installed_packages(settings)
+    # Fix G37 A1: a list that must be read first gets its own log line; a search does not
+    with nullcontext() if installed_if_known(settings) else tab_log(TAB_CODING):
+        found = check_again(settings) if again else installed_packages(settings)
     return installed_view(found, query or "")
+
+
+def python_line_action(settings: Settings) -> str:
+    """The "Tests run with" line once the other Python has answered (Fix G37 C3). Admin only."""
+    if not admin_or_refuse(settings, "python_line_action"):
+        raise PreventUpdate
+    with tab_log(TAB_REPO), part("settings"):
+        return setting_text(TESTS_RUN_WITH, tests_run_with(settings))
 
 
 def _register_installed(app) -> None:
@@ -1328,14 +1398,17 @@ def _register_installed(app) -> None:
         Output(INSTALLED_LIST_ID, "children"),
         Input(INSTALLED_SEARCH_ID, "value"),
         Input(INSTALLED_AGAIN_BTN, "n_clicks"),
-        prevent_initial_call=True,
     )
     def installed_list(query, _clicks):
-        from dash import ctx
-
+        # Also runs when the card appears, to fill it (Fix G37 C1). One callback for all three, so
+        # a slow first answer never replaces a list that was filtered in the meantime.
         return installed_list_action(
             get_admin_settings(), query, ctx.triggered_id == INSTALLED_AGAIN_BTN
         )
+
+    @app.callback(Output(PYTHON_LINE_ID, "children"), Input(PYTHON_LINE_ID, "id"))
+    def fill_python_line(_id):  # the line has this id only while the version is not known
+        return python_line_action(get_admin_settings())
 
 
 def sonar_refresh_action(settings: Settings, clicks):
@@ -1393,9 +1466,12 @@ def _register_overview(app) -> None:
     @app.callback(
         Output(body_id(TAB_OVERVIEW), "children", allow_duplicate=True),
         Input(ADMIN_TABS_ID, "value"),
+        State(OPENING_IDS, "id"),
         prevent_initial_call=True,
     )
-    def refresh_overview_on_open(tab):
+    def refresh_overview_on_open(tab, waiting):
+        if tab in _waiting_tabs(waiting):  # the first open builds it (Fix G37 B3)
+            raise PreventUpdate
         return refresh_overview(get_admin_settings(), tab)
 
     @app.callback(
@@ -1408,6 +1484,7 @@ def _register_overview(app) -> None:
 
     @app.callback(
         Output(ADMIN_TABS_ID, "value", allow_duplicate=True),
+        Output(GOTO_STORE_ID, "data"),
         Input({"type": GOTO_TYPE, "tab": ALL, "n": ALL}, "n_clicks"),
         prevent_initial_call=True,
     )
@@ -1418,7 +1495,7 @@ def _register_overview(app) -> None:
             raise PreventUpdate
         if not admin_or_refuse(settings, "open_tab"):
             raise PreventUpdate
-        return triggered["tab"]
+        return triggered["tab"], str(triggered["n"])
 
 
 def filtered_catalog(settings: Settings, search: str | None, missing_backup: bool | None):
@@ -1673,10 +1750,13 @@ def _register_history(app) -> None:
     @app.callback(
         Output(history_body, "children", allow_duplicate=True),
         Input(ADMIN_TABS_ID, "value"),
+        State(OPENING_IDS, "id"),
         prevent_initial_call=True,
     )
-    def refresh_on_open(tab):
+    def refresh_on_open(tab, waiting):
         # A save on another tab adds a version, so rebuild the timeline whenever the tab opens.
+        if tab in _waiting_tabs(waiting):  # the first open builds it (Fix G37 B3)
+            raise PreventUpdate
         settings = get_admin_settings()
         if tab != TAB_HISTORY or not admin_or_refuse(settings, "refresh_on_open"):
             raise PreventUpdate
@@ -1831,10 +1911,15 @@ def bars_now() -> tuple[list, list]:
     return job_bar(status, started, "catalog"), job_bar(status, started, "queue")
 
 
-LOCKED_BUTTONS = (
-    REBUILD_BTN, REBUILD_FULL_BTN, queue_button_id(Q_RECHECK), TRY_BTN, BUILD_USE_BTN,
-    queue_button_id(Q_SUGGEST),
-)  # same order as LOCK_NAMES
+# (lock name, button) of every job-starting button. One group = buttons that are always drawn
+# together (Fix G37 B5): Dash runs a callback only when all its items are on the page, and
+# Re-check, Suggest and a tab that is not open yet are not always there.
+LOCK_GROUPS = (
+    (("delta", REBUILD_BTN), ("full", REBUILD_FULL_BTN), ("usebuild", BUILD_USE_BTN)),
+    (("try", TRY_BTN),),
+    (("recheck", queue_button_id(Q_RECHECK)),),
+    (("suggest", queue_button_id(Q_SUGGEST)),),
+)
 
 
 def locks_now(own: tuple) -> list:
@@ -1853,21 +1938,55 @@ def stop_from_bar(settings: Settings):
     return bars_now()[0]
 
 
-def redraw_after_job(settings: Settings, data: dict | None, search, missing_backup, rq_values):
-    """Fix G5 N1: after a job ended, redraw the lists its result changes: Overview, Capabilities,
-    the Review queue and its count. The search text and filters are read back, never reset, and
-    only list contents are replaced, so the scroll box stays where it is."""
+def _only_after_a_job(data: dict | None) -> None:
+    """The version store also changes when a job starts; only the end of a job redraws lists."""
     if not data or data.get("running") or not data.get("n"):
         raise PreventUpdate
-    if not admin_or_refuse(settings, "redraw_after_job"):
+
+
+def redraw_overview_after_job(settings: Settings, data: dict | None, waiting: list[str]):
+    """Fix G5 N1: Overview after a job ended. `waiting` is the tabs not built yet: an Overview that
+    is not built gets fresh data when it opens (Fix G37 B7)."""
+    _only_after_a_job(data)
+    if TAB_OVERVIEW in waiting:
         raise PreventUpdate
-    overview = refresh_overview(settings, TAB_OVERVIEW)
+    return refresh_overview(settings, TAB_OVERVIEW)
+
+
+def redraw_catalog_after_job(
+    settings: Settings, data: dict | None, search, missing_backup, rq_values
+):
+    """Fix G5 N1: after a job ended, redraw the catalog lists its result changes: Capabilities, the
+    Review queue and its count. The search text and filters are read back, never reset, and only
+    list contents are replaced, so the scroll box stays where it is."""
+    _only_after_a_job(data)
+    if not admin_or_refuse(settings, "redraw_catalog_after_job"):
+        raise PreventUpdate
     caps = filtered_catalog(settings, search, missing_backup)
     queue = queue_data(settings)
     items, shown, total = review_items(
         queue, _capability_names(settings), False, filter_from_values(*rq_values), []
     )
-    return overview, caps, items or empty_list(), count_line(shown, total), view_options(queue)
+    return caps, items or empty_list(), count_line(shown, total), view_options(queue)
+
+
+def _waiting_tabs(ids: list) -> list[str]:
+    """The tabs not built yet, from the ids of the "Opening..." boxes on the page (Fix G37 B2)."""
+    return [item["tab"] for item in ids or []]
+
+
+def _register_lock_group(app, group: tuple) -> None:
+    @app.callback(
+        *[Output(button, "disabled", allow_duplicate=True) for _, button in group],
+        *[Output(lock_id(name), "title") for name, _ in group],
+        Input(WATCH_ID, "n_intervals"),
+        Input(DATA_VERSION_ID, "data"),
+        *[State(lock_id(name), "data-own") for name, _ in group],
+        # also when the buttons are drawn, so a tab opened during a job has them locked at once
+        prevent_initial_call="initial_duplicate",
+    )
+    def on_lock(_ticks, _data, *own):
+        return locks_now(own)
 
 
 def _register_watcher(app) -> None:
@@ -1878,6 +1997,8 @@ def _register_watcher(app) -> None:
         State(DATA_VERSION_ID, "data"),
     )
     def on_watch(_ticks, previous):
+        # Fix G14 I5, on every poll. Here and not with the bars: those are only in the catalog tab.
+        check_stall(get_admin_settings().db_path)
         return watch_job(previous)
 
     @app.callback(
@@ -1887,7 +2008,6 @@ def _register_watcher(app) -> None:
         Input(DATA_VERSION_ID, "data"),
     )
     def on_bars(_ticks, _data):
-        check_stall(get_admin_settings().db_path)  # Fix G14 I5, on every poll
         return bars_now()
 
     @app.callback(
@@ -1896,20 +2016,12 @@ def _register_watcher(app) -> None:
         prevent_initial_call=True,
     )
     def on_banner_line(_ticks):  # Fix G14 I6: no banner on the page = empty list, no missing id
-        settings = get_admin_settings()  # no check_stall here: on_bars does it (one audit, not two)
+        settings = get_admin_settings()  # no check_stall here: on_watch does it (one audit)
         line = banner_line(read_draft(settings.db_path), job.read_status())
         return [line] * len(ctx.outputs_list)
 
-    @app.callback(
-        *[Output(button, "disabled", allow_duplicate=True) for button in LOCKED_BUTTONS],
-        *[Output(lock_id(name), "title") for name in LOCK_NAMES],
-        Input(WATCH_ID, "n_intervals"),
-        Input(DATA_VERSION_ID, "data"),
-        *[State(lock_id(name), "data-own") for name in LOCK_NAMES],
-        prevent_initial_call=True,
-    )
-    def on_lock(_ticks, _data, *own):
-        return locks_now(own)
+    for group in LOCK_GROUPS:
+        _register_lock_group(app, group)
 
     find_button = {
         "type": QUEUE_BUTTON_TYPE, "action": Q_FIND, "uid": ALL, "cap": ALL, "state": ALL,
@@ -1938,6 +2050,14 @@ def _register_watcher(app) -> None:
 
     @app.callback(
         Output(body_id(TAB_OVERVIEW), "children", allow_duplicate=True),
+        Input(DATA_VERSION_ID, "data"),
+        State(OPENING_IDS, "id"),
+        prevent_initial_call=True,
+    )
+    def on_job_ended_overview(data, waiting):
+        return redraw_overview_after_job(get_admin_settings(), data, _waiting_tabs(waiting))
+
+    @app.callback(
         Output(CAP_LIST_ID, "children", allow_duplicate=True),
         Output(RQ_LIST_ID, "children", allow_duplicate=True),
         Output(RQ_COUNT_ID, "children", allow_duplicate=True),
@@ -1953,8 +2073,8 @@ def _register_watcher(app) -> None:
         State(RQ_SORT_ID, "value"),
         prevent_initial_call=True,
     )
-    def on_job_ended(data, search, missing, *rq_values):
-        return redraw_after_job(get_admin_settings(), data, search, missing, rq_values)
+    def on_job_ended_catalog(data, search, missing, *rq_values):
+        return redraw_catalog_after_job(get_admin_settings(), data, search, missing, rq_values)
 
 
 def _register_queue(app) -> None:

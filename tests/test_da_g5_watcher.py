@@ -47,7 +47,7 @@ def test_the_review_queue_button_carries_the_open_count():
 def test_no_redraw_before_a_job_has_ended(make_settings, data):
     settings = make_settings(admin_ids=("admin-0001",), developer_id="admin-0001")
     with pytest.raises(PreventUpdate):
-        page.redraw_after_job(settings, data, "", False, (None,) * 6)
+        page.redraw_catalog_after_job(settings, data, "", False, (None,) * 6)
 
 
 def test_after_a_job_the_lists_redraw_and_keep_the_search(
@@ -64,8 +64,10 @@ def test_after_a_job_the_lists_redraw_and_keep_the_search(
     settings = make_settings(admin_ids=("admin-0001",), developer_id="admin-0001")
     name = published_rulebook.rulebook.policy.capabilities[0].name
 
-    overview, caps, items, count, options = page.redraw_after_job(
-        settings, {"n": 1, "running": False}, name, False, (None,) * 6
+    ended = {"n": 1, "running": False}
+    overview = page.redraw_overview_after_job(settings, ended, [])
+    caps, items, count, options = page.redraw_catalog_after_job(
+        settings, ended, name, False, (None,) * 6
     )
 
     assert name in str(caps)  # the typed search was applied again, not reset

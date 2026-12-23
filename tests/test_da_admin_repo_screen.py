@@ -7,6 +7,7 @@ from callbacks.screen_callbacks.da_admin_page_callbacks import (
     tabs_disabled,
 )
 from db_table_functions.db_tbl_da_rulebook import get_active_version, list_versions
+from layouts.da_admin_address import TAB_KEYS
 from layouts.da_admin_page import ADMIN_PATH, ADMIN_TABS, TAB_REPO
 from tests.test_da_admin_page import RETIRED, all_text, walk
 
@@ -91,6 +92,6 @@ def test_edit_save_makes_a_new_version_and_greys_the_other_tabs(make_settings, p
 
 
 def test_no_tab_says_comes_in_any_more(make_settings, published_rulebook):
-    text = all_text(admin_content(admin_settings(make_settings), ADMIN_PATH))
-
-    assert "Comes in" not in text
+    for key in TAB_KEYS:  # G37: only the tab in the address is built
+        text = all_text(admin_content(admin_settings(make_settings), ADMIN_PATH, f"?tab={key}"))
+        assert "Comes in" not in text, key

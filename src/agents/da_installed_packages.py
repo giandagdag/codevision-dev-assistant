@@ -6,10 +6,12 @@ AS400 object list (DSPOBJD output) that you read once instead of asking the syst
 """
 
 import sys
+import threading
 import time
 from dataclasses import dataclass
 
-from agents.da_sandbox_python import _probe, test_python
+from agents.da_admin_timing import part
+from agents.da_sandbox_python import _probe, python_if_known, test_python
 
 CACHE_SECONDS = 600
 # One line per import name: "<import name>\t<install name>\t<version>".
@@ -25,6 +27,9 @@ _LIST_CODE = (
 )
 _STDLIB = frozenset(name.lower() for name in sys.stdlib_module_names)
 _cache: dict[str, InstalledList] = {}  # test Python path -> last good answer
+_reading = threading.Lock()  # two people at the same moment start the other Python once (Fix G37)
+# path -> (how many reads so far, what the last one gave). Only for whoever waited for that read.
+_last_read: dict[str, tuple[int, InstalledList]] = {}
 
 
 @dataclass(frozen=True)
@@ -46,20 +51,46 @@ class InstalledList:
         return frozenset(p.import_name.lower() for p in self.packages)
 
 
+@part("package list")
 def installed_packages(settings, force: bool = False) -> InstalledList:
     """The installed list; asks again only when older than 10 minutes or `force` is set."""
     python = test_python(settings)
     if python.error:
         return InstalledList(error=python.error)
-    kept = _cache.get(python.path)
-    if kept and not force and time.monotonic() - kept._taken < CACHE_SECONDS:
+    reads_before, _ = _last_read.get(python.path, (0, None))
+    kept = _still_good(python.path)
+    if kept and not force:
         return kept
-    out = _probe(python.path, ["-c", _LIST_CODE])
+    with _reading:
+        reads, answer = _last_read.get(python.path, (0, None))
+        if reads > reads_before and not force:
+            return answer  # someone else read it while this one waited; an error counts too
+        found = _read(python.path)
+        _last_read[python.path] = (reads + 1, found)
+        return found
+
+
+def installed_if_known(settings) -> InstalledList | None:
+    """The kept list, or an error that is known at once. None when the other Python must start
+    first: the page then shows the card without the list (Fix G37 C1)."""
+    python = python_if_known(settings)
+    if python is None:
+        return None
+    return InstalledList(error=python.error) if python.error else _still_good(python.path)
+
+
+def _still_good(path: str) -> InstalledList | None:
+    kept = _cache.get(path)
+    return kept if kept and time.monotonic() - kept._taken < CACHE_SECONDS else None
+
+
+def _read(path: str) -> InstalledList:
+    out = _probe(path, ["-c", _LIST_CODE])
     if out is None:
         # A failed read is not kept: the next screen asks again. An older good list still serves.
-        return kept or InstalledList(error="Could not read the installed packages.")
+        return _cache.get(path) or InstalledList(error="Could not read the installed packages.")
     found = InstalledList(_parse(out), time.time(), "", time.monotonic())
-    _cache[python.path] = found
+    _cache[path] = found
     return found
 
 
