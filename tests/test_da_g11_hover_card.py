@@ -63,6 +63,7 @@ def test_g31_1_the_hover_callback_gives_the_lines_and_the_scope(monkeypatch, nod
     monkeypatch.setattr(cb, "load_graph", lambda _folder: GRAPH)
     monkeypatch.setattr(cb, "read_tags", dict)
     monkeypatch.setattr(cb, "catalog_capabilities", list)
+    monkeypatch.setattr(cb, "agent_data", lambda: (None, ""))
 
     answer = show_hover(node, {"cap": "Loans", "module": ""}, MAP_PATH, "Loans|")
 

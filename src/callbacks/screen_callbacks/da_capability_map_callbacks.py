@@ -5,7 +5,8 @@ from dash import ALL, Input, Output, State, ctx, no_update
 
 from agents.da_admin_index import index_dir
 from agents.da_admin_tag_store import read_tags
-from agents.da_capability_map import focus_panel, links_table, modules_in
+from agents.da_agent_links_store import LINKS_NAME, shown_links
+from agents.da_capability_map import add_agent_links, focus_panel, links_table, modules_in
 from agents.da_code_graph import load_graph
 from agents.da_code_impact_graph import with_catalog_tags
 from agents.da_placed_by import placed_by, placed_counts, placed_text
@@ -18,6 +19,8 @@ from layouts.da_capability_map_view import (
     CHIP_TYPE,
     CRUMB_STEP_TYPE,
     HIDDEN,
+    MAP_AGENTS_BOX_ID,
+    MAP_AGENTS_ID,
     MAP_BACK_ID,
     MAP_BG_ID,
     MAP_CHIPS_ID,
@@ -59,6 +62,7 @@ from layouts.da_capability_map_view import (
     crumb_view,
     filter_options,
     go_back,
+    hover_agent_lines,
     hover_lines,
     legend_view,
     links_table_view,
@@ -103,13 +107,27 @@ def next_state(
     return state
 
 
-def catalog_capabilities() -> list:
-    """The active rulebook's capabilities (the Admin catalog's source). None yet: no patterns."""
+def active_policy():
+    """The active rulebook's settings, or None when there is none yet or it cannot be read."""
     try:
         version = get_active_version(get_settings().db_path)
     except (RulebookError, DatabaseBusyError):
-        return []
-    return version.rulebook.policy.capabilities if version else []
+        return None
+    return version.rulebook.policy if version else None
+
+
+def catalog_capabilities() -> list:
+    """The active rulebook's capabilities (the Admin catalog's source). None yet: no patterns."""
+    policy = active_policy()
+    return policy.capabilities if policy else []
+
+
+def agent_data() -> tuple[dict | None, str]:
+    """G31: (the agent links to show, the "card changed" sentence). (None, "") without them."""
+    folder = index_dir()
+    if not (folder / LINKS_NAME).exists():  # the usual case before a rebuild: no database read
+        return None, ""
+    return shown_links(folder, active_policy())
 
 
 def module_placed(graph: dict | None, module: str) -> str:
@@ -202,8 +220,11 @@ def register_da_capability_map_callbacks(app) -> None:
             return ([], scope) if scope != old_scope else (no_update, scope)
         graph = load_graph(index_dir())
         tags = with_catalog_tags(graph, read_tags(), catalog_capabilities()) if graph else {}
-        placed = module_placed(graph, node["id"]) if node and node.get("kind") == "module" else ""
-        lines = hover_lines(graph, tags, node, placed)
+        placed, agent = "", []
+        if node and node.get("kind") == "module":
+            placed = module_placed(graph, node["id"])
+            agent = hover_agent_lines(agent_data()[0], node["id"])
+        lines = hover_lines(graph, tags, node, placed, agent)
         return [dmc.Text(line, size="xs") for line in lines], scope
 
     # G6 C4: hook the picture once it is drawn, so a click on empty space clears the focus
@@ -229,6 +250,7 @@ def register_da_capability_map_callbacks(app) -> None:
         Output(MAP_TABLE_ID, "children"),
         Output(MAP_LEGEND_ID, "children"),
         Output(MAP_STATUS_ID, "children"),
+        Output(MAP_AGENTS_BOX_ID, "style"),
         Input(MAP_VIEW_ID, "value"),
         Input(MAP_SORT_ID, "value"),
         Input(LOCATION_ID, "pathname"),
@@ -239,11 +261,13 @@ def register_da_capability_map_callbacks(app) -> None:
         Input(MAP_TOP_ID, "checked"),
         Input(MAP_MIN_CALLS_ID, "value"),
         Input(MAP_TWO_STEPS_ID, "checked"),
+        Input(MAP_AGENTS_ID, "checked"),
     )
     def show_map(mode, sort, pathname, state, text, chosen, show_unassigned, top_only, min_calls,
-                 two_steps):
+                 two_steps, show_agents):
+        gone = {"display": "none"}
         if pathname != MAP_PATH:
-            return HIDDEN, [], "", "", [], [], [], [], [], [], {}, {"display": "none"}, [], [], ""
+            return HIDDEN, [], "", "", [], [], [], [], [], [], {}, gone, [], [], "", gone
         graph = load_graph(index_dir())
         capabilities = catalog_capabilities()
         tags = with_catalog_tags(graph, read_tags(), capabilities) if graph else {}
@@ -251,14 +275,16 @@ def register_da_capability_map_callbacks(app) -> None:
             rows = links_table(graph, tags, also_map(graph, capabilities), chosen or "",
                                sort == SORT_FEWEST)
             return ({}, [], "", "", [], [], filter_options(graph, tags), [], [], [],
-                    {"display": "none"}, {"padding": "16px"}, links_table_view(rows),
-                    [], "")  # fmt: skip
+                    gone, {"padding": "16px"}, links_table_view(rows), [], "", gone)  # fmt: skip
         state = state or START_STATE
         opts = {"show_unassigned": bool(show_unassigned), "top_only": bool(top_only),
                 "min_calls": int(min_calls or 1)}  # fmt: skip
         view = pick_view(graph, tags, state, chosen or "", capabilities, opts, bool(two_steps))
         if state.get("module") and view.details:
             view.details["placed"] = module_placed(graph, state["module"])
+        agents, changed = agent_data()  # G31: they go in last, so nothing else counts them
+        add_agent_links(view, graph, tags, agents, state, bool(show_agents), chosen or "")
+        view.note = " ".join(x for x in (view.note, changed) if x)
         elements, _crumb, note, lines = render_map(view, state)
         crumb = crumb_view(state)
         details = [dmc.Text(line, size="sm") for line in lines]
@@ -276,5 +302,5 @@ def register_da_capability_map_callbacks(app) -> None:
         return ({}, elements, crumb, note, details, hit_buttons(graph, text or ""),
                 filter_options(graph, tags), header, chips,
                 [dmc.Text(line, size="sm") for line in panel],
-                {}, {"display": "none"}, [], legend_view(state),
-                status_line(view, state))  # fmt: skip
+                {}, gone, [], legend_view(state, bool(view.agent_edges)),
+                status_line(view, state), {} if agents and agents["links"] else gone)  # fmt: skip

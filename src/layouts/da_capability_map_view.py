@@ -7,11 +7,13 @@ Read only: no Admin buttons. Colors come from the brand constants, never library
 """
 
 import math
+from collections.abc import Sequence
 
 import dash_cytoscape as cyto
 import dash_mantine_components as dmc
 from dash import dcc, html
 
+from agents.da_agent_links_store import agent_text, links_of, module_path
 from agents.da_capability_map import (
     HUB_MIN,
     ROLE_FOCUS,
@@ -116,6 +118,11 @@ HOVER_MODULE_CLICK = "Click to open"
 HOVER_CAPABILITY_CLICK = "Click to focus, double click to open"
 TOP_LABEL = "Top"
 TWO_STEPS_LABEL = "Show who is affected 2 steps away"
+MAP_AGENTS_ID = "da-map-agents"  # G31 V2: the switch, in a box that hides without agent data (V6)
+MAP_AGENTS_BOX_ID = "da-map-agents-box"
+AGENTS_LABEL = "Show agent links"
+AGENT_LEGEND = "Agent link: reads the results of the agent the arrow points to"
+AGENT_LINK_PX = 3
 
 FONT = da_styles.FONT
 LABEL_WIDTH = 90  # pixels; labels wrap here
@@ -143,6 +150,11 @@ STYLESHEET = [
     # G6 C4: arrows only on the links of the focused capability
     {"selector": ".focused", "style": {"target-arrow-shape": "triangle"}},
     {"selector": ".also", "style": {"line-style": "dashed"}},
+    # G31 V2: an agent reads another agent's results; the arrow points to the agent that wrote them
+    {"selector": ".agent", "style": {
+        "line-style": "dotted", "line-color": da_styles.AGENT_LINK,
+        "target-arrow-color": da_styles.AGENT_LINK, "target-arrow-shape": "triangle",
+    }},
 ]  # fmt: skip
 
 
@@ -156,7 +168,7 @@ def _elements(view: MapView) -> list[dict]:
     """Plain nodes and edges to cytoscape elements."""
     out = []
     smallest = min((n["size"] for n in view.nodes if n["size"] > 0), default=1)
-    for node in view.nodes:
+    for node in [*view.nodes, *view.agent_nodes]:
         role = node.get("role", "")
         classes = " ".join(c for c in (node["kind"], "faded" if node["faded"] else "",
                                        "focus" if role == ROLE_FOCUS else "") if c)  # fmt: skip
@@ -176,6 +188,11 @@ def _elements(view: MapView) -> list[dict]:
         classes = " ".join(c for c in ("focused" if edge.get("focused", True) else "",
                                        "also" if edge.get("also") else "") if c)  # fmt: skip
         out.append({"data": data, "classes": classes})
+    # the id holds both ends: cytoscape cannot move the ends of a line it already draws, so a number
+    # that comes back at another level would lose the line
+    out += [{"data": {"id": f"agent:{edge['source']}>{edge['target']}", **edge,
+                      "px": AGENT_LINK_PX}, "classes": "agent"}
+            for edge in view.agent_edges]  # fmt: skip
     return out
 
 
@@ -389,10 +406,10 @@ def details_lines(view: MapView) -> list[str]:
 
 
 def hover_lines(
-    graph: dict | None, tags: dict, node: dict | None, placed: str = ""
+    graph: dict | None, tags: dict, node: dict | None, placed: str = "", agent: Sequence[str] = ()
 ) -> list[str]:
     """G11 W3: the lines of the hover card for the bubble under the mouse. `placed` (H2) is the
-    ready "how placed" text of a module."""
+    ready "how placed" text of a module, `agent` (G31 V2) its ready agent lines."""
     kind, name = (node or {}).get("kind", ""), (node or {}).get("id", "")
     if kind == "function":
         label = (node or {}).get("label", name)
@@ -405,10 +422,27 @@ def hover_lines(
                 f"Used by {facts['used_by']} modules, uses {facts['uses']}",
                 f"Functions: {facts['functions']}, unresolved calls: {facts['unresolved']}",
                 *([f"Placed by: {placed}"] if placed else []),
-                HOVER_MODULE_CLICK]  # fmt: skip
+                *agent, HOVER_MODULE_CLICK]  # fmt: skip
     return [name, f"{facts['programs']} programs",
             f"Links in: {facts['links_in']}, links out: {facts['links_out']}",
             HOVER_CAPABILITY_CLICK]  # fmt: skip
+
+
+def hover_agent_lines(data: dict | None, module: str) -> list[str]:
+    """G31 V2: "Agent", "Read by" and "Reads" of a module; [] when it belongs to no agent."""
+    if data is None:
+        return []
+    agents, reads, read_by = links_of(data, module_path(data, module))
+    if not agents:
+        return []
+
+    def words(links: list[dict], side: str) -> str:
+        found = {f"{agent_text(data, x[side])}, "
+                 + (f"field {x['field']}" if x["field"] else "field not clear") for x in links}
+        return "; ".join(sorted(found)) or "none"
+
+    return ["Agent: " + ", ".join(agent_text(data, name) for name in agents),
+            f"Read by: {words(read_by, 'reader')}", f"Reads: {words(reads, 'writer')}"]  # fmt: skip
 
 
 def status_line(view: MapView, state: dict) -> str:
@@ -432,16 +466,19 @@ def status_line(view: MapView, state: dict) -> str:
             f"{len(view.edges)} of {view.total_links} links shown")  # fmt: skip
 
 
-def legend_view(state: dict) -> list:
+def legend_view(state: dict, agent_lines: bool = False) -> list:
     """G11 W1: one line of coloured dots and role words, only where bubbles are coloured by role
-    (level 2 and level 3)."""
+    (level 2 and level 3). `agent_lines` (G31 V2) adds the dotted line, at every level."""
+    marks = [("● ", colour, words) for _role, colour, words in ROLE_LEGEND]
     if not (state.get("cap") or state.get("module")):
-        return []
+        marks = []
+    if agent_lines:
+        marks.append(("┈┈ ", da_styles.AGENT_LINK, AGENT_LEGEND))
     return [
-        html.Span([html.Span("● ", style={"color": colour}), words],
+        html.Span([html.Span(mark, style={"color": colour}), words],
                   style={"marginRight": "16px"})
-        for _role, colour, words in ROLE_LEGEND
-    ]
+        for mark, colour, words in marks
+    ]  # fmt: skip
 
 
 def render_map(view: MapView, state: dict) -> tuple[list[dict], str, str, list]:
@@ -472,6 +509,8 @@ def map_shell() -> html.Div:
         [dmc.Switch(id=MAP_SHOW_UNASSIGNED_ID, label=SHOW_UNASSIGNED, checked=False),
          dmc.Switch(id=MAP_TOP_ID, label=TOP_LINKS_LABEL, checked=True),
          dmc.Switch(id=MAP_TWO_STEPS_ID, label=TWO_STEPS_LABEL, checked=False),
+         html.Div(dmc.Switch(id=MAP_AGENTS_ID, label=AGENTS_LABEL, checked=False),
+                  id=MAP_AGENTS_BOX_ID, style={"display": "none"}),
          dmc.Text(MIN_CALLS_LABEL, size="sm"),
          dmc.Slider(id=MAP_MIN_CALLS_ID, min=1, max=20, step=1, value=3, w=200),
          dmc.Button(OPEN_LABEL, id=MAP_OPEN_ID, variant="light", size="xs"),

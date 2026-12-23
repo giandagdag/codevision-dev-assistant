@@ -284,3 +284,13 @@ known text of the file, `da_build_loop.py:436-442`), the round's result and the 
 - **Step 3, full batches on 6cc160c (23 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed;
   `g[0-2]*` 817 passed; `g[!0-2]*` with `[h-q]*` 1061 passed, 1 skipped; `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed.
   Total: 6457 passed, 2 skipped, 2 xpassed, 0 failed (27 more, the new tests). Ruff clean, smoke check passed.
+- **Step 4 checks:** new `tests/test_da_g31_impact_card.py` (T6 for the card, V1, G31-3, G31-6, an old saved result), 13 tests. New behaviour, so there is no
+  red-first run. The first run had 2 failures, both mistakes in the new tests: they expected the starter rulebook to have the
+  standard off, and it is on. With the tests corrected: 13 passed. No source line changed for it.
+- **Step 4, how it was built where the plan left room.** (1) "Switched off" stands behind the name of the agent that is off, reader or writer. (2) The
+  S4 sentence shows on the card of every program after a change of the card, because the new card may make any program an agent file.
+  (3) An active rulebook that cannot be read gives no agent part and never stops Discover.
+- **Step 4, full batches on 096fd82 (24 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed;
+  `g[0-2]*` 817 passed; `g[!0-2]*` with `[h-q]*` 1074 passed, 1 skipped; `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed.
+  Total: 6470 passed, 2 skipped, 2 xpassed, 0 failed (13 more, the new tests). One browser test was flaky and passed on its retry:
+  `test_da_g37_browser.py::test_t6_edit_on_a_tab_that_was_just_built[Edit]` (the Admin page, not touched here). Ruff clean, smoke check passed.

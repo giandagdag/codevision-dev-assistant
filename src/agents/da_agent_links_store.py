@@ -13,6 +13,7 @@ from agents.da_agent_links import read_links
 from agents.da_agent_state import agent_entries
 from agents.da_agent_yaml import YamlLoadError, YamlMissing
 from agents.da_approach_checks import normalise_path
+from agents.da_code_graph import file_module
 from da_logging import get_logger
 from pydantic_classes.da_rulebook_models import Policy
 
@@ -157,15 +158,30 @@ def shown_links(directory: Path, policy: Policy | None) -> tuple[dict | None, st
 def links_of(data: dict, path: str) -> tuple[list[str], list[dict], list[dict]]:
     """(the agents of a program, the links it reads, the links that read its results).
 
-    A workflow is read by every reader of its agent. A step file only by the readers of a field it
-    writes, or when the field or its writes are not clear (then it may be this one)."""
+    A workflow has every link of its agent, both ways. A step file has its own reads, and the
+    readers of a field it writes, or when the field or its writes are not clear (then it may be
+    this file)."""
     path = source_path(path)
     file = data["files"].get(path)
     if file is None:
         return [], [], []
-    reads = [x for x in data["links"] if x["file"] == path]
+    reads = [x for x in data["links"]
+             if x["file"] == path or (file["workflow"] and x["reader"] in file["agents"])]
     read_by = [x for x in data["links"] if _may_write(file, x)]
     return file["agents"], reads, read_by
+
+
+def module_path(data: dict, module: str) -> str:
+    """The saved path of a module name of the map; "" when it is no agent file."""
+    return next((path for path in data["files"] if file_module(path) == module), "")
+
+
+def writer_module(data: dict, link: dict) -> str:
+    """The module that writes the field, or the workflow of the writing agent when no single file
+    is known (L5)."""
+    if link["writer_file"]:
+        return file_module(link["writer_file"])
+    return data["agents"].get(link["writer"], {}).get("module", "")
 
 
 def _may_write(file: dict, link: dict) -> bool:

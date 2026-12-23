@@ -8,7 +8,8 @@ Module names only (agents.limits), never a folder path.
 
 from dataclasses import dataclass, field
 
-from agents.da_code_graph import IMPORTS
+from agents.da_agent_links_store import links_of, module_path, writer_module
+from agents.da_code_graph import IMPORTS, file_module
 from agents.da_code_impact_graph import _capabilities, _target_module
 
 MAX_NODES = 300
@@ -25,6 +26,10 @@ class MapView:
     unassigned: int = 0  # G6: programs hidden in Unassigned (header count)
     chips: list[dict] = field(default_factory=list)  # G6: Shared foundations, name + used_by
     total_links: int = 0  # G11 W6: level 1, every link between capabilities before the cuts
+    # G31 V2: agent lines and the bubbles only they need. Kept apart from `nodes` and `edges`, so no
+    # size, role, count or cut can change (V4).
+    agent_edges: list[dict] = field(default_factory=list)  # source (reader), target (writer)
+    agent_nodes: list[dict] = field(default_factory=list)
 
 
 def _module_capabilities(graph: dict, tags: dict) -> dict[str, str]:
@@ -361,6 +366,65 @@ def _add_second_step(nodes, edges, links, module, callers, callees) -> list[str]
     edges += [{"source": a, "target": b, "weight": w, "also": True}
               for (a, b), w in sorted(links.items()) if a in far and b in callers]  # fmt: skip
     return far
+
+
+def add_agent_links(
+    view: MapView, graph: dict | None, tags: dict, data: dict | None, state: dict,
+    switch_on: bool, highlight: str = "",
+) -> None:  # fmt: skip
+    """G31 V2 to V4: puts the agent lines of this level into the view, from reader to writer. An
+    opened module shows its own lines without the switch. At the top level a line needs both
+    bubbles; below it a missing other end is added as a small bubble."""
+    if data is None or not view.nodes:
+        return
+    caps = _module_capabilities(graph, tags)
+    shown = {n["id"] for n in view.nodes}
+    module, capability = state.get("module", ""), state.get("cap", "")
+    pairs = _agent_pairs(data) if switch_on else set()
+    if module:
+        pairs = {p for p in pairs if shown.issuperset(p)} | _module_agent_pairs(data, module)
+    pairs = {(a, b) for a, b in pairs if a in caps and b in caps}
+    if capability and not module:
+        pairs = {(a, b) for a, b in pairs if capability in (caps[a], caps[b])}
+
+    def bubble(name: str) -> str:
+        return name if module or caps[name] == capability else caps[name]
+
+    lines = sorted({(bubble(a), bubble(b)) for a, b in pairs} - {(x, x) for x in shown})
+    for ends in lines:
+        # a missing module of this capability was cut from a picture that is too full (MAX_NODES)
+        missing = [x for x in ends if x not in shown]
+        if missing and not module and (not capability or any(x in caps for x in missing)):
+            continue
+        for name in missing:
+            shown.add(name)
+            view.agent_nodes.append(_agent_node(name, graph, caps, module, highlight))
+        view.agent_edges.append({"source": ends[0], "target": ends[1]})
+
+
+def _agent_pairs(data: dict) -> set[tuple[str, str]]:
+    """(reading module, writing module) for every saved link."""
+    pairs = {(file_module(x["file"]), writer_module(data, x)) for x in data["links"]}
+    return {(a, b) for a, b in pairs if a != b}
+
+
+def _module_agent_pairs(data: dict, module: str) -> set[tuple[str, str]]:
+    _agents, reads, read_by = links_of(data, module_path(data, module))
+    pairs = {(module, writer_module(data, x)) for x in reads}
+    pairs |= {(file_module(x["file"]), module) for x in read_by}
+    return {(a, b) for a, b in pairs if a != b}
+
+
+def _agent_node(name: str, graph: dict, caps: dict, module: str, highlight: str) -> dict:
+    """The other end of an agent line. Size 0: it is drawn as small as the smallest bubble."""
+    kind = "module" if module else "capability"
+    owner = caps.get(name, name)
+    outside = not module or owner != caps[module]
+    node = _node(name, name.rsplit(".", 1)[-1] if module else name, kind, 0,
+                 faded=owner != highlight if highlight else outside)  # fmt: skip
+    used_by = _used_by_counts(_module_links(graph)).get(name, 0)
+    node["role"] = ROLE_OUTSIDE if outside else _role(used_by)
+    return node
 
 
 def search(graph: dict | None, text: str) -> list[str]:
