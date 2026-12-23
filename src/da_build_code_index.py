@@ -18,6 +18,8 @@ from pathlib import Path
 import faiss
 import numpy as np
 
+from agents.da_agent_links_store import make_links, no_links, save_links, source_path
+from agents.da_approach_checks import matches_any
 from agents.da_code_graph import build_graph, load_graph, save_graph
 from agents.da_code_index import (
     DEFAULT_INDEX_DIR,
@@ -27,8 +29,10 @@ from agents.da_code_index import (
     FakeEmbedder,
     WorkEmbedder,
 )
-from agents.da_code_splitter import split_folder
+from agents.da_code_splitter import SKIPPED_FOLDERS, split_folder
+from agents.da_search_index import looks_secret
 from da_logging import get_logger
+from pydantic_classes.da_rulebook_models import Policy
 
 logger = get_logger(__name__)
 
@@ -45,6 +49,7 @@ class BuildSummary:
     reread: int = 0  # pieces sent to the embedder (Delta: only new or changed files)
     mode: str = "full"  # what actually ran: Delta falls back to full when it cannot be trusted
     link_skipped: list[str] = field(default_factory=list)  # "path: reason", files without links
+    agent_line: str = ""  # G31 S3: the agent links in numbers, or why there are none
 
 
 def _is_product_code(path: str) -> bool:
@@ -63,6 +68,39 @@ def _file_hashes(source: Path, pieces) -> dict[str, str]:
         path: hashlib.sha256((source / path).read_bytes()).hexdigest()
         for path in {p.path for p in pieces}
     }
+
+
+def _agent_texts(source: Path, policy: Policy, exclusions: Sequence[str]) -> dict[str, str]:
+    """G31 S6: the agent list, the workflow and the step files, by a path that starts with `src/`.
+    Only files the index may read. All of them, in Full and Delta (S2)."""
+    patterns = [*policy.agent_workflow_files, *policy.agent_step_files]
+    texts: dict[str, str] = {}
+    for file in sorted(source.rglob("*.py")):
+        relative = file.relative_to(source)
+        path = relative.as_posix()
+        if not matches_any(source_path(path).lower(), patterns):
+            continue
+        if SKIPPED_FOLDERS & set(relative.parts) or looks_secret(path):
+            continue
+        if _is_product_code(path) and not _is_excluded(path, exclusions):
+            texts[source_path(path)] = file.read_text(encoding="utf-8", errors="replace")
+    name = source_path(policy.agent_list_file)
+    for file in (source / name, source / name.removeprefix("src/")):
+        if file.is_file() and file.resolve().is_relative_to(source.resolve()):
+            texts[name] = file.read_text(encoding="utf-8", errors="replace")
+            break
+    return texts
+
+
+def _agent_links(source: Path, policy: Policy | None, exclusions: Sequence[str]) -> dict | None:
+    """G31 S2: the agent links of this source folder. None without a rulebook (command line)."""
+    if policy is None:
+        return None
+    try:
+        texts = _agent_texts(source, policy, exclusions) if policy.agent_standard_on else {}
+    except OSError as error:  # S3: a problem here never fails the rebuild
+        return no_links(policy, f"the agent files could not be read ({type(error).__name__})")
+    return make_links(texts, policy)
 
 
 def _load_old(out_dir: Path, embedder_name: str):
@@ -94,10 +132,12 @@ def build_index(
     stop: Callable[[], bool] | None = None,
     build: int = 0,
     graph_progress: Callable[[int, int], None] | None = None,
+    agent_policy: Policy | None = None,
 ) -> BuildSummary:
     """Full embeds every piece. Delta embeds only pieces of new or changed files and reuses the
     saved vectors for the rest (flat index: vector N belongs to piece N). Both save the whole
-    index again, both files together or not at all."""
+    index again, both files together or not at all. `agent_policy` is the active rulebook's
+    policy: both modes work the agent links out again with it (G31)."""
     pieces = [
         p for p in split_folder(source)
         if _is_product_code(p.path) and not _is_excluded(p.path, extra_exclusions)
@@ -140,7 +180,7 @@ def build_index(
             if reuse:  # the embedder now gives another size: the saved vectors are useless
                 return build_index(
                     source, out_dir, embedder, now, say, extra_exclusions, "full", progress, stop,
-                    build, graph_progress,
+                    build, graph_progress, agent_policy,
                 )
             return BuildSummary(
                 False, 0, skipped,
@@ -160,11 +200,13 @@ def build_index(
     links = build_graph(
         source, hashes, load_graph(out_dir) if old is not None else None, graph_progress
     )
+    agent_links = _agent_links(source, agent_policy, extra_exclusions)
     _save(out_dir, source, kept, vectors, now or datetime.now(), hashes, name, build, links.graph)
+    agent_line = save_links(agent_links, out_dir)  # last: a failed index save keeps the old links
     return BuildSummary(
         True, len(kept), skipped, f"Saved {len(kept)} pieces to {out_dir}.",
         reread=attempted, mode="delta" if old is not None else "full",
-        link_skipped=links.skipped,
+        link_skipped=links.skipped, agent_line=agent_line,
     )
 
 
@@ -218,6 +260,8 @@ def main() -> int:
         if isinstance(embedder, WorkEmbedder):
             embedder.close()
     print(summary.message)
+    if summary.saved:  # G31: no rulebook here, so there is no Agent standard card to read with
+        print("Agent links: not read. A rebuild from Admin, Repository and index, reads them.")
     for name in summary.skipped:
         print(f"  skipped: {name}")
     return 0 if summary.saved else 1

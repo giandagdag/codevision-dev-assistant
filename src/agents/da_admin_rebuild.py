@@ -131,8 +131,11 @@ def _run(
             stop=lambda: job.stop_requested(out),
             build=number,
             graph_progress=lambda done, total: job.progress(out, done, total, step=2),
+            agent_policy=policy,
         )
         extra.update(mode=summary.mode, reread=summary.reread)
+        if summary.agent_line:
+            extra["agent_line"] = summary.agent_line  # G31 S3
         message = summary.message
         message += _save_build_copy(summary, out, number, started_by, started, extra)
         if summary.saved and (settings is not None or tag_client is not None):

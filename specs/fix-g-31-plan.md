@@ -272,3 +272,12 @@ known text of the file, `da_build_loop.py:436-442`), the round's result and the 
   that is only tested (`if found:`) still gives one "field not clear" link, at the line that sets it, because the agent is read there.
   (3) `.items()` and `.values()` on a result key count as one "not clear" read, because agents are read there without a name.
   (4) A step file that passes its inner dictionary to another function is "writes not clear": that function could change it.
+- **Step 2, full batches on ec5b2d7 (23 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed;
+  `g[0-2]*` 817 passed; `g[!0-2]*` with `[h-q]*` 1034 passed, 1 skipped; `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed.
+  Total: 6430 passed, 2 skipped, 2 xpassed, 0 failed (58 more, the new tests). `tests/test_da_smoke_check.py`, which runs the smoke check, passed again
+  on its own (16 passed).
+- **Step 3 checks:** new `tests/test_da_g31_index.py` (T3, T4, T5, S1 to S6, every row of the table in step 3, going back to a build), 27 tests. New
+  behaviour, so there is no red-first run. All passed in the first run. The older tests around the index build, the numbered builds and
+  the job panel: 113 passed. Ruff clean.
+- **Step 3, how it was built where the plan left room.** The links file is replaced right after the index files, by `save_links` in `build_index` and not inside `_save`:
+  when saving the index fails, the old links stay next to the old index. The links are worked out before that, so the moment between the two is short.

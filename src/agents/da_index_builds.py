@@ -10,6 +10,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
+from agents.da_agent_links_store import LINKS_NAME
 from agents.da_code_graph import GRAPH_NAME
 from agents.da_code_index import FAISS_NAME, PIECES_NAME
 
@@ -17,6 +18,8 @@ BUILDS_NAME = "da_code_index_builds"
 MANIFEST_NAME = "manifest.json"
 KEPT_INDEX_COPIES = 5  # fixed in code on purpose, not an Admin setting
 COPY_NAMES = (FAISS_NAME, PIECES_NAME, GRAPH_NAME)
+# G31: copied when there is one. A build without it (made before G31) can still be used.
+OPTIONAL_COPY_NAMES = (LINKS_NAME,)
 
 
 def builds_dir(out: Path) -> Path:
@@ -112,7 +115,7 @@ def save_build(out: Path, number: int, mode: str, started_by: str, when: datetim
     }
     folder = builds_dir(out) / str(number)
     folder.mkdir(parents=True, exist_ok=True)
-    for name in COPY_NAMES:
+    for name in COPY_NAMES + OPTIONAL_COPY_NAMES:
         if (out / name).is_file():
             shutil.copy2(out / name, folder / name)
     (folder / MANIFEST_NAME).write_text(json.dumps(manifest, indent=1), encoding="utf-8")
@@ -153,5 +156,5 @@ def compare_text(result: dict | None, first: int, second: int) -> str:
 
 def _drop_old_copies(out: Path) -> None:
     for number in build_numbers(out)[:-KEPT_INDEX_COPIES]:
-        for name in COPY_NAMES:
+        for name in COPY_NAMES + OPTIONAL_COPY_NAMES:
             (builds_dir(out) / str(number) / name).unlink(missing_ok=True)
