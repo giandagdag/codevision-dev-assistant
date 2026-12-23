@@ -25,6 +25,9 @@ NO_PYYAML = "PyYAML is not installed on the server"
 LIST_BROKEN = "the agent list is not valid YAML"
 LIST_EMPTY = "the agent list has no agents"
 NOT_SAVED = "the agent links file could not be saved"
+CARD_CHANGED = (
+    "The Agent standard card changed. Rebuild the index to refresh agent links."  # S4
+)
 
 
 def source_path(path: str) -> str:
@@ -134,3 +137,55 @@ def load_links(directory: Path) -> dict | None:
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
     return data if good else None
+
+
+# --- what the screens show (Part 4) -----------------------------------------------------------
+
+
+def shown_links(directory: Path, policy: Policy | None) -> tuple[dict | None, str]:
+    """(the links, the S4 sentence or ""). (None, "") when there is nothing to show: no rulebook,
+    the standard is off, or no links file. `policy` is the active one: the index is built with it.
+    After a change of the card the links of the last rebuild still show, with the sentence."""
+    if policy is None or not policy.agent_standard_on:
+        return None, ""
+    data = load_links(directory)
+    if data is None:
+        return None, ""
+    return data, "" if data["fingerprint"] == card_fingerprint(policy) else CARD_CHANGED
+
+
+def links_of(data: dict, path: str) -> tuple[list[str], list[dict], list[dict]]:
+    """(the agents of a program, the links it reads, the links that read its results).
+
+    A workflow is read by every reader of its agent. A step file only by the readers of a field it
+    writes, or when the field or its writes are not clear (then it may be this one)."""
+    path = source_path(path)
+    file = data["files"].get(path)
+    if file is None:
+        return [], [], []
+    reads = [x for x in data["links"] if x["file"] == path]
+    read_by = [x for x in data["links"] if _may_write(file, x)]
+    return file["agents"], reads, read_by
+
+
+def _may_write(file: dict, link: dict) -> bool:
+    writer = link["writer"]
+    if link["field"] and link["field"] in file["writes"].get(writer, []):
+        return True
+    if writer not in file["agents"]:
+        return False
+    return file["workflow"] or not link["field"] or not file["clear"]
+
+
+def agent_text(data: dict, agent: str) -> str:
+    """The agent name, with "Switched off" when the agent list says so (Q5)."""
+    on = data["agents"].get(agent, {}).get("enabled", True)
+    return agent if on else f"{agent} (Switched off)"
+
+
+def reader_line(data: dict, link: dict) -> str:
+    """V1: one line of "Agents that read this program's results"."""
+    reader, writer = agent_text(data, link["reader"]), agent_text(data, link["writer"])
+    if not link["field"]:
+        return f"{reader} reads {writer}, field not clear"
+    return f"{reader} reads `{link['field']}` from {writer} ({link['file']}, line {link['line']})"

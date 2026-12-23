@@ -285,6 +285,7 @@ def freshness_banner(view: EnhanceView):
 
 
 IMPACT_KIND = {"direct": "Direct", "possible": "Possible", "imports_only": "Imports only"}
+AGENT_READERS_TITLE = "Agents that read this program's results"
 MUST_STILL_PASS = "Must still pass"
 NET_EMPTY_IMPACT = "Appears after Discover has run."
 NET_EMPTY = "No safety net yet. It is written after Discover is confirmed."
@@ -327,6 +328,11 @@ def impact_card(impact: ImpactResult | None):
             )
             for u in impact.users
         ]
+    if impact.agent_lines or impact.agent_note:  # Fix G31 V1
+        body.append(dmc.Text(AGENT_READERS_TITLE, size="sm", fw=600, mt=6))
+        body += [dmc.Text(line, size="xs") for line in impact.agent_lines]
+        if impact.agent_note:
+            body.append(dmc.Text(impact.agent_note, size="xs", c=da_styles.MUTED))
     body.append(dmc.Text(LIMITS_LINE, size="xs", c=da_styles.MUTED, mt=6))
     return parts.panel_section("Impact", body)
 
