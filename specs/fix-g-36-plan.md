@@ -323,3 +323,12 @@ to another answer while the call runs.
   working function, button or saved data marked "stays" was changed or lost.
 - **Code review round 2: PASS, 0 Must fix, 0 Should fix, 3 FYI.** The FYI items are about files that are in no commit of
   this fix (the queue file, test pictures and a stray file).
+- **CI fix on PR #220 (23 Dec, tests only).** Both CI runs failed in `test_t12_the_open_dropdown_shows_the_criteria_and_nothing_overlaps`:
+  the dropdown's text was still empty when the test read it. Cause: the dropdown (Mantine Select, value held by Dash)
+  writes its text in a later drawing step, not in the click itself, and the test read it at once. The test passes on
+  the laptop, so a temporary test measured the gap in the browser: the text is empty right after the click and "AC-20:"
+  appears after 18 to 22 ms at normal speed, 106 to 128 ms with the processor slowed 4 times, 467 to 540 ms at 10
+  times and 2.5 to 3.5 seconds at 20 times. The pick arrived in all 8 runs, so the app is not changed. The test now
+  waits for the text (`_wait_pick`). Two other places in `tests/test_da_g36_browser.py` read it without a wait and now
+  use the same helper. After the change: both files 9 passed, ruff clean, smoke check passed. No new code review round
+  was run for this test-only change.

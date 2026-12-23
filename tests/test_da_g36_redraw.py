@@ -16,6 +16,7 @@ from tests.test_da_g36_browser import (  # noqa: F401  (open_card is a fixture)
     _joined,
     _pick,
     _wait_box,
+    _wait_pick,
     open_card,
 )
 
@@ -75,7 +76,7 @@ def test_t12_the_open_dropdown_shows_the_criteria_and_nothing_overlaps(open_card
 
     _pick(page, "AC-20")  # the last one is reached by scrolling the list
 
-    assert page.locator(PICK).input_value().startswith("AC-20: ")
+    _wait_pick(page, "AC-20: ")
     page.wait_for_timeout(300)
     assert page.evaluate(OVERLAP_JS) == {"bad": [], "out": 0}
     chat_right = page.locator("#da-question-modal").bounding_box()

@@ -92,6 +92,14 @@ def _pick(page, criterion_id):
     page.get_by_role("option", name=f"{criterion_id}: ").click(timeout=WAIT_MS)
 
 
+def _wait_pick(page, start):
+    """The dropdown writes its text a moment after the pick (seconds on a slow machine)."""
+    page.wait_for_function(
+        "([id, start]) => document.querySelector(id).value.startsWith(start)", arg=[PICK, start],
+        timeout=WAIT_MS,
+    )  # fmt: skip
+
+
 def _wait_box(page, text):
     page.wait_for_function(
         "([id, text]) => document.querySelector(id).value === text", arg=[BOX, text],
@@ -111,7 +119,7 @@ def test_g36_7_merge_proposes_and_one_next_saves_it(open_card, settings):  # noq
     ai.gates["best"].set()
     _wait_box(page, _joined(3))
 
-    assert page.locator(PICK).input_value().startswith("AC-3: Given a parcel of type 3")
+    _wait_pick(page, "AC-3: Given a parcel of type 3")
     assert "Text now: Given a parcel of type 3," in page.inner_text("#da-question-old")
     assert page.inner_text(STATUS) == ""
     page.wait_for_timeout(1000)
@@ -193,7 +201,7 @@ def test_g36_8_a_failed_merge_can_still_be_finished_by_hand(open_card):
     _choose(page, "Merge with a criterion")
     page.get_by_text(merge.FAILED_MESSAGE).wait_for(timeout=WAIT_MS)
 
-    assert page.locator(PICK).input_value().startswith("AC-1: ")
+    _wait_pick(page, "AC-1: ")
     page.locator(BOX).fill(_joined(1))
     page.locator(NEXT).click()
     page.get_by_text("Question 2 of 2").wait_for(timeout=WAIT_MS)
