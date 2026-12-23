@@ -224,3 +224,8 @@ question, PR.
   table (step 4), Version history by click is compared with `history_content` (T3), four old test files are on the
   touch list of step 4 with the reason, an old link value cannot steer a later click (choice 3), step 4 is two
   commits, the comment about the stall check moves with it, and the kept index answer is replaced in one assignment.
+- **Step 1 checks:** `tests/test_da_g37_timing.py` is new (T11, 4 tests); it is new behaviour, so there is no red-first run.
+  With the Admin page, overview, header, modules, installed packages, tab file and every-page tests: 76 passed. Ruff clean.
+- **Step 2, pins:** `tests/test_da_g37_pins_browser.py`, 7 browser tests, all pass with every tab still drawn. Two needed a
+  better made-up case first (a search word that fits one capability only, and a capability without a backup senior), and
+  one ended its made-up job before the page had seen it run, so it now waits for some polls. No source file changed.
