@@ -6,12 +6,15 @@ steps. Z1 to Z5 of G13 Part 0 apply. No new library. No step changes `ops/` or `
 
 ## Checks at branch start
 
-**Z1, green before the start.** The source of this branch is the merged G37 code. Its last full batches (on
-6c9d99b) gave 6366 passed, 2 skipped, 2 xpassed, 0 failed, ruff clean, smoke check passed. After that only one lost space
-in `src/layouts/da_admin_coding_tab.py`, one browser test, its helper, pictures and text files changed
-(`git diff --stat 6c9d99b HEAD`). Per batch: ops 735; `a*` 928 (1 skipped); `[b-f]*` 1068 (2 xpassed); `[g-q]*` 1787
-(1 skipped); `[r-s]*` 1107 (the G12 safety net is here); `[t-z]*` with `test_d[!a]*` 741. Step 1 runs these batches again on
-this branch and writes the counts here.
+**Z1, green before the start.** The full batches ran on this branch at 693fe44, where only the spec and this plan
+differ from `main` (23 Dec): ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed; `[g-q]*` 1788
+passed, 1 skipped; `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed. Total: 6367 passed, 2 skipped, 2 xpassed,
+0 failed. Ruff clean, smoke check passed. R2 and R3 of G12 (`test_da_g12_every_page_opens.py`,
+`test_da_g12_click_paths_browser.py`, `test_da_g12_w41_orders_browser.py`) are in the `[g-q]*` batch. Batch 5 is split in two by letter range for the
+time limit. Batch 3 needs a longer time limit than the default 15 minutes.
+
+**Z4, after every step.** Every step below ends with the same check: the six batches above (they hold R2 and R3), ruff and the smoke
+check, all green, with the counts written into Results before the next step starts.
 
 **Panel check against the code.** Every listed item exists:
 - Enhance, impact card (`da_enhance_panel.py:295-331`): the callers table, the two-level users, the "could not be
@@ -100,7 +103,6 @@ tests rewrite them), `ops/work_queue.json` and the stray `specs/parked-items.md.
    the last line of `show_hover` returns the lines and `scope`.
 3. Characterisation tests (T5) on the Harbour demo folder as an index: the code links, Find related programs, the cluster
    suggestions, the three map levels and the impact risk. Step 3 runs them again with agent links saved.
-4. The five full batches (Z1), written into Results.
 
 Callers: `show_hover` (`da_capability_map_callbacks.py:195`) is a Dash callback; nothing else calls it.
 `test_da_g11_hover_card.py:46` only registers it and needs no change.
@@ -125,13 +127,26 @@ file of two agents), own results, reserved keys, L7 (a) and (b), a file that doe
 RATE_CHECK reads `rate` from RATE_LOOKUP.
 
 ### Step 3. Part 3: save them with the index (S1 to S6)
-1. `da_agent_links_store.py`: `agent_files(source, policy, exclusions)` (choices 1 and 2), `make_links(...)`, which never raises and gives the
-   data with its line or its reason (S3), `card_fingerprint(policy)` (S4), save, and `load_links(directory)` (None when missing or damaged).
-2. `build_index(..., agent_policy=None)`: works the links out after the code links in Full and Delta, and hands them to `_save`, which
+1. `da_agent_links_store.py`: `make_links(texts, policy)` gives the data with its line or its reason (S3), `card_fingerprint(policy)`
+   (S4), save, and `load_links(directory)` (None when missing or damaged). It imports nothing from `da_build_code_index.py`, which
+   imports the store.
+2. `da_build_code_index.py` finds the files (`_agent_texts`, choices 1 and 2), because the index's own skip rules live there. So no
+   circular import.
+3. `build_index(..., agent_policy=None)`: works the links out after the code links in Full and Delta, and hands them to `_save`, which
    writes them next to the other files with the same `.new` then replace habit. The call to itself at line 141 passes the policy on.
-   `BuildSummary` gets `agent_line`. Without a policy the old links file is removed (choice 9).
-3. `_run` in `da_admin_rebuild.py` passes `policy` and keeps `agent_line` in the run row. `rebuild_status` and `recent_refreshes` show it.
-4. The builds: `OPTIONAL_COPY_NAMES` in `da_index_builds.py`, used by `save_build`, `_drop_old_copies` and `roll_back` (choice 10).
+   `BuildSummary` gets `agent_line`. What happens to the links file at a saved rebuild:
+
+   | Case | Links file | Line |
+   |---|---|---|
+   | Links worked out | replaced | the numbers |
+   | Policy given but no links (standard off, list not found, list broken, no PyYAML) | replaced by one without agents and links, with the reason and the fingerprint | the reason |
+   | Reading fails in a way nobody expected | the same, with the kind of error | the reason |
+   | The links file cannot be written | the old one is removed, the index is still saved | the reason |
+   | No policy (command line) | the old one is removed | says that Admin's rebuild reads them |
+
+   So links of an earlier rebuild never stay. A rebuild that is not saved leaves every file as it was.
+4. `_run` in `da_admin_rebuild.py` passes `policy` and keeps `agent_line` in the run row. `rebuild_status` and `recent_refreshes` show it.
+5. The builds: `OPTIONAL_COPY_NAMES` in `da_index_builds.py`, used by `save_build`, `_drop_old_copies` and `roll_back` (choice 10).
 
 Callers: `build_index`: `da_build_code_index.py:141, :213` and `da_admin_rebuild.py:123` change; `da_smoke_check.py:374`,
 `test_da_admin_rebuild.py:53, :60`, `test_da_build_code_index.py:29-91`, `test_da_delta_rebuild.py:33, :98, :107`,
@@ -141,10 +156,11 @@ changes. `rebuild_status`: `da_admin_index_panels.py:157`, `da_admin_page_callba
 `test_da_g5_run_rows.py:20`, no change. `recent_refreshes`: `da_admin_repo_tab.py:157`, `test_da_g5_run_rows.py:36`,
 `test_da_g_review_fixes.py:76`, no change. `save_build`: `da_admin_rebuild.py:171`, no change. `roll_back`:
 `da_admin_builds_callbacks.py:33`, `test_da_index_rollback.py:54-106`, no change. `COPY_NAMES`, `has_copy`: unchanged.
-`start_rebuild` (`da_admin_page_callbacks.py:1093` and the nightly job) already gets the active policy, no change.
+`start_rebuild` (`da_admin_page_callbacks.py:1093` and the nightly job, `da_admin_scheduler.py:38`) already gets the active policy, no change.
 
-Tests: T3, T4, T5 again with links saved, S6 with both kinds of index folder, the fingerprint, a build that is not saved
-keeps the old links file, build copies and going back (with and without links), the command line build. G31-2.
+Tests: T3, T4, T5 again with links saved, S6 with both kinds of index folder, the fingerprint, every row of the table above
+(a good build first, so that old links are there), a build that is not saved keeps the old links file, build copies and going
+back (with and without links). G31-2.
 
 ### Step 4. V1: the impact card
 1. `shown_links(directory, policy)` in the store: the data and the S4 sentence; nothing when the standard is off, the policy or
@@ -152,32 +168,37 @@ keeps the old links file, build copies and going back (with and without links), 
 2. `ImpactResult` gets `agent_lines: list[str]` and `agent_note: str`, both empty by default, so old saved results open. `impact_for_record` fills
    them with the active rulebook. `impact_card` shows the part only when one of them is filled.
 
-Callers: `impact_for_record`: `da_discover_flow.py:320`, no change. `ImpactResult`: `da_impact.py:48, :61`,
-`db_tbl_da_discovery.py:118` and the tests `test_da_code_impact_graph.py:80, :82`, `test_da_enhance_approach.py:117`,
+Callers: `impact_for_record`: `da_discover_flow.py:320`, no change. `ImpactResult`: made in `da_impact.py:48, :61`; field of
+`DiscoveryResult` in `da_discovery_models.py:117`; saved in `db_tbl_da_discovery.py:118`; **old saved results are read in
+`db_tbl_da_discovery.py:243`**, which fills missing fields with their defaults; read by `da_discover_flow.py:385` (audit
+numbers) and `da_impact.py:231` (chat line), which use `rows`, `more` and `available` only; and the tests `test_da_code_impact_graph.py:80, :82`, `test_da_enhance_approach.py:117`,
 `test_da_enhance_screen.py:187, :204`, `test_da_enhance_storage.py:184`, no change (defaults). `impact_card`:
 `da_developer_assistant_page_callbacks.py:392` and the same tests, no change. The AI prompt (`da_approach_agent.py:290`), the zone check
 (`da_approach_checks.py:341`), the build (`da_build_loop.py:460`), the safety net (`da_safety_net_flow.py:197`) and the
 handoff (`da_handoff_facts.py:234`) read `rows` and `available` only, so nothing changes there.
 
 Tests: T6 for the card (with links, without, switched off, field not clear, card changed, standard off), an old saved
-result. G31-3.
+result without the new fields read back through `db_tbl_da_discovery.py:243`. G31-3.
 
 ### Step 5. V2 to V4: the map
 1. `da_styles.AGENT_LINK`, one new colour that no role uses. A dotted line style, the legend entry.
 2. `MapView.agent_edges` and `MapView.agent_nodes`; `add_agent_links(view, graph, tags, data, state, switch_on)` in `da_capability_map.py` fills them
    (choice 13). `_elements` draws them. `legend_view(state, agent_lines=False)` adds the entry.
 3. The switch "Show agent links", off at the start, in a box that is hidden when there is no agent data (V6). `show_map` gets the
-   switch as an input and the box style as an output. The S4 sentence goes to the note line.
+   switch as an input and the box style as an output, in all three of its answers (`:245` another page, `:252` the Links view,
+   `:275` the picture). The S4 sentence goes to the note line.
 4. `hover_lines(..., agent=())`: the agent lines of a module go before "Click to open".
 
 Callers: `MapView`: `da_capability_map.py:100, :101, :116, :278, :316, :321`, `test_da_g11_map_roles.py:106`,
 `test_da_g11_placed_shown.py:35`, no change (defaults). `_elements`: `da_capability_map_view.py:449`, `test_da_g11_map_roles.py:81, :88`,
 `test_da_g11_two_steps.py:24`, no change. `legend_view`: `da_capability_map_callbacks.py:278` changes,
 `test_da_g11_map_roles.py:110, :112` no change. `hover_lines`: `da_capability_map_callbacks.py:206` changes, `test_da_g11_hover_card.py:26-40`,
-`test_da_g11_placed_shown.py:33` no change. `show_map` is a callback with no other caller. `pick_view`, `render_map`,
-`module_view`, `status_line`, `links_table`: unchanged.
+`test_da_g11_placed_shown.py:33` no change. `show_map` is a callback with no other caller. `map_shell`: `da_home_web_server.py:157`,
+`test_da_capability_map_page.py:36, :47, :89, :130, :143`, `test_da_admin_label_scan.py:194`, `test_da_g11_hover_card.py:45`, no change:
+the switch goes inside the existing switch bar, so the shell's own list of children stays the same (`:130` reads it), and no
+callback is added (`:145` counts five). `pick_view`, `render_map`, `module_view`, `status_line`, `links_table`: unchanged.
 
-Tests: T6 for the map (off, on, level 3 without the switch, switched-off agent, no agent data), V4 (all numbers equal with
+Tests: T6 for the map (off, on, level 3 without the switch, switched-off agent, no agent data, the Links view, another page), V4 (all numbers equal with
 and without lines), T9 in a browser at 1366 px with the hover card and no console error. G31-1, G31-4.
 
 ### Step 6. V5: the rule impact report
@@ -190,8 +211,11 @@ and without lines), T9 in a browser at 1366 px with the hover card and no consol
 Callers: `risk_for`: `da_rule_impact_risk.py:113` changes, `test_da_rule_impact_risk.py:28-39` no change. `module_rows`
 (this file): `da_rule_impact_job.py:185` changes, `test_da_rule_impact_risk.py:83` no change; the function of the same name in
 `da_admin_modules.py` is another one. `_row`: `da_rule_impact_risk.py:98` only, changes. `MODULE_COLUMNS` and `_module_rows` of the PDF:
-`da_rule_impact_pdf.py:115` only, changes. `build_pdf`: `da_rule_impact_job.py:240`, `test_da_rule_impact_pdf.py`, no change: an old
-report has no such key and gives the same PDF. `estimate`: unchanged, so hours do not change.
+`da_rule_impact_pdf.py:115` only, changes. `build_pdf`: `da_rule_impact_job.py:240`, `da_smoke_check.py:333` (its report has no rows and no new
+key), `test_da_rule_impact_pdf.py`, no change: an old report has no such key and gives the same PDF. `build_report` (this file; the test
+report has another function of that name): `da_rule_impact_job.py:257`, no change, it hands the report on. The saved shape: `save_report`
+(`da_rule_impact_job.py:263`, `test_da_rule_impact_job.py:123, :126`) writes what it gets, and `read_report` (`:85, :96, :105`,
+`test_da_rule_impact_job.py:150`) reads only `published_version`, `base_version` and `draft_id`, no change. `estimate`: unchanged, so hours do not change.
 
 Tests: T6 for the report and the PDF (with links, without, switched off, an old report), the risk goes up at 5 users and agents
 together, the reason in words, hours equal, all column widths add up to 100.
@@ -202,7 +226,9 @@ together, the reason in words, hours equal, all column widths add up to 100.
    "after", and the saved links of files that are not in "after".
 2. `LayerAContext.agent_links: dict | None = None`; `check_layer_a` adds the lines as warnings with the new code A14, only
    when the pinned policy has the standard on (W5). `_layer_a` in `da_build_loop.py` loads the file only then.
-3. Screenshots at 1366 px (`docs/g31-*.png`, Harbour names only), parked items, full batches, ruff, smoke check, code review with
+3. The denylist check (`test_da_arch_denylist.py`, `test_da_g30_demo.py`) on everything this branch adds. When `logs/arch_denylist.txt` is not on this
+   machine those two tests skip; then a text search over the new files for anything that is not a Harbour name, and the PR body says that the list was not there.
+4. Screenshots at 1366 px (`docs/g31-*.png`, Harbour names only), parked items, full batches, ruff, smoke check, code review with
    the Z5 question, PR.
 
 Callers: `LayerAContext`: `da_build_loop.py:1158` changes; the tests that make one (`test_da_build_checks.py:49, :272`,
@@ -210,11 +236,23 @@ Callers: `LayerAContext`: `da_build_loop.py:1158` changes; the tests that make o
 `da_build_loop.py:1168` and the same tests, no change. `_layer_a`: `da_build_loop.py:855, :1382, :1409`, no change. Readers of the
 warnings: `da_build_panel.py:313`, `da_build_loop.py:1826` (review and handoff), no change.
 
-Tests: T7, T8, W3, a warning that stays when the last round rewrites another file, the round's result and the
-Generator's repair note do not change. G31-5, G31-6, G31-7.
+Tests: T7, T8, W3, a warning that stays when the last round rewrites another file, a second build after Refine ("before" is then the newest
+known text of the file, `da_build_loop.py:436-442`), the round's result and the Generator's repair note do not change. G31-5, G31-6, G31-7.
 
 ## Known limits (for the PR body)
 - A result passed on through a second local name, a helper or a class is not followed (spec, out of scope). A read written as
   `(state.get("step_results") or {}).get(...)` is not one of the shapes in L3, so it is not found.
+- With the standard off there is one new line in the job panel, the reason that S3 asks for (choice 8).
+- What "K not clear" counts (choice 3): a link without a clear field is in N and in K.
+- A warning on this path makes the review label "Ready with warnings", like every other agent warning since G30
+  (`da_build_loop.py:1825-1830`). It never makes a round fail.
 
 ## Results
+- **Plan review round 1: CHANGES NEEDED, 5 Must fix, 3 Should fix, 5 FYI.** All taken: the full batches ran before any code change
+  and run after every step (Z1, Z4); the missing callers of `build_pdf`, `build_report`, `map_shell` and `ImpactResult` are listed;
+  step 3 has a table of what happens to the links file, a failed write included; the denylist check is in step 7; the
+  circular import, the three answers of `show_map` and the notes for the PR body are written down.
+- **Plan review round 2: APPROVED, 0 Must fix, 0 Should fix, 5 FYI.** Taken: `format_impact` (`da_enhance_agent.py:160, :187`) is one more
+  reader of the impact rows, and it reads `rows` only (step 4, no change); a test that the legend entry also shows at the top level
+  (step 5); the red test of step 1 goes into `tests/test_da_g11_hover_card.py`; two lines for the PR body: a result saved by G31
+  cannot be read by code from before G31, and an index whose links file could not be written is saved without links (S3 before S2).
