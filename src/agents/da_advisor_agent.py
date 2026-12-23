@@ -47,7 +47,7 @@ def build_prompt(record: RequestRecord, rulebook: Rulebook, matches: list[HowMat
         "matches": "\n".join(f"- {m.word} ({m.kind}) in {m.place}" for m in matches) or "(none)",
         "advice_rules": "\n".join(rules) or "(none)",
         "libraries": "any installed package or the standard library",
-        "out_of_scope": "\n".join(f"- {line}" for line in record.out_of_scope) or "(none)",
+        "out_of_scope": "\n".join(f"- {line}" for line in record.left_out) or "(none)",
     }
     request = "\n\n".join(f"[{place}]\n{text}" for place, text in texts_of(record).items())
     values["request"] = request

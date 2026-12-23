@@ -10,7 +10,11 @@ from agents.da_understand_checks import (
     find_secret,
     refresh_scope_conflicts,
 )
-from pydantic_classes.da_request_record_models import InterpreterReply, RequestRecord
+from pydantic_classes.da_request_record_models import (
+    LIST_LENGTH_LIMIT,
+    InterpreterReply,
+    RequestRecord,
+)
 
 # Made-up test value shaped like an API key: "sk-" followed by 24 key characters.
 FAKE_KEY = "sk-" + "test0000fake1111notreal2"
@@ -462,11 +466,12 @@ def test_kind_and_lengths_are_checked_in_plain_words():
     ]
 
 
-def test_more_than_12_criteria_are_refused():
-    many = with_criteria(*[ai_criterion(given=f"case {n}") for n in range(13)])
+def test_more_criteria_than_the_limit_are_refused():
+    count = LIST_LENGTH_LIMIT + 1
+    many = with_criteria(*[ai_criterion(given=f"case {n}") for n in range(count)])
 
     assert find_reply_problems(many, make_record(), "") == [
-        "There are 13 acceptance criteria. The limit is 12."
+        f"There are {count} acceptance criteria. The limit is {LIST_LENGTH_LIMIT}."
     ]
 
 

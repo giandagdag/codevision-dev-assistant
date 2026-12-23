@@ -11,7 +11,11 @@ from agents.da_refine_checks import (
     refine_cap_reached,
 )
 from pydantic_classes.da_refine_models import CriterionOp, LaneSuggestion, RevisionReply
-from pydantic_classes.da_request_record_models import AcceptanceCriterion, RequestRecord
+from pydantic_classes.da_request_record_models import (
+    LIST_LENGTH_LIMIT,
+    AcceptanceCriterion,
+    RequestRecord,
+)
 
 RID = "CVDA-2026-0001"
 
@@ -142,14 +146,14 @@ def test_changing_or_removing_an_unknown_criterion_is_refused_in_plain_words():
     assert "AC-9" in problems[0]
 
 
-def test_a_vague_then_a_repeat_and_the_limit_of_12_are_refused():
-    v1 = record(count=12)
+def test_a_vague_then_a_repeat_and_the_list_limit_are_refused():
+    v1 = record(count=LIST_LENGTH_LIMIT)
     too_many = RevisionReply(
         criteria_ops=[
             CriterionOp(op="add", kind="success", given="g", when="w", then="a message shows it")
         ]
     )
-    assert "limit is 12" in apply_revision(v1, too_many, [v1])[1][0]
+    assert f"limit is {LIST_LENGTH_LIMIT}" in apply_revision(v1, too_many, [v1])[1][0]
 
     v1 = record()
     vague = RevisionReply(criteria_ops=[CriterionOp(op="change", id="AC-1", then="it works")])

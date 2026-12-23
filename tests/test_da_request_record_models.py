@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from pydantic_classes.da_request_record_models import (
     INTERPRETER_FIELDS,
+    LIST_LENGTH_LIMIT,
     Assumption,
     ChatMessage,
     Decision,
@@ -41,10 +42,10 @@ def test_text_field_up_to_1000_characters():
         make_record(objective="x" * 1001)
 
 
-def test_list_up_to_12_items_of_300_characters():
-    make_record(in_scope=["x" * 300] * 12)
+def test_list_up_to_the_limit_of_items_of_300_characters():
+    make_record(in_scope=["x" * 300] * LIST_LENGTH_LIMIT)
     with pytest.raises(ValidationError):
-        make_record(in_scope=["item"] * 13)
+        make_record(in_scope=["item"] * (LIST_LENGTH_LIMIT + 1))
     with pytest.raises(ValidationError):
         make_record(in_scope=["x" * 301])
 

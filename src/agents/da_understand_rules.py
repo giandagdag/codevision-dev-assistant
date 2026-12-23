@@ -5,20 +5,28 @@ reads that result: the lines that block Confirm, the buttons, and what a button 
 """
 
 import re
+from collections.abc import Sequence
+from datetime import datetime
 
 from agents.da_rule_check_agent import COULD_NOT_RUN
 from agents.da_rule_conflicts import (
     LOGIC,
     SUMMARY,
+    is_either_or,
     is_pure_reword,
     record_fingerprint,
     same_criterion,
 )
+from agents.da_understand_checks import is_vague_then
 from pydantic_classes.da_request_record_models import (
+    GAP_QUESTION_PREFIX,
     LIST_ITEM_LIMIT,
     LIST_LENGTH_LIMIT,
+    NOT_NEEDED_LINE,
     AcceptanceCriterion,
     AutoReword,
+    CriterionKind,
+    Decision,
     RequestRecord,
     UnderstandSession,
 )
@@ -35,13 +43,25 @@ EXCEPTION_NEEDS_REASON = (
 TRY_AGAIN_OPTION = "Try again"
 ADD_CRITERION_PREFIX = "Add this criterion "  # then the gap's number
 NOT_NEEDED_PREFIX = "Not needed "  # then the number; the box holds the reason
-NOT_NEEDED_LINE = "Not needed: "
 NOT_NEEDED_NEEDS_REASON = (
     f"Type the reason in the box first (at least {EXCEPTION_MIN_CHARS} characters), "
     "then press Not needed."
 )
-NO_ROOM_MESSAGE = "The out-of-scope list is full. Please remove an item first."
 NO_CRITERION_MESSAGE = "This gap has no usable criterion. Please change it yourself."
+FULL_LIST_MESSAGE = (  # Fix G36 B1
+    f"The acceptance criteria list is full ({LIST_LENGTH_LIMIT} of {LIST_LENGTH_LIMIT}). "
+    "Replace or merge a criterion, or choose Not needed."
+)
+# Fix G36 C4: the text box of Replace and Merge
+NEEDS_THREE_PARTS = (
+    'Please write it as "Given ..., when ..., then ...", with at most '
+    f"{LIST_ITEM_LIMIT} characters in each part."
+)
+NEEDS_ONE_RESULT = "This text gives two possible results. Please keep one."
+NEEDS_VISIBLE_RESULT = (
+    "The part after then must say something a person or a test can see, for example a message."
+)
+SAYS_THE_SAME = "{id} already says this. Change the text, or choose another answer."
 _GIVEN_WHEN_THEN = re.compile(r"^given\s+(.+?)\s+when\s+(.+?)\s+then\s+(.+)$", re.I | re.S)
 _RX_LINE = re.compile(r"^(RX-\d+): (.+?) allowed for (.+?), approved by ")
 EXCEPTION_PROMPT_HEAD = (
@@ -155,6 +175,13 @@ def is_given_when_then(text: str) -> bool:
     return _GIVEN_WHEN_THEN.match(text.strip()) is not None
 
 
+def criterion_parts(text: str) -> tuple[str, ...] | None:
+    """The Given, when and then of the text, or None when a part is missing, empty or too long."""
+    match = _GIVEN_WHEN_THEN.match(text.strip())
+    parts = tuple(part.strip(" ,.") for part in match.groups()) if match else ()
+    return parts if parts and all(1 <= len(p) <= LIST_ITEM_LIMIT for p in parts) else None
+
+
 def retry_buttons(session: UnderstandSession) -> list[str]:
     """G12 Q4: the numbered rows are gone (the popup asks); only Try again stays on the screen."""
     return [TRY_AGAIN_OPTION] if check_failed(session) else []
@@ -182,13 +209,19 @@ def gap_for(session: UnderstandSession, option: str, prefix: str) -> Gap | None:
     return found[int(number) - skip - 1]
 
 
+def criteria_full(record: RequestRecord) -> bool:
+    return len(record.acceptance_criteria) >= LIST_LENGTH_LIMIT
+
+
 def with_gap_criterion(record: RequestRecord, gap: Gap) -> RequestRecord:
-    """The record plus the suggested criterion as the next AC-n. Raises ValueError when the
-    suggestion is not "Given ..., when ..., then ..." or there is no room."""
-    parts = _GIVEN_WHEN_THEN.match(gap.suggested_criterion.strip())
-    if parts is None or len(record.acceptance_criteria) >= LIST_LENGTH_LIMIT:
+    """The record plus the suggested criterion as the next AC-n. Raises ValueError with the real
+    reason (Fix G36 B1): the list is full, or the suggestion has no usable three parts."""
+    if criteria_full(record):
+        raise ValueError(FULL_LIST_MESSAGE)
+    parts = criterion_parts(gap.suggested_criterion)
+    if parts is None:
         raise ValueError(NO_CRITERION_MESSAGE)
-    given, when, then = (part.strip(" ,.") for part in parts.groups())
+    given, when, then = parts
     number = max((int(c.id[3:]) for c in record.acceptance_criteria), default=0) + 1
     new = AcceptanceCriterion(
         id=f"AC-{number}", kind="failure", given=given, when=when, then=then
@@ -196,9 +229,58 @@ def with_gap_criterion(record: RequestRecord, gap: Gap) -> RequestRecord:
     return record.model_copy(update={"acceptance_criteria": [*record.acceptance_criteria, new]})
 
 
+def criterion_text_problem(criteria: Sequence[AcceptanceCriterion], text: str) -> str:
+    """Fix G36 C4: why this text cannot take the place of a criterion, or "". The same checks a new
+    criterion gets from the interpreter: three parts, one clear result, not vague, no repeat."""
+    parts = criterion_parts(text)
+    if parts is None:
+        return NEEDS_THREE_PARTS
+    if is_either_or(parts[2]):  # only the result: "code 'A' or 'B'" is fine as a Given
+        return NEEDS_ONE_RESULT
+    if is_vague_then(parts[2]):
+        return NEEDS_VISIBLE_RESULT
+    same = next((c.id for c in criteria if same_criterion(c, text)), "")
+    return SAYS_THE_SAME.format(id=same) if same else ""
+
+
+def only_success(record: RequestRecord, criterion_id: str) -> bool:
+    """Fix G36 C6: True when this is the last success case, so it may not be replaced."""
+    return [c.id for c in record.acceptance_criteria if c.kind == "success"] == [criterion_id]
+
+
+def with_new_text(
+    record: RequestRecord, criterion_id: str, text: str, kind: CriterionKind
+) -> RequestRecord:
+    """Fix G36 C2/C3: the record with this text in place of one criterion; the ID stays."""
+    given, when, then = criterion_parts(text)
+    changes = {"kind": kind, "given": given, "when": when, "then": then}
+    criteria = [
+        c.model_copy(update=changes) if c.id == criterion_id else c
+        for c in record.acceptance_criteria
+    ]
+    return record.model_copy(update={"acceptance_criteria": criteria})
+
+
 def not_needed_line(gap: Gap, reason: str) -> str:
     """The out-of-scope line that records a gap the developer says is not needed."""
     return f"{NOT_NEEDED_LINE}{gap.case}: {reason}"[:LIST_ITEM_LIMIT]
+
+
+def with_not_needed(
+    record: RequestRecord, gap: Gap, reason: str, now: datetime
+) -> tuple[RequestRecord, str]:
+    """Fix G36 E1: the record that says this gap is not needed, and the field that changed. An
+    out-of-scope line, or a decision when that list is full, so the answer is never refused."""
+    if len(record.out_of_scope) < LIST_LENGTH_LIMIT:
+        lines = [*record.out_of_scope, not_needed_line(gap, reason)]
+        return record.model_copy(update={"out_of_scope": lines}), "out_of_scope"
+    decision = Decision(
+        # the case comes first: the next check finds the answered gap by it
+        question=f"{GAP_QUESTION_PREFIX}{gap.case}: {gap.question}"[:LIST_ITEM_LIMIT],
+        choice=f"{NOT_NEEDED_LINE}{reason}"[:LIST_ITEM_LIMIT],
+        decided_at=now,
+    )
+    return record.model_copy(update={"decisions": [*record.decisions, decision]}), "decisions"
 
 
 def with_wording(record: RequestRecord, conflict: RuleConflict) -> tuple[RequestRecord, str]:

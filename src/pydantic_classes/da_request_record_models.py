@@ -15,7 +15,7 @@ from pydantic_classes.da_rule_conflict_models import Gap, RuleConflict
 TITLE_LIMIT = 80
 TEXT_LIMIT = 1000
 LIST_ITEM_LIMIT = 300
-LIST_LENGTH_LIMIT = 12
+LIST_LENGTH_LIMIT = 20
 HINT_LIMIT = 200
 QUESTION_COUNT = 4
 
@@ -83,10 +83,24 @@ class _Shape(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# Fix G36 E1: how a gap that is "Not needed" is written. The developer types only a choice, never a
+# question, so the two together cannot be typed by accident.
+GAP_QUESTION_PREFIX = "Gap: "
+NOT_NEEDED_LINE = "Not needed: "
+
+
 class Decision(_Shape):
     question: ShortText
     choice: ShortText
     decided_at: AwareDatetime
+
+    @property
+    def gap_not_needed(self) -> bool:
+        """A gap answered "Not needed" while the out-of-scope list was full. It stands for an
+        out-of-scope line, so the checks read it as one and never as request text."""
+        return self.question.startswith(GAP_QUESTION_PREFIX) and self.choice.startswith(
+            NOT_NEEDED_LINE
+        )
 
 
 class Assumption(_Shape):
@@ -192,6 +206,13 @@ class RequestRecord(_Shape):
     # Fix G10 A7: "AV-n: switched|kept ..." lines, written by the app (old records read as none).
     advice_notes: list[str] = Field(default_factory=list)
 
+    @property
+    def left_out(self) -> list[str]:
+        """Fix G36 E1: the out-of-scope lines, plus the "Not needed" gaps that found that list
+        full and were saved as a decision."""
+        decided = [f"{d.question} {d.choice}" for d in self.decisions if d.gap_not_needed]
+        return [*self.out_of_scope, *decided]
+
 
 class Ambiguity(_Shape):
     text: ShortText
@@ -241,11 +262,13 @@ class PendingDecision(_Shape):
 
 class QuestionAnswer(_Shape):
     """G12 Q1: the answer to one popup question. `key` names the question, `option` is the chosen
-    option's plain label, `text` is the reason or the developer's own answer."""
+    option's plain label, `text` is the reason or the developer's own answer. `criterion` is the
+    ID picked for Replace or Merge (Fix G36 C8; old answers read as none)."""
 
     key: str
     option: str
     text: str = ""
+    criterion: str = ""
 
 
 class AutoReword(_Shape):
@@ -304,6 +327,11 @@ class UnderstandSession(_Shape):
     # answered (later rule checks drop a gap that only rewords one). Old sessions read as empty.
     question_answers: list[QuestionAnswer] = Field(default_factory=list)
     popup_index: int = Field(default=0, ge=0)
+    # Fix G36 B4: why the card at popup_index was opened again: its saved answer no longer fits.
+    popup_error: str = ""
+    # Fix G36 D3: the one round of gap questions with a full criteria list is answered. False again
+    # as soon as a check finds room.
+    full_gap_round_done: bool = False
     # Fix G25 A3: advice question keys whose Switch failed once; they come back without Switch.
     advice_failed: list[str] = Field(default_factory=list)
     # The popup shows after a redraw until the last answer (Q4). True by default, so an old

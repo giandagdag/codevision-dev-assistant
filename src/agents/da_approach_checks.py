@@ -447,6 +447,8 @@ def decision_clashes(record: RequestRecord, approach: ApproachVersion | None) ->
     approach_labels = {label for label, _d in labelled if label.startswith("DD-")}
     found = []
     for label, d in labelled:
+        if getattr(d, "gap_not_needed", False):  # G36 E1: stands for an out-of-scope line
+            continue
         # the trigger words may sit in the question; the result is read from the choice only
         covers_all = _ALL_RESULTS.search(f"{d.question} {d.choice}")
         result = _decision_result(d.choice) if covers_all else ""

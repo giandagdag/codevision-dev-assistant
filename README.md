@@ -125,7 +125,7 @@ the conversation is kept in a work file between screens. A page reload loses not
   - no code in a reply;
   - no file or function names (like `excel_reader.py`, `check_type()` or `upload.check_type`)
     in the flow or expected behaviour, unless the developer typed them;
-  - field lengths (title 80, text 1,000, lists 12 items of 300);
+  - field lengths (title 80, text 1,000, lists 20 items of 300);
   - an item both in scope and out of scope becomes an open item;
   - more AI questions than the limit on one request (rulebook policy `max_material_decisions`,
     starter 5, allowed 1 to 10) means "get help from a senior". The request then

@@ -171,7 +171,7 @@ def _cited_rule(item: AdviceItem, rulebook: Rulebook) -> str:
 def _out_of_scope(item: AdviceItem, record: RequestRecord) -> bool:
     """G25 A1: every content word of the suggestion sits in one out-of-scope line."""
     wanted = _stems(item.suggest)
-    return bool(wanted) and any(wanted <= _stems(line) for line in record.out_of_scope)
+    return bool(wanted) and any(wanted <= _stems(line) for line in record.left_out)
 
 
 def keep_real_advice(

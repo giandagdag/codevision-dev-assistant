@@ -8,7 +8,7 @@ An unreadable or failed reply never refuses the answer: it is kept as a "Not nee
 from agents.da_llm_client import LLMClient, LLMClientError
 from agents.da_reply_reader import read_json_object
 from agents.da_understand_agent import get_understand_client
-from agents.da_understand_rules import is_given_when_then
+from agents.da_understand_rules import criterion_parts, is_given_when_then
 from configs.da_config import ConfigError, Settings
 from da_logging import get_logger
 
@@ -45,6 +45,7 @@ def plain_gap_answer(
         logger.warning("Gap answer: the AI reply could not be read")
         return "unreadable", ""
     criterion = data.get("criterion")
-    if isinstance(criterion, str) and is_given_when_then(criterion):
+    # Fix G36: a part that is empty or too long counts as unreadable, so Finish never refuses it
+    if isinstance(criterion, str) and criterion_parts(criterion):
         return "criterion", criterion.strip()
     return ("not_needed", "") if data.get("not_needed") is True else ("unreadable", "")

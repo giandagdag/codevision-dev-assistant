@@ -262,6 +262,10 @@
   "advice_reword": {
     "wording": ""
   },
+  "merge_criteria": {
+    "criterion": "AC-3",
+    "text": "Given an empty workbook or a workbook with only empty sheets, when it is uploaded, then it is rejected with the standard empty-file error"
+  },
   "assumptions": {
     "assumptions": [
       {

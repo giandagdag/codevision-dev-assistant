@@ -6,9 +6,11 @@ All words are constants, so the label scan can read them.
 """
 
 import dash_mantine_components as dmc
-from dash import dcc
+from dash import dcc, html
 
-from agents.da_question_popup import Option, Question
+from agents.da_merge_criteria import criterion_text
+from agents.da_question_popup import PICK_OPTIONS, Option, Question
+from pydantic_classes.da_approach_text import cut_text
 from pydantic_classes.da_request_record_models import QuestionAnswer
 from styles import da_styles
 
@@ -23,6 +25,16 @@ QUESTION_LATER_ID = "da-question-later"
 QUESTION_KEY_ID = "da-question-key"
 QUESTION_DRAFT_ID = "da-question-draft"  # C8: option and text typed but not yet sent
 QUESTION_HINT_ID = "da-question-hint"  # G17 A3: "Pick an answer" while nothing is picked
+# Fix G36 C2/C3: the part of the card for Replace and Merge
+QUESTION_PICK_BOX_ID = "da-question-pick-box"  # the group around the parts below
+QUESTION_PICK_ID = "da-question-pick"  # the dropdown of criteria
+QUESTION_CRITERION_ID = "da-question-criterion"  # the new text, never the reason box
+QUESTION_OLD_ID = "da-question-old"  # the text of the picked criterion as it is now
+QUESTION_MERGE_ID = "da-question-merge"  # "Merging..." and what the merge call says
+QUESTION_FULL_ID = "da-question-full"  # the criteria texts and the suggestion, for the browser
+QUESTION_ASK_ID = "da-question-ask"  # a merge asked of the AI: its number, question and pick
+QUESTION_REPLY_ID = "da-question-reply"  # the answer to that ask, with the same number
+QUESTION_DONE_ID = "da-question-done"  # the last answer that reached the browser
 COMPOSER_SLOT_ID ="da-composer-slot"  # G16: the composer, hidden while the card shows
 HIDDEN = {"display": "none"}  # the composer slot while the card shows
 CARD_SHOWN = da_styles.QUESTION_CARD
@@ -39,6 +51,13 @@ HELP_BOX_LABEL = "Note for the senior (optional)"
 DETAIL_LABEL = "Suggested wording"
 REOPEN_LABEL = "Answer the open questions ({count})"
 PICK_HINT = "Pick an answer"
+PICK_LABEL = "Criterion"
+PICK_PLACEHOLDER = "Pick a criterion"
+CRITERION_BOX_LABEL = "New text of this criterion"
+OLD_TEXT_LABEL = "Text now: "
+MERGING_TEXT = "Merging..."
+NO_MERGE = {"n": 0}  # no merge asked yet
+PICK_TEXT_MAX = 90  # a dropdown line: the ID and the start of the criterion
 SEND_HINT = "Answer the {count} open questions first"
 SEND_HINT_ONE = "Answer the open question first"
 
@@ -66,18 +85,61 @@ def box_for(chosen: Option | None) -> tuple[str, bool]:
     return label, chosen is not None and (chosen.own or chosen.needs_reason)
 
 
+def _is_pick(answer: QuestionAnswer | None) -> bool:
+    """G36: this answer is a Replace or Merge, so its text belongs to the criterion box."""
+    return answer is not None and answer.option in PICK_OPTIONS
+
+
 def _text_box(chosen: Option | None, answer: QuestionAnswer | None) -> dmc.Textarea:
     """One box for a reason, an own answer or a help note; hidden until an option that needs it."""
     label, show = box_for(chosen)
     return dmc.Textarea(
         id=QUESTION_TEXT_ID,
         label=label,
-        value=answer.text if answer is not None else "",
+        value=answer.text if answer is not None and not _is_pick(answer) else "",
         autosize=True,
         minRows=2,
         mt="sm",
         style={} if show else {"display": "none"},
     )
+
+
+def _pick_box(question: Question, answer: QuestionAnswer | None) -> html.Div:
+    """Fix G36 C2/C3: the dropdown and the text box of Replace and Merge. Always drawn, so the
+    callbacks find their parts, and hidden until one of the two is chosen."""
+    texts = {c.id: criterion_text(c) for c in question.picks}
+    lines = [
+        {"value": c, "label": cut_text(f"{c}: {text}", PICK_TEXT_MAX)} for c, text in texts.items()
+    ]
+    picked = answer.criterion if _is_pick(answer) and answer.criterion in texts else None
+    return html.Div(
+        [
+            dcc.Store(
+                id=QUESTION_FULL_ID, data={"texts": texts, "suggested": question.detail.strip()}
+            ),
+            # An empty store takes back its old data when the card is drawn again, which would ask
+            # the AI a second time. So these start with a number no ask can have.
+            *[
+                dcc.Store(id=store_id, data=NO_MERGE)
+                for store_id in (QUESTION_ASK_ID, QUESTION_REPLY_ID, QUESTION_DONE_ID)
+            ],
+            dmc.Text("", id=QUESTION_MERGE_ID, size="sm", mt="sm"),
+            dmc.Select(
+                id=QUESTION_PICK_ID, label=PICK_LABEL, placeholder=PICK_PLACEHOLDER, data=lines,
+                value=picked, allowDeselect=False, maxDropdownHeight=220, mt="sm",
+            ),
+            dmc.Text(
+                f"{OLD_TEXT_LABEL}{texts[picked]}" if picked else "",
+                id=QUESTION_OLD_ID, size="xs", c=da_styles.MUTED, mt=4,
+            ),
+            dmc.Textarea(
+                id=QUESTION_CRITERION_ID, label=CRITERION_BOX_LABEL,
+                value=answer.text if _is_pick(answer) else "", autosize=True, minRows=2, mt="xs",
+            ),
+        ],
+        id=QUESTION_PICK_BOX_ID,
+        style={} if _is_pick(answer) else HIDDEN,
+    )  # fmt: skip
 
 
 def question_modal(
@@ -122,6 +184,7 @@ def question_modal(
             ),
         ),
         _text_box(chosen, answer),
+        _pick_box(question, answer),
         dmc.Text(error, id=QUESTION_ERROR_ID, c="red", size="sm", mt="xs"),
         dmc.Text("", id=QUESTION_HINT_ID, size="xs", c=da_styles.MUTED),
         dmc.Group(

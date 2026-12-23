@@ -14,6 +14,7 @@ from agents import da_understand_rules as rules
 from agents.da_advice_reword import new_wording
 from agents.da_gap_answer import UNREADABLE_LINE, plain_gap_answer
 from agents.da_llm_client import LLMClient
+from agents.da_merge_criteria import MergeProposal, failed_merge, propose_merge
 from agents.da_package_question import BUILD_ASK
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION
 from agents.da_question_popup import (
@@ -24,9 +25,12 @@ from agents.da_question_popup import (
     CONFLICT,
     DECISION,
     GAP,
+    MERGE_CRITERION,
     NOT_NEEDED,
     OWN_ANSWER,
     PACKAGE,
+    PICK_OPTIONS,
+    REPLACE_CRITERION,
     USE_ALTERNATIVE_PREFIX,
     USE_OUTPUT_PREFIX,
     USE_WORDING,
@@ -34,6 +38,7 @@ from agents.da_question_popup import (
     answer_for,
     asked_help,
     find_question,
+    full_list_question,
     install_label,
     is_install_conflict,
     pair_target,
@@ -66,27 +71,88 @@ from agents.da_understand_flow import (
     open_install,
 )
 from configs.da_config import Settings
-from db_table_functions.db_tbl_da_understand import UnderstandError
+from da_logging import get_logger
+from db_table_functions.db_tbl_da_understand import UnderstandError, get_session
 from pydantic_classes.da_models import STATUS_ESCALATION
 from pydantic_classes.da_request_record_models import (
-    LIST_LENGTH_LIMIT,
     Decision,
+    QuestionAnswer,
     RequestRecord,
     UnderstandSession,
     UnderstandView,
 )
 from pydantic_classes.da_rule_conflict_models import RuleConflict
 
+logger = get_logger(__name__)
+
 ANSWERS_HEAD = "Your answers:"
 ALREADY_COVERED = "{id} already covers this"
+PICK_FIRST = "Please pick a criterion from the list first."
+PICK_TAKEN = "{id} cannot be picked here: an earlier answer uses it. Pick another one."
+ONLY_SUCCESS = "{id} is the only success case. Pick another one."
 NOT_FOUND = "That question is not open any more. Please reload the page."
 
 
-def _require_questions(session: UnderstandSession) -> list[Question]:
+def card_questions(session: UnderstandSession) -> list[Question]:
+    """Fix G36 C1/C5: the popup's questions, where each gap card knows the criteria list as it is
+    after the earlier saved answers: whether it is full, and which criteria can still be picked."""
     questions = popup_questions(session)
+    if not any(q.kind == GAP for q in questions):
+        return questions
+    # A senior's approval (RX-n) is stored by ID, so it would silently count for a new text
+    # (Gian, #219): such a criterion is never offered.
+    taken = {criterion for criterion, _ in rules.excepted_pairs(session.record)}
+    record, now, shown = session.record, datetime.now(UTC), []
+    for question in questions:
+        if question.kind == GAP:
+            picks = tuple(c for c in record.acceptance_criteria if c.id not in taken)
+            question = replace(question, picks=picks)
+            if rules.criteria_full(record):
+                question = full_list_question(question)
+        shown.append(question)
+        answer = answer_for(session, question)
+        if answer is None or question.kind == DECISION or asked_help(session, question):
+            continue
+        if question.kind == ADVICE:  # its new wording is written into these at Finish
+            taken |= {item.about for item in advice.group_by_key(session, question.key)}
+        try:
+            after, _, senior = _apply_one(session, record, question, answer, True, now)
+        except UnderstandError:
+            continue  # that card says it itself, at the next Next
+        if question.kind == GAP:
+            taken |= _changed_criteria(record, after)
+        taken |= {senior[0].criterion} if senior else set()
+        record = after
+    return shown
+
+
+def _require_questions(session: UnderstandSession) -> list[Question]:
+    questions = card_questions(session)
     if not questions:
         raise UnderstandError(NOT_FOUND)
     return questions
+
+
+class CardProblem(UnderstandError):
+    """Fix G36 B2: an answer that cannot be applied, with the key of its question."""
+
+    def __init__(self, key: str, message: str):
+        super().__init__(message)
+        self.key = key
+
+
+def _first_misfit(
+    session: UnderstandSession, questions: list[Question], index: int
+) -> CardProblem | None:
+    """Fix G36 B2: test-build the answers up to card `index`, nothing is saved. The first one that
+    cannot be applied, or None. Only on the last card must every question have an answer."""
+    last = index == len(questions) - 1
+    given = [q for q in questions[: index + 1] if last or answer_for(session, q)]
+    try:
+        _build(session, given, trial=True)
+    except CardProblem as problem:
+        return problem
+    return None
 
 
 def popup_next(
@@ -98,9 +164,11 @@ def popup_next(
     client: LLMClient | None = None,
     now: datetime | None = None,
     key: str = "",
+    pick: str = "",
 ) -> UnderstandView:
     """Save the answer to the question on screen (found by its `key`, G13 Q1). Without an option
-    the recommended one counts (Q2). On the last one, apply all the answers."""
+    the recommended one counts (Q2). On the last one, apply all the answers. `pick` is the
+    criterion to replace or merge with (G36 C2, C3)."""
     now = now or datetime.now(UTC)
     session = _load_session(settings.db_path, request_id, base_revision)
     questions = _require_questions(session)
@@ -114,19 +182,24 @@ def popup_next(
     # A dry run first, so a bad answer is refused here, before anything is saved: the window's
     # revision then stays right and the developer fixes the answer in the same popup.
     trial = session.model_copy(deep=True)
-    problem = save_answer(trial, questions[index], option, text)
+    problem = save_answer(trial, questions[index], option, text, pick)
     if problem:
         raise UnderstandError(problem)
     packages = questions[0].kind == PACKAGE  # K3: asked after a build stopped, nothing else open
-    if index == len(questions) - 1 and not packages:
-        _build(trial, questions)
+    misfit = None if packages else _first_misfit(trial, questions, index)
+    if misfit is not None and misfit.key == questions[index].key:
+        raise misfit  # G36 B2: shown on this card, nothing is saved
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
-        problem = save_answer(turn.session, questions[index], option, text)
+        problem = save_answer(turn.session, questions[index], option, text, pick)
         if problem:
             raise UnderstandError(problem)
         turn.session.popup_index = min(index + 1, len(questions) - 1)
+        turn.session.popup_error = ""
+        if misfit is not None:  # G36 B4: an earlier answer no longer fits: open that card
+            turn.session.popup_index = find_question(questions, misfit.key, 0)
+            turn.session.popup_error = str(misfit)
         turn.session.last_changed_fields = []
-    if index < len(questions) - 1:
+    if misfit is not None or index < len(questions) - 1:
         return get_understand_view(settings, request_id)
     if packages:
         return _apply_packages(settings, request_id, base_revision + 1, now)
@@ -166,6 +239,24 @@ def _apply_packages(
     return get_understand_view(settings, request_id)
 
 
+def merge_proposal(
+    settings: Settings, request_id: str, key: str, pick: str, client: LLMClient | None = None
+) -> MergeProposal:
+    """Fix G36 C3: what the card shows when Merge is picked. Saves nothing and holds no lock: the
+    developer's Next saves it. Any failure gives him the old text to edit (C3c)."""
+    session = get_session(settings.db_path, request_id)
+    question = next((q for q in card_questions(session) if q.key == key), None) if session else None
+    gap = next((g for g in rules.open_gaps(session) if f"{GAP}:{g.case}" == key), None) \
+        if question is not None else None  # fmt: skip
+    if gap is None or not question.picks:
+        raise UnderstandError(NOT_FOUND)
+    try:
+        return propose_merge(settings, request_id, gap, question.picks, pick, client)
+    except Exception as error:  # noqa: BLE001  the card must never stay on "Merging..."
+        logger.warning("Merge: an unexpected %s", type(error).__name__)  # never the request's words
+        return failed_merge(question.picks, pick)
+
+
 def popup_back(
     settings: Settings, request_id: str, base_revision: int, now: datetime | None = None
 ) -> UnderstandView:
@@ -173,6 +264,7 @@ def popup_back(
     _require_questions(_load_session(settings.db_path, request_id, base_revision))
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         turn.session.popup_index = max(turn.session.popup_index - 1, 0)
+        turn.session.popup_error = ""
         turn.session.last_changed_fields = []
     return get_understand_view(settings, request_id)
 
@@ -189,6 +281,7 @@ def _apply_answers(
     questions = _require_questions(session)
     plain, words, unreadable = _resolve_plain_gaps(settings, session, questions, client)
     record, lines, seniors = _build(plain, questions, now, words)
+    picked = _picked_criteria(session, questions, record)
     helped = [q for q in questions if asked_help(session, q)]
     answered = [q for q in questions if q not in helped]
     record, settled, events, failed = _apply_advice(settings, session, record, answered, client)
@@ -200,7 +293,13 @@ def _apply_answers(
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         turn.say("developer", "\n".join([ANSWERS_HEAD, *lines]))
         turn.session.record = record
-        turn.session.replaced_results = _with_replaced(session.record, record, turn.session)
+        history = _with_replaced(session.record, record, turn.session)
+        ids = {pick for _, _, pick in picked}
+        # G36 C7: a picked criterion is a new one now: its old results and its Undo are gone
+        turn.session.replaced_results = {k: v for k, v in history.items() if k not in ids}
+        turn.session.auto_rewords = [
+            a for a in turn.session.auto_rewords if a.criterion not in ids
+        ]  # fmt: skip
         turn.session.pending_decisions = [
             p for p in turn.session.pending_decisions
             if f"{DECISION}:{p.question}" not in {q.key for q in decided}
@@ -210,6 +309,8 @@ def _apply_answers(
         turn.session.question_answers, turn.session.popup_index = [], 0
         turn.session.popup_open = False
         turn.audit("developer", "popup_answers_applied", {"questions": len(questions)})
+        for event, number, pick in picked:  # C8: the ID and the gap number, never the words
+            turn.audit("developer", event, {"criterion": pick, "gap": number})
         turn.session.advice_open = [i for i in turn.session.advice_open if i not in settled]
         for event, item in events:
             _advice_audit(turn, event, item)
@@ -244,10 +345,36 @@ def _apply_answers(
             turn.say("assistant", DECISION_NOT_APPLIED)
             _audit_failure(turn, DECISION_STEP, result)
         turn.session.last_changed_fields = carried
+        # G36 D2: the check that asked these gaps found a full list, and every one is answered
+        if (
+            rules.criteria_full(session.record)
+            and any(q.kind == GAP for q in questions)
+            and not any(q.kind == GAP for q in helped)
+        ):
+            turn.session.full_gap_round_done = True
         _store_rule_check(turn, *checked)
         if turn.request.status != STATUS_ESCALATION:
             _advance(turn) if decided else _run_gate(turn)
     return get_understand_view(settings, request_id)
+
+
+def _changed_criteria(old: RequestRecord, new: RequestRecord) -> set[str]:
+    """The IDs of the criteria that are new or have another text."""
+    return {c.id for c in new.acceptance_criteria if c not in old.acceptance_criteria}
+
+
+def _picked_criteria(
+    session: UnderstandSession, questions: list[Question], record: RequestRecord
+) -> list[tuple[str, int, str]]:
+    """Fix G36 C8: (audit event, gap number, criterion ID) for every Replace and Merge that really
+    changed its criterion in the new `record`."""
+    events = {REPLACE_CRITERION: "criterion_replaced", MERGE_CRITERION: "criterion_merged"}
+    changed = _changed_criteria(session.record, record)
+    given = [(number, answer_for(session, q)) for number, q in enumerate(questions, 1)]
+    return [
+        (events[a.option], number, a.criterion)
+        for number, a in given if a.option in events and a.criterion in changed
+    ]  # fmt: skip
 
 
 def _with_replaced(old: RequestRecord, new: RequestRecord, session) -> dict[str, list[str]]:
@@ -305,9 +432,11 @@ def _build(
     questions: list[Question],
     now: datetime | None = None,
     words: dict[str, str] | None = None,
+    trial: bool = False,
 ):
     """The record after every answer, the chat lines, and the senior asks. Raises before any save
-    when an answer cannot be applied. `words` holds the developer's own plain words by key."""
+    when an answer cannot be applied. `words` holds the developer's own plain words by key.
+    `trial` is the test build at Next: plain words are not a criterion yet, but take its place."""
     record, lines, seniors = session.record, [], []
     now = now or datetime.now(UTC)
     for number, question in enumerate(questions, 1):
@@ -317,12 +446,13 @@ def _build(
         if asked_help(session, question):  # not an answer: nothing is applied (G13 Q4)
             lines.append(f"{_label(question, number)}: I need help")
             continue
-        if question.kind == DECISION:
-            record, line, senior = _apply_decision(record, question, answer, now)
-        else:
-            record, line, senior = _apply_one(
-                session, record, question, answer.option, answer.text
-            )  # fmt: skip
+        try:
+            if question.kind == DECISION:
+                record, line, senior = _apply_decision(record, question, answer, now)
+            else:
+                record, line, senior = _apply_one(session, record, question, answer, trial, now)
+        except UnderstandError as error:
+            raise CardProblem(question.key, str(error)) from error
         if words and question.key in words:  # "Gap 3: <your words> → AC-11: ..."
             line = line.replace(" → ", f": {words[question.key]} → ", 1)
         lines.append(f"{_label(question, number)}: {line}")
@@ -391,13 +521,16 @@ def _apply_advice(settings, session, record, questions: list[Question], client):
     return record, settled, events, failed
 
 
-def _apply_one(session, record, question: Question, option: str, text: str):
+def _apply_one(
+    session, record, question: Question, answer: QuestionAnswer, trial: bool, now: datetime
+):
     """(new record, the line for the message, (conflict, reason) when a senior is asked)."""
+    option, text = answer.option, answer.text
     if question.kind == ADVICE:  # the record changes later, in _apply_advice (it needs the AI)
         return record, f"{question.key.split(':', 1)[1]} → {option}", None
     if question.kind == CONFLICT:
         return _apply_conflict(session, record, question, option, text)
-    return _apply_gap(session, record, question, option, text)
+    return _apply_gap(session, record, question, option, text, trial, now, answer.criterion)
 
 
 def _apply_conflict(session, record, question: Question, option: str, text: str):
@@ -427,22 +560,27 @@ def _apply_conflict(session, record, question: Question, option: str, text: str)
     return record, f"{conflict.criterion} → {option}: {chosen.fix}", None
 
 
-def _apply_gap(session, record, question: Question, option: str, text: str):
+def _apply_gap(
+    session, record, question: Question, option: str, text: str, trial: bool = False,
+    now: datetime | None = None, pick: str = "",
+):  # fmt: skip
     gap = next((g for g in rules.open_gaps(session) if f"{GAP}:{g.case}" == question.key), None)
     if gap is None:
         raise UnderstandError(NOT_FOUND)
+    if option in PICK_OPTIONS:
+        return _apply_pick(record, question, option, text, pick, trial)
     if gap.case == LIMIT_CASE and option == OWN_ANSWER:  # G23 U4: his numbers go into the inputs
         if not re.search(r"\d", text):
             raise UnderstandError("Please give the number or numbers for the limit.")
         inputs = f"{record.inputs}\nLimit: {text.strip()}".strip()
         return record.model_copy(update={"inputs": inputs}), f"{gap.case} → Limit: {text}", None
+    if trial and option == OWN_ANSWER and not rules.is_given_when_then(text):
+        # G36 B3: the AI may turn these words into a criterion at Finish, so they take one place
+        text = f"Given {gap.case}, when the answer is read, then it takes one place"
     if option == OWN_ANSWER and not rules.is_given_when_then(text):
         option = NOT_NEEDED  # P7-1 fallback: plain words nobody could turn into a criterion
     if option == NOT_NEEDED:
-        if len(record.out_of_scope) >= LIST_LENGTH_LIMIT:
-            raise UnderstandError(rules.NO_ROOM_MESSAGE)
-        line = rules.not_needed_line(gap, text)
-        record = record.model_copy(update={"out_of_scope": [*record.out_of_scope, line]})
+        record, _ = rules.with_not_needed(record, gap, text, now or datetime.now(UTC))
         return record, f"{gap.case} → Not needed: {text}", None
     chosen = gap if option == ADD_CRITERION else replace(gap, suggested_criterion=text)
     covered = rules.duplicate_of(record, chosen.suggested_criterion)
@@ -454,3 +592,27 @@ def _apply_gap(session, record, question: Question, option: str, text: str):
         raise UnderstandError(str(error)) from error
     kind = "Add" if option == ADD_CRITERION else OWN_ANSWER
     return record, f"{gap.case} → {kind}: {chosen.suggested_criterion}", None
+
+
+def _apply_pick(
+    record: RequestRecord, question: Question, option: str, text: str, pick: str, trial: bool
+):
+    """Fix G36 C2 to C6: this text takes the place of the picked criterion, with the same ID."""
+    if not pick:
+        raise UnderstandError(PICK_FIRST)
+    if pick not in {c.id for c in question.picks}:
+        raise UnderstandError(PICK_TAKEN.format(id=pick))
+    replaced = option == REPLACE_CRITERION
+    if replaced and rules.only_success(record, pick):
+        raise UnderstandError(ONLY_SUCCESS.format(id=pick))
+    covered = rules.duplicate_of(record, text)
+    if covered and not trial:
+        # the AI wrote the same criterion from an own answer at Finish, and Finish never refuses
+        return record, f"{question.case} → {ALREADY_COVERED.format(id=covered)}", None
+    problem = rules.criterion_text_problem(record.acceptance_criteria, text)
+    if problem:
+        raise UnderstandError(problem)
+    old = next(c for c in record.acceptance_criteria if c.id == pick)
+    record = rules.with_new_text(record, pick, text, "failure" if replaced else old.kind)
+    done = "Replaced" if replaced else "Merged into"
+    return record, f"{question.case} → {done} {pick}: {text}", None

@@ -118,7 +118,6 @@ from pydantic_classes.da_models import (
     display_status,
 )
 from pydantic_classes.da_request_record_models import (
-    LIST_LENGTH_LIMIT,
     QUESTION_COUNT,
     TEXT_LIMIT,
     AssumedCase,
@@ -132,7 +131,7 @@ from pydantic_classes.da_request_record_models import (
     UnderstandSession,
     UnderstandView,
 )
-from pydantic_classes.da_rule_conflict_models import RuleConflict
+from pydantic_classes.da_rule_conflict_models import Gap, RuleConflict
 from pydantic_classes.da_rulebook_models import DEFAULT_MAX_MATERIAL_DECISIONS
 
 logger = get_logger(__name__)
@@ -203,6 +202,8 @@ SENIOR_MESSAGE = "This change has many open decisions. Please get help from a se
 NO_NEGATIVE_OPTION = "No negative scenario applies"  # B2 S8
 EDIT_ASSUMPTION_PREFIX = "Edit assumption "  # B2 P34, then the number
 OLDER_REQUEST_NOTE = "Rule check: not run (older request)"
+FULL_LIST_GAPS = 2  # Fix G36 D1: gap questions in the one round with a full criteria list
+GAPS_LEFT_OUT = "The criteria list is full, so I did not ask about: {cases}."  # Fix G36 D2
 EXCEPTION_OFF_MESSAGE = "Exception requests are not routed to a senior at the moment."
 EDIT_ASSUMPTION_NEEDS_TEXT = (
     "Type the new sentence in the box (one line, up to 300 characters), "
@@ -968,7 +969,7 @@ def _ask_decision(turn: _Turn) -> None:
     pending = session.pending_decisions[0]
     session.step = "decision"
     # G12 F1: the decisions are asked in the popup, from the first question, with no old answers.
-    session.question_answers, session.popup_index = [], 0
+    session.question_answers, session.popup_index, session.popup_error = [], 0, ""
     session.popup_open = True
     turn.move_to(STATUS_DECISION_REQUIRED)
     if session.decisions_announced > 0:
@@ -1025,7 +1026,7 @@ def _store_rule_check(turn: _Turn, result: RuleCheckResult, fingerprint: str) ->
     if result.ran:  # a failed check keeps the old notes
         notes = rules.rule_note_lines(rules.without_excepted(session.record, conflicts))
         session.record = session.record.model_copy(update={"rule_notes": notes})
-    session.gaps = result.gaps
+    session.gaps = _gaps_to_ask(turn, result.gaps) if result.ran else []
     session.rule_check_state = "ok" if result.ran else "failed"
     session.rule_check_for = fingerprint
     # Counts only: never the AI's words (they stay in the rejected-reply log).
@@ -1034,6 +1035,20 @@ def _store_rule_check(turn: _Turn, result: RuleCheckResult, fingerprint: str) ->
         "rule_check",
         {"ran": result.ran, "conflicts": len(result.conflicts), "gaps": len(result.gaps)},
     )
+
+
+def _gaps_to_ask(turn: _Turn, gaps: list[Gap]) -> list[Gap]:
+    """Fix G36 Part D: with a full criteria list, one round of at most FULL_LIST_GAPS questions.
+    After that round the chat names the cases that are left out, and they do not block Confirm."""
+    session = turn.session
+    if not rules.criteria_full(session.record):
+        session.full_gap_round_done = False  # D3: room again, so gaps are asked as normal
+        return gaps
+    if not session.full_gap_round_done:
+        return gaps[:FULL_LIST_GAPS]
+    if gaps:
+        turn.say("assistant", GAPS_LEFT_OUT.format(cases=", ".join(g.case for g in gaps)))
+    return []
 
 
 def _store_advice(turn: _Turn, result: AdvisorResult, fingerprint: str) -> None:
@@ -1248,7 +1263,7 @@ def _run_gate(turn: _Turn, announce: bool = True) -> bool:
     if problems:
         session.step = "correction"
         # G12 Q1: a new round of questions starts at the first one, with no old answers.
-        session.question_answers, session.popup_index = [], 0
+        session.question_answers, session.popup_index, session.popup_error = [], 0, ""
         session.popup_open = bool(popup_questions(session))
         turn.move_to(STATUS_CLARIFICATION)
         listed = "\n".join(f"- {problem}" for problem in problems)
@@ -1876,7 +1891,8 @@ def gap_not_needed(
     now: datetime | None = None,
 ) -> UnderstandView:
     """Fix G9 F1c: the developer says a gap is not needed (the box holds the reason). It is
-    recorded as an out-of-scope line, so the check never asks about it again."""
+    recorded as an out-of-scope line (a decision when that list is full), so the check never asks
+    about it again."""
     now = now or datetime.now(UTC)
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         session = turn.session
@@ -1889,15 +1905,12 @@ def gap_not_needed(
         if len(text) < rules.EXCEPTION_MIN_CHARS:
             raise UnderstandError(rules.NOT_NEEDED_NEEDS_REASON)
         text = _accept_developer_text(text)
-        line = rules.not_needed_line(gap, text)
-        if len(session.record.out_of_scope) >= LIST_LENGTH_LIMIT:
-            raise UnderstandError(rules.NO_ROOM_MESSAGE)
         turn.say("developer", f"{option}: {text}")
-        session.record = session.record.model_copy(
-            update={"out_of_scope": [*session.record.out_of_scope, line]}
-        )
+        session.record, field = rules.with_not_needed(session.record, gap, text, now)
         session.gaps = [g for g in session.gaps if g != gap]
-        session.last_changed_fields = ["out_of_scope"]
+        if not session.gaps and rules.criteria_full(session.record):  # G36 D2: the round is over
+            session.full_gap_round_done = True
+        session.last_changed_fields = [field]
         number = option.removeprefix(rules.NOT_NEEDED_PREFIX)
         turn.audit("developer", "gap_not_needed", {"gap": number, "reason": text})
         _run_gate(turn)
