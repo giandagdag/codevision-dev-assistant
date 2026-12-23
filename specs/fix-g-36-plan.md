@@ -277,3 +277,20 @@ to another answer while the call runs.
 - **Step 5 checks:** `tests/test_da_g36_merge.py` is new (T3a engine side). Its first run found one real mistake: the
   retry note named a lost 30 as "3E+1", which the AI could not have understood; fixed. With the pretend server, rule
   conflict and Understand agent tests all green. Ruff clean.
+- **Step 6, what the real browser found, and how it was built because of it.**
+  1. "Merging..." did not show until the AI call was over. Cause: Dash holds a callback back while one of its inputs
+     is still being worked out. So the browser code copies the reply into a second store, which has no declared link
+     to the call, and the Next / "Merging..." callback reads that one.
+  2. A card that was drawn again asked the AI a second time. Cause: an empty browser store takes back its old data
+     when it is drawn again. So the three merge stores start with number 0, which no ask can have.
+  3. At 1366 x 768 the joined text was behind Back and Next, so he could have pressed Next without reading it. The
+     card now scrolls to its lower end when Replace or Merge is picked, when the AI answers, and when a red line
+     appears. "Merging..." stands above the dropdown.
+- **Step 6, other choices.** A redraw while the AI still works asks once more, because the first answer belongs to
+  the old card. Switching from Replace to Merge keeps the criterion he picked. The card also shows the old text for
+  Replace. `perform_popup` puts the criterion box in place of the reason box, so `popup_next` got no new argument
+  for it. The engine part is `merge_proposal` in `da_understand_answers.py` (one file more than the touch list), and
+  the browser tests are in two files, `test_da_g36_browser.py` and `test_da_g36_redraw.py`. No style file changed.
+  Two pictures with made-up data: `docs/g36-full-list-1366.png` and `docs/g36-merge-1366.png`.
+- **Step 6 checks:** the f1, question popup, understand, g12, g13, g16, g17, g24, g25, g29 and g36 tests: 840 passed.
+  After the scroll change (item 3), the card's browser tests again: all passed. Ruff clean.

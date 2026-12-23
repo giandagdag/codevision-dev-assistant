@@ -14,6 +14,7 @@ from agents import da_understand_rules as rules
 from agents.da_advice_reword import new_wording
 from agents.da_gap_answer import UNREADABLE_LINE, plain_gap_answer
 from agents.da_llm_client import LLMClient
+from agents.da_merge_criteria import MergeProposal, failed_merge, propose_merge
 from agents.da_package_question import BUILD_ASK
 from agents.da_purpose import PURPOSE_CHOICES, PURPOSE_QUESTION
 from agents.da_question_popup import (
@@ -70,7 +71,8 @@ from agents.da_understand_flow import (
     open_install,
 )
 from configs.da_config import Settings
-from db_table_functions.db_tbl_da_understand import UnderstandError
+from da_logging import get_logger
+from db_table_functions.db_tbl_da_understand import UnderstandError, get_session
 from pydantic_classes.da_models import STATUS_ESCALATION
 from pydantic_classes.da_request_record_models import (
     LIST_LENGTH_LIMIT,
@@ -81,6 +83,8 @@ from pydantic_classes.da_request_record_models import (
     UnderstandView,
 )
 from pydantic_classes.da_rule_conflict_models import RuleConflict
+
+logger = get_logger(__name__)
 
 ANSWERS_HEAD = "Your answers:"
 ALREADY_COVERED = "{id} already covers this"
@@ -234,6 +238,24 @@ def _apply_packages(
         turn.session.question_answers, turn.session.popup_index = [], 0
         turn.session.popup_open = bool(left)
     return get_understand_view(settings, request_id)
+
+
+def merge_proposal(
+    settings: Settings, request_id: str, key: str, pick: str, client: LLMClient | None = None
+) -> MergeProposal:
+    """Fix G36 C3: what the card shows when Merge is picked. Saves nothing and holds no lock: the
+    developer's Next saves it. Any failure gives him the old text to edit (C3c)."""
+    session = get_session(settings.db_path, request_id)
+    question = next((q for q in card_questions(session) if q.key == key), None) if session else None
+    gap = next((g for g in rules.open_gaps(session) if f"{GAP}:{g.case}" == key), None) \
+        if question is not None else None  # fmt: skip
+    if gap is None or not question.picks:
+        raise UnderstandError(NOT_FOUND)
+    try:
+        return propose_merge(settings, request_id, gap, question.picks, pick, client)
+    except Exception as error:  # noqa: BLE001  the card must never stay on "Merging..."
+        logger.warning("Merge: an unexpected %s", type(error).__name__)  # never the request's words
+        return failed_merge(question.picks, pick)
 
 
 def popup_back(

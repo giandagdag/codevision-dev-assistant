@@ -45,7 +45,6 @@ from agents.da_enhance_flow import get_enhance_view, start_enhance_request
 from agents.da_handoff_screen import get_handoff_box
 from agents.da_inbox import pill_notes
 from agents.da_part_guard import guarded
-from agents.da_question_popup import popup_questions
 from agents.da_refine_actions import get_refine_bar
 from agents.da_refine_questions import revision_questions
 from agents.da_refine_screen import (
@@ -62,6 +61,7 @@ from agents.da_request_search import (
 )
 from agents.da_rule_update_line import rules_updated_line
 from agents.da_senior_actions import get_chat_lock
+from agents.da_understand_answers import card_questions
 from agents.da_understand_flow import (
     EDIT_ASSUMPTION_PREFIX,
     FORM_OPTIONAL_BOX,
@@ -599,7 +599,7 @@ def _with_popup(page: list, settings: Settings, view) -> list:
     if view.open_questions == 0:
         return page
     session = get_session(settings.db_path, view.request.request_id)
-    questions = popup_questions(session)
+    questions = card_questions(session)
     index = min(session.popup_index, len(questions) - 1)
     answers = {a.key: a for a in session.question_answers}
     card = question_modal(
