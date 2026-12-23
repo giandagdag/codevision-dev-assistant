@@ -323,3 +323,11 @@ known text of the file, `da_build_loop.py:436-442`), the round's result and the 
   `g[!0-2]*` with `[h-q]*` 1109 passed, 1 skipped, run without `test_da_g31_map_browser.py`, and that file 1 passed on its own after the correction;
   `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed. Total: 6506 passed, 2 skipped, 2 xpassed, 0 failed (11 more, the new
   tests). Ruff clean, smoke check passed.
+- **Step 7 checks:** new `tests/test_da_g31_gone_fields.py` (T7, T8, W1 to W5, choices 15 and 16, two whole builds, G31-5), 18 tests. New behaviour, so there
+  is no red-first run. The first run had 1 failure, a mistake in the new test: the scripted build tests fake no model call, which G30 T2
+  asks for when the plan holds a step file, so the build stopped at its tests. That check is off in this test now. 18 passed. Ruff clean.
+- **Step 7, how it was built where the plan left room.** (1) `gone_field_warnings` gets plain values and not the `LayerAContext`, because
+  `da_build_checks.py` imports it. (2) An agent that is not in the agent list of now, or a list that cannot be read, is taken from the saved links. So a
+  renamed agent does not hide a reader. (3) The W3 line shows only when another agent reads the field, because it stands in the place of the "gone" line.
+  (4) "Switched off" stands behind the name of a reader that is off (Q5). (5) A lost field counts by the agent name in the code, so a step
+  file that no workflow imports any more still counts as a writer. (6) The warning stands at the first file that wrote the field before.
