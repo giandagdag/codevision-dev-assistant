@@ -68,7 +68,10 @@ def calls(s):
         "page.modules_table_for": lambda: page.modules_table_for(s, "t", "", False, False, []),
         "page.pattern_hint": lambda: page.pattern_hint(s, "x"),
         "page.stop_from_bar": lambda: page.stop_from_bar(s),
-        "page.redraw_after_job": lambda: page.redraw_after_job(s, {"n": 1}, "", False, []),
+        "page.redraw_overview_after_job": lambda: page.redraw_overview_after_job(s, {"n": 1}, []),
+        "page.redraw_catalog_after_job": lambda: page.redraw_catalog_after_job(
+            s, {"n": 1}, "", False, []
+        ),
         "arch.run_action": lambda: arch.run_action(s),
         "arch.pdf_action": lambda: arch.pdf_action(s),
         "builds.use_build": lambda: builds.use_build(s, "1"),

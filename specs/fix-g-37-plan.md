@@ -229,3 +229,12 @@ question, PR.
 - **Step 2, pins:** `tests/test_da_g37_pins_browser.py`, 7 browser tests, all pass with every tab still drawn. Two needed a
   better made-up case first (a search word that fits one capability only, and a capability without a backup senior), and
   one ended its made-up job before the page had seen it run, so it now waits for some polls. No source file changed.
+- **Step 3 red first** (`tests/test_da_g37_callbacks.py`, source of step 2): 6 failed. The browser test shows a real problem
+  of today: with no Re-check button on the page, "Use build" stays on while a job runs (`Locator expected to be disabled.
+  Actual value: enabled`). The other five fail because the new names do not exist yet. **Green after the change:** the
+  6 tests pass, and the 7 pins of step 2 stay green.
+- **Step 3, how it was built where the plan left room.** The id type of the "Opening..." box (`OPENING_TYPE`) is already in
+  `da_admin_page.py`, one file more than the touch list, because the Overview redraw after a job reads it.
+  No such box is drawn before step 4, so the list of waiting tabs is empty until then.
+- **Step 3 checks:** the new tests, the pins, the watcher, locked buttons, job bar, Admin gates and tab address
+  tests: 85 passed. Ruff clean.

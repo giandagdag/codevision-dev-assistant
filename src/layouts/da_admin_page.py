@@ -190,6 +190,9 @@ NOTE_ID_NAME = "note"
 BASE_STORE_TYPE = "adm-base"
 DATA_VERSION_ID = "admin-data-version"  # Fix G5 N1: goes up when a job ends
 WATCH_ID = "adm-job-watch"
+# Fix G37 B2: the box in the body of a tab that is not built yet. Whatever is drawn there later
+# replaces it, so the boxes still on the page are exactly the tabs that wait.
+OPENING_TYPE = "adm-opening"
 
 
 def tab_button_id(tab: str) -> dict:
