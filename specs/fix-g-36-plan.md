@@ -321,3 +321,5 @@ to another answer while the call runs.
   after the full batches. FYI 1 (a red line scrolls every question card to its lower end) and FYI 2 (an earlier
   card that no longer fits opens at any Next) go into the PR body. FYI 3 to 5 are parked as G36-c. The Z5 answer is no: no
   working function, button or saved data marked "stays" was changed or lost.
+- **Code review round 2: PASS, 0 Must fix, 0 Should fix, 3 FYI.** The FYI items are about files that are in no commit of
+  this fix (the queue file, test pictures and a stray file).
