@@ -10,6 +10,7 @@ from callbacks.screen_callbacks import da_admin_page_callbacks as admin_cb
 from layouts.da_admin_address import TAB_KEYS
 from layouts.da_admin_common import ADMIN_TABS
 from layouts.da_admin_page import ADMIN_PATH
+from tests.da_admin_live import wait_built
 from web import da_home_web_server as server_module
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
@@ -62,7 +63,7 @@ def test_g9_18_admin_tab_clicks_never_show_the_developer_assistant_page(make_liv
         page.get_by_role("tab", name=name, exact=True).click()
         page.wait_for_url(f"**tab={key}**", timeout=5000)  # wait on the address, not a fixed time
         page.get_by_role("tab", name=name, exact=True).wait_for(timeout=15000)
-        page.wait_for_timeout(500)
+        wait_built(page, tab)  # G37: the first click builds the tab
         assert selected(page) == name
         assert not page.locator("#da-page-content").is_visible()
         assert "Opening..." not in page.locator("body").inner_text()

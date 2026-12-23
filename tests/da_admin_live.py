@@ -107,6 +107,12 @@ def body_of(page, tab: str):
     return page.locator(f"#adm-body-{tab}")
 
 
+def wait_built(page, tab: str) -> None:
+    """Until the tab that was opened shows its content and no longer "Opening..."."""
+    expect(body_of(page, tab)).to_be_visible()
+    expect(body_of(page, tab)).not_to_contain_text("Opening...")
+
+
 def open_with_console(make_live_page, url: str):
     """(page, errors): the page opened with a list that collects every console error."""
     page = make_live_page("about:blank")

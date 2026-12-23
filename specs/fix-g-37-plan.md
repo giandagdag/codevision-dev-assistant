@@ -243,5 +243,14 @@ question, PR.
   `test_da_[b-f]*` 1068 passed, 2 xpassed; `test_da_[g-q]*` 1732 passed, 1 skipped; `test_da_[r-s]*` 1107 passed (the G12
   safety net is here); `test_da_[t-z]*` with `test_d[!a]*` 741 passed. Total: 6311 passed, 2 skipped, 2 xpassed, 0
   failed. Smoke check passed. After that only the comment above changed.
+- **Step 4 checks:** new `tests/test_da_g37_tabs.py` (T1, T3, B3, B8) and `tests/test_da_g37_browser.py` (T4 to T8, B3),
+  T9 as a new line in `tests/test_da_g29_admin_gates.py`. This is new behaviour, so there is no red-first run. First run
+  of the 13 test files around it: 167 passed, 1 failed. The failure was the pin for the locked buttons: it looked for the rebuild
+  buttons without opening Repository and index, which is no longer drawn then (B1). The pin now opens that tab while
+  the job runs, so it also proves that a tab built during a job has the right locks (G37-4). After that: the new browser
+  tests and the pins 19 passed, and the seven files that open Admin in a browser 48 passed. Ruff clean.
+- **Step 4, how it was built where the plan left room.** The helper is called `_tab_data` (the plan said `_tab_parts`), because
+  "part" is already the word of the log line. Version history gets its rows in its two callers, since its first look
+  differs between the address and a click (choice 5). `wait_built` in `tests/da_admin_live.py` is the shared wait.
 - **Seen in the new log line** (made-up data, this laptop, cold start): the package list took 3.27 s of a 4.26 s open.
   That fits the spec's code facts; Parts B and C take it out of the first open.
