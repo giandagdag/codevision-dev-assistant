@@ -281,3 +281,6 @@ known text of the file, `da_build_loop.py:436-442`), the round's result and the 
   the job panel: 113 passed. Ruff clean.
 - **Step 3, how it was built where the plan left room.** The links file is replaced right after the index files, by `save_links` in `build_index` and not inside `_save`:
   when saving the index fails, the old links stay next to the old index. The links are worked out before that, so the moment between the two is short.
+- **Step 3, full batches on 6cc160c (23 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed;
+  `g[0-2]*` 817 passed; `g[!0-2]*` with `[h-q]*` 1061 passed, 1 skipped; `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed.
+  Total: 6457 passed, 2 skipped, 2 xpassed, 0 failed (27 more, the new tests). Ruff clean, smoke check passed.
