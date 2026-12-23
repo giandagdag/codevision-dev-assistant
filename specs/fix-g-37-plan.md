@@ -263,5 +263,12 @@ question, PR.
 - **Step 6 checks:** new `tests/test_da_g37_module_paths.py` (T10, another index folder, a damaged or missing index, a caller
   that changes its list). With the module, Admin page and other G37 unit tests: 71 passed. Ruff clean after one line that
   was too long. The full batches were not run again after step 3; step 7 runs them.
+- **Step 7, full batches on 6c9d99b (steps 1 to 6, 23 Dec):** `tests/ops` 735 passed; `test_da_a*` 928 passed, 1 skipped;
+  `test_da_[b-f]*` 1068 passed, 2 xpassed; `test_da_[g-q]*` 1787 passed, 1 skipped; `test_da_[r-s]*` 1107 passed (the G12
+  safety net is here); `test_da_[t-z]*` with `test_d[!a]*` 741 passed. Total: 6366 passed, 2 skipped, 2 xpassed, 0
+  failed. Ruff clean, smoke check passed. Batch 5 was split in two by letter range, for the time limit.
+- **Step 7, screenshots** (made-up data, 1366 px wide): `docs/g37-overview-1366.png`, `docs/g37-coding-reading-1366.png` (the
+  rules show while the list is still being read), `docs/g37-coding-filled-1366.png`, `docs/g37-repo-1366.png`. They were taken once
+  by a script that is not in git, so a test run does not write over them. The Overview problem is parked as G37-a.
 - **Seen in the new log line** (made-up data, this laptop, cold start): the package list took 3.27 s of a 4.26 s open.
   That fits the spec's code facts; Parts B and C take it out of the first open.
