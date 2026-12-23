@@ -193,6 +193,9 @@ WATCH_ID = "adm-job-watch"
 # Fix G37 B2: the box in the body of a tab that is not built yet. Whatever is drawn there later
 # replaces it, so the boxes still on the page are exactly the tabs that wait.
 OPENING_TYPE = "adm-opening"
+OPENING_TEXT = "Opening..."
+# Fix G37 B8: the name of the last clicked link to a tab, so the tab is built on the right view.
+GOTO_STORE_ID = "adm-goto-last"
 
 
 def tab_button_id(tab: str) -> dict:
@@ -209,12 +212,15 @@ def admin_page(
     server: list[tuple[str, str]] | None = None,
     fires: dict[str, int] | None = None,
     tab: str = TAB_OVERVIEW,
+    only: str | None = None,
 ) -> html.Div:
-    """The console: 8 tabs, Overview first. A tab not built yet shows a plain "comes later" line.
+    """The console: 9 tabs, Overview first.
     `overview` and `report` (Phase 11c) fill the Overview tab; without them it says so.
-    `tab` is the tab the address asked for (Fix G5 N5)."""
+    `tab` is the tab the address asked for (Fix G5 N5). With `only`, just that tab is built and the
+    others say "Opening..." until their first click (Fix G37 B2); without it every tab is built."""
     return html.Div(
         [
+            dcc.Store(id=GOTO_STORE_ID),
             dcc.Store(id=DATA_VERSION_ID, data=START_STATE),
             dcc.Download(id=IMPACT_FILE_ID),
             dcc.Interval(id=WATCH_ID, interval=IDLE_MS),
@@ -246,6 +252,7 @@ def admin_page(
                                 report,
                                 server,
                                 fires,
+                                waiting=only not in (None, tab),
                             ),
                             value=tab,
                             pt="md",
@@ -279,12 +286,20 @@ def _tab_body(
     report=None,
     server=None,
     fires=None,
+    waiting: bool = False,
 ):
     """The page title (V1) over the tab body; the title stays outside the body div, so the
-    callbacks that redraw the body never touch it."""
+    callbacks that redraw the body never touch it. `waiting`: the tab is not built yet."""
     name = next(label for tab_id, label, _ in ADMIN_TABS if tab_id == tab)
-    body = _tab_content_body(tab, version, rows, cited, queue, overview, report, server, fires)
+    if waiting:
+        body = html.Div(_opening_box(tab), id=body_id(tab))
+    else:
+        body = _tab_content_body(tab, version, rows, cited, queue, overview, report, server, fires)
     return html.Div([page_title(name, TAB_PURPOSE[tab]), body])
+
+
+def _opening_box(tab: str):
+    return dmc.Text(OPENING_TEXT, id={"type": OPENING_TYPE, "tab": tab}, c=da_styles.MUTED)
 
 
 def _tab_content_body(
@@ -297,11 +312,15 @@ def _tab_content_body(
     report=None,
     server=None,
     fires=None,
+    missing_backup: bool = False,
 ):
     if tab == TAB_OVERVIEW and overview is not None and report is not None:
         return html.Div(overview_view(version, overview, report), id=body_id(TAB_OVERVIEW))
     if tab in EDITABLE_TABS:
-        content = tab_content(tab, version, cited=cited, queue=queue, server=server, fires=fires)
+        content = tab_content(
+            tab, version, cited=cited, queue=queue, server=server, fires=fires,
+            missing_backup=missing_backup,
+        )  # fmt: skip
         return html.Div(content, id=body_id(tab))
     if tab == TAB_HISTORY:
         return html.Div(history_view(rows), id=body_id(TAB_HISTORY))
@@ -326,12 +345,14 @@ def tab_content(
     ask_rebuild: bool = False,
     panel: dict | None = None,
     shown_draft: bool = False,
+    missing_backup: bool = False,
 ):
     """One editable tab: notice lines, the view or the form, and the buttons that fit the mode.
 
     `cited` is {rule_id: count} for the Cited column of the rule tables (read only). `queue` is
     the Unassigned queue data for the Capability catalog tab (see queue_block). `server` is the
-    read-only server settings list of the Repository and index tab."""
+    read-only server settings list of the Repository and index tab. `missing_backup` draws the
+    Capability catalog with its "Missing backup" chip on."""
     if tab == TAB_REPO:
         body = repo_view(version, server, editable, draft, active, ask_rebuild)
     elif tab in (TAB_UI, TAB_CODING):
@@ -343,7 +364,9 @@ def tab_content(
     elif tab == TAB_CAPABILITY:
         if modules is None:
             modules = module_paths(version.rulebook.policy.index_folder_scope)
-        body = catalog_view(version, editable, draft, active, queue, modules, panel=panel)
+        body = catalog_view(
+            version, editable, draft, active, queue, modules, missing_backup, panel
+        )
     else:
         if tab == TAB_CHARTER:
             body = charter_view(version, editable, draft, active)

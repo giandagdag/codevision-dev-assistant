@@ -36,6 +36,7 @@ def test_bars_and_locked_buttons_follow_a_job(
     admin_live.start_job()
     expect(page.locator("#adm-job-bar-catalog")).to_contain_text("Reading code")
     expect(page.locator("#adm-job-bar-queue")).to_contain_text("Reading code")
+    click_tab(page, "repo")  # built while the job runs, since step 4 of the fix
     for name in ("delta", "full", "usebuild", "recheck", "try", "suggest"):
         expect(page.locator(f"#adm-lock-{name} button")).to_be_disabled()
         expect(page.locator(f"#adm-lock-{name}")).to_have_attribute(

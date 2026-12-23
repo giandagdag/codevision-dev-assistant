@@ -246,6 +246,7 @@ from layouts.da_admin_page import (
     EXCLUSION_COLUMNS,
     GLOSSARY_COLUMNS,
     GOLDEN_COLUMNS,
+    GOTO_STORE_ID,
     GOTO_TYPE,
     HEADER_VERSION_ID,
     HEALTH_ID,
@@ -294,6 +295,7 @@ from layouts.da_admin_page import (
     WATCH_ID,
     WINDOW_ID,
     ZONE_COLUMNS,
+    _tab_content_body,
     admin_page,
     body_id,
     catalog_list,
@@ -411,29 +413,49 @@ def admin_content(
         return html.Div(dmc.Text(NO_RULEBOOK_MESSAGE, c=da_styles.MUTED), style=da_styles.PAGE)
     tab, view = tab_and_view(search)
     with tab_log(tab):  # Fix G37 A1: one log line with the seconds of each part
-        with part("timeline"):
-            timeline = build_timeline(settings.db_path)
-        with part("queue"):
-            queue = queue_data(settings)
-        if view:
-            queue["review"] = {**(queue.get("review") or {}), "view": view}
+        data = _tab_data(settings, tab, view)
+        if tab == TAB_HISTORY:
+            with part("timeline"):
+                data["history_rows"] = build_timeline(settings.db_path)
+        return admin_page(active, tab=tab, only=tab, **data)
+
+
+def _tab_data(settings: Settings, tab: str, view: str | None = None) -> dict:
+    """What the layout needs to draw this one tab, by argument name (Fix G37 B1). Version history
+    is not here: its first look differs between the address and a click (see both callers)."""
+    data: dict = {}
+    if tab == TAB_OVERVIEW:
         with part("overview"):
-            overview = build_overview(settings)
+            data["overview"] = build_overview(settings)
         with part("health"):
-            report = health_report(settings.db_path, WINDOW_ALL)
+            data["report"] = health_report(settings.db_path, WINDOW_ALL)
+    elif tab == TAB_CODING:
+        data = {"cited": cited_counts(settings.db_path), "fires": fires_in(settings.db_path)}
+    elif tab == TAB_CAPABILITY:
+        with part("queue"):
+            data["queue"] = queue_data(settings, review={"view": view} if view else None)
+    elif tab in (TAB_REPO, TAB_BUILD):
         with part("settings"):
-            server = server_settings_view(settings)
-        return admin_page(
-            active,
-            timeline,
-            cited_counts(settings.db_path),
-            queue,
-            overview,
-            report,
-            server,
-            fires_in(settings.db_path),
-            tab=tab,
-        )
+            data["server"] = server_settings_view(settings)
+    return data
+
+
+def open_tab_body(settings: Settings, tab: str | None, waiting: list[str], goto: str = ""):
+    """The body of a tab at its first click (Fix G37 B3). Nothing when the tab is built already, so
+    a form that is open is never replaced. `goto` is the name of the link that was clicked, if any:
+    it may ask for a view or a filter of the catalog (B8)."""
+    if tab not in waiting or not admin_or_refuse(settings, "open_tab_body"):
+        raise PreventUpdate
+    active = get_active_version(settings.db_path)
+    if active is None:
+        raise PreventUpdate
+    with tab_log(tab):
+        if tab == TAB_HISTORY:
+            with part("timeline"):
+                return history_content(settings)
+        data = _tab_data(settings, tab, VIEW_QUEUE if REVIEW_QUEUE_FILTER in goto else None)
+        missing = MISSING_BACKUP_FILTER in goto
+        return _tab_content_body(tab, active, missing_backup=missing, **data).children
 
 
 def overview_content(settings: Settings):
@@ -1281,6 +1303,7 @@ def register_da_admin_page_callbacks(app) -> None:
         prevent_initial_call=True,
     )
 
+    _register_open_tab(app)
     for tab in EDITABLE_TABS:
         _register_tab(app, tab)
     _register_history(app)
@@ -1317,6 +1340,26 @@ def register_da_admin_page_callbacks(app) -> None:
         chosen = get_active_version(settings.db_path).rulebook.policy.sonar_severity_map
         # pill, banner and table all show the new list at once
         return message, source_pill(load_snapshot()), sonar_sample_view(chosen)
+
+
+def _register_open_tab(app) -> None:
+    """Fix G37 B3: the first click on a tab builds its body. One callback for all tabs, because
+    Dash then ignores the answer to an older click when a newer click is waiting (B9)."""
+
+    @app.callback(
+        *[Output(body_id(name), "children", allow_duplicate=True) for name, _, _ in ADMIN_TABS],
+        Input(ADMIN_TABS_ID, "value"),
+        Input(GOTO_STORE_ID, "data"),
+        State(OPENING_IDS, "id"),
+        prevent_initial_call=True,
+    )
+    def build_tab_on_open(tab, goto, waiting):
+        # the store keeps the last link, so it counts only when it changed in this same click
+        by_link = f"{GOTO_STORE_ID}.data" in ctx.triggered_prop_ids
+        body = open_tab_body(
+            get_admin_settings(), tab, _waiting_tabs(waiting), (goto or "") if by_link else ""
+        )
+        return [body if name == tab else no_update for name, _, _ in ADMIN_TABS]
 
 
 def installed_list_action(settings: Settings, query, again: bool):
@@ -1406,9 +1449,12 @@ def _register_overview(app) -> None:
     @app.callback(
         Output(body_id(TAB_OVERVIEW), "children", allow_duplicate=True),
         Input(ADMIN_TABS_ID, "value"),
+        State(OPENING_IDS, "id"),
         prevent_initial_call=True,
     )
-    def refresh_overview_on_open(tab):
+    def refresh_overview_on_open(tab, waiting):
+        if tab in _waiting_tabs(waiting):  # the first open builds it (Fix G37 B3)
+            raise PreventUpdate
         return refresh_overview(get_admin_settings(), tab)
 
     @app.callback(
@@ -1421,6 +1467,7 @@ def _register_overview(app) -> None:
 
     @app.callback(
         Output(ADMIN_TABS_ID, "value", allow_duplicate=True),
+        Output(GOTO_STORE_ID, "data"),
         Input({"type": GOTO_TYPE, "tab": ALL, "n": ALL}, "n_clicks"),
         prevent_initial_call=True,
     )
@@ -1431,7 +1478,7 @@ def _register_overview(app) -> None:
             raise PreventUpdate
         if not admin_or_refuse(settings, "open_tab"):
             raise PreventUpdate
-        return triggered["tab"]
+        return triggered["tab"], str(triggered["n"])
 
 
 def filtered_catalog(settings: Settings, search: str | None, missing_backup: bool | None):
@@ -1686,10 +1733,13 @@ def _register_history(app) -> None:
     @app.callback(
         Output(history_body, "children", allow_duplicate=True),
         Input(ADMIN_TABS_ID, "value"),
+        State(OPENING_IDS, "id"),
         prevent_initial_call=True,
     )
-    def refresh_on_open(tab):
+    def refresh_on_open(tab, waiting):
         # A save on another tab adds a version, so rebuild the timeline whenever the tab opens.
+        if tab in _waiting_tabs(waiting):  # the first open builds it (Fix G37 B3)
+            raise PreventUpdate
         settings = get_admin_settings()
         if tab != TAB_HISTORY or not admin_or_refuse(settings, "refresh_on_open"):
             raise PreventUpdate
