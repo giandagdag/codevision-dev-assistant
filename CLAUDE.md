@@ -55,9 +55,9 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-- Fix G37 (Admin opens fast, one tab at a time): in progress, branch `phase-g-fix-37`.
+- Fix G31 (which agents read each other's results): in progress, branch `phase-g-fix-31`.
+- Fix G37 (Admin opens fast, one tab at a time): merged, PR #221.
 - Fix G36 (20 criteria, gap cards on a full list): merged, PR #220.
-- Fix G35 (read a code fence glued to a sentence): merged, PR #218.
 "Review my code" (10b in the spec) comes later.
 Phases 10 (Handoff, Escalations inbox) and 11 (Admin console) are in `specs/redesign-2026-10-31.md`.
 

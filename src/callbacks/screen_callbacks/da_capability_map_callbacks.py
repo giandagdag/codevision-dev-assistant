@@ -203,7 +203,8 @@ def register_da_capability_map_callbacks(app) -> None:
         graph = load_graph(index_dir())
         tags = with_catalog_tags(graph, read_tags(), catalog_capabilities()) if graph else {}
         placed = module_placed(graph, node["id"]) if node and node.get("kind") == "module" else ""
-        return [dmc.Text(line, size="xs") for line in hover_lines(graph, tags, node, placed)]
+        lines = hover_lines(graph, tags, node, placed)
+        return [dmc.Text(line, size="xs") for line in lines], scope
 
     # G6 C4: hook the picture once it is drawn, so a click on empty space clears the focus
     app.clientside_callback(

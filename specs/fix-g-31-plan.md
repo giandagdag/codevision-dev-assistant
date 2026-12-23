@@ -256,3 +256,8 @@ known text of the file, `da_build_loop.py:436-442`), the round's result and the 
   reader of the impact rows, and it reads `rows` only (step 4, no change); a test that the legend entry also shows at the top level
   (step 5); the red test of step 1 goes into `tests/test_da_g11_hover_card.py`; two lines for the PR body: a result saved by G31
   cannot be read by code from before G31, and an index whose links file could not be written is saved without links (S3 before S2).
+- **Step 1 red first** (`tests/test_da_g11_hover_card.py`, source of `main`): 4 failed, 3 passed. For a module
+  `AssertionError: assert (7 == 2)`: the callback gave its 7 lines where Dash expects 2 values. For a capability `assert (4 == 2)`; the
+  function and the unknown bubble failed at the same line. **Green after the fix:** 7 passed.
+- **Step 1, how it was built where the plan left room.** `tests/da_g31_demo.py` came one step earlier than the touch list says, because
+  the pins need the same made-up catalog. `tests/test_da_g31_pins.py` holds the numbers of today in `check_today`, so step 3 can check them again.
