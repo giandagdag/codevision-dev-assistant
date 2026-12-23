@@ -32,12 +32,29 @@ def module_paths(folder_scope: str = "", index_dir: Path | None = None) -> list[
         PIECES_NAME
     )
     try:
-        raw = json.loads(pieces_file.read_text(encoding="utf-8"))
-        return sorted({str(piece["path"]) for piece in raw["pieces"]})
+        return _index_paths(pieces_file)
     except OSError, ValueError, KeyError, TypeError:
         pass  # no usable index: fall back to the files themselves
     root = scope_folder(folder_scope)
     return sorted(p.relative_to(root).as_posix() for p in root.rglob("*.py") if p.is_file())
+
+
+# Fix G37 D1: (path, time and size of the index file, its module paths) of the last file read.
+_kept: tuple[tuple[str, int, int], list[str]] | None = None
+
+
+def _index_paths(pieces_file: Path) -> list[str]:
+    """The paths in the index file, read again only when the file changed. Each caller gets its own
+    list. A file that cannot be read raises, and nothing is kept."""
+    global _kept
+    info = pieces_file.stat()  # before the read: a file that changes meanwhile is read again
+    key = (str(pieces_file), info.st_mtime_ns, info.st_size)
+    kept = _kept  # one look and one assignment: background jobs call this from their own threads
+    if kept is None or kept[0] != key:
+        raw = json.loads(pieces_file.read_text(encoding="utf-8"))
+        kept = (key, sorted({str(piece["path"]) for piece in raw["pieces"]}))
+        _kept = kept
+    return list(kept[1])
 
 
 def modules_by_capability(capabilities: list[Capability], paths: list[str]) -> dict[str, list[str]]:

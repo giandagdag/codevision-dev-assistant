@@ -260,5 +260,8 @@ question, PR.
 - **Step 5, how it was built where the plan left room.** `test_python_if_known` is called `python_if_known`, because pytest takes
   every imported name that starts with `test_` for a test. The spec's names "Installed packages card" and "Tests run
   with" are "Installed on the server" and the line in the closed "Server settings" card, as noted at the branch start.
+- **Step 6 checks:** new `tests/test_da_g37_module_paths.py` (T10, another index folder, a damaged or missing index, a caller
+  that changes its list). With the module, Admin page and other G37 unit tests: 71 passed. Ruff clean after one line that
+  was too long. The full batches were not run again after step 3; step 7 runs them.
 - **Seen in the new log line** (made-up data, this laptop, cold start): the package list took 3.27 s of a 4.26 s open.
   That fits the spec's code facts; Parts B and C take it out of the first open.
