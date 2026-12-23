@@ -3,7 +3,9 @@ Skipped when Playwright or its browser is missing."""
 
 import pytest
 
+from callbacks.screen_callbacks import da_admin_arch_callbacks as arch_cb
 from callbacks.screen_callbacks import da_admin_page_callbacks as admin_cb
+from layouts.da_admin_arch_bar import RUN_LABEL
 from layouts.da_admin_common import ADMIN_TABS
 from tests.da_admin_live import (  # noqa: F401  (admin_live is a fixture)
     admin_live,
@@ -131,6 +133,25 @@ def test_t8_an_edit_locks_the_tabs_and_a_save_updates_the_header(
     body.get_by_role("button", name="Save as new version").click()
     expect(page.locator("#da-admin-header-version")).to_contain_text("Active rulebook v2")
     expect(page.get_by_role("tab", name="Users", exact=True)).to_be_enabled()
+    assert errors == []
+
+
+def test_b5_a_started_report_note_stays_when_another_tab_with_a_report_line_is_built(
+    make_live_page, admin_live, monkeypatch  # noqa: F811
+):
+    monkeypatch.setattr(arch_cb, "get_admin_settings", lambda: admin_live.settings)
+    monkeypatch.setattr(arch_cb, "run_action", lambda _settings: "Made-up: started.")
+    monkeypatch.setattr(arch_cb, "last_run_note", lambda _settings: "Made-up: last run.")
+    admin_live.save_with_architecture_rules()  # without rules the charter has no report line
+    page, errors = open_with_console(make_live_page, admin_live.url)
+    click_tab(page, "charter")
+    expect(body_of(page, "charter")).to_contain_text("Made-up: last run.")
+    body_of(page, "charter").get_by_role("button", name=RUN_LABEL, exact=True).click()
+    expect(body_of(page, "charter")).to_contain_text("Made-up: started.")
+    click_tab(page, "capability")
+    expect(body_of(page, "capability")).to_contain_text("Made-up: last run.")
+    click_tab(page, "charter")
+    expect(body_of(page, "charter")).to_contain_text("Made-up: started.")
     assert errors == []
 
 

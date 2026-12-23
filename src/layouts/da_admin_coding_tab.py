@@ -124,7 +124,7 @@ INSTALLED_SEARCH_ID = "adm-installed-search"
 INSTALLED_AGAIN_BTN = "adm-installed-again"
 INSTALLED_LIST_ID = "adm-installed-list"
 READING_PACKAGES = "Reading the installed packages..."
-NOTES_TITLE ="Notes (no longer used for checks)"
+NOTES_TITLE = "Notes (no longer used for checks)"
 
 
 def installed_view(found, query: str = ""):

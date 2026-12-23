@@ -14,6 +14,7 @@ from agents import da_admin_job as job
 from agents import da_admin_watch as watch
 from agents.da_admin_rebuild import LOCK_NAME
 from agents.da_admin_tag_store import save_store
+from agents.da_arch_demo import DEMO_RULES
 from callbacks.screen_callbacks import da_admin_page_callbacks as admin_cb
 from db_table_functions.db_tbl_da_rulebook import get_active_version, save_new_version
 from layouts import da_admin_page as admin_layout
@@ -63,6 +64,15 @@ class AdminLive:
         updated = active.rulebook.model_copy(update={"policy": policy})
         save_new_version(
             self.settings.db_path, updated, active.version_number, ADMIN, "No backup yet"
+        )
+
+    def save_with_architecture_rules(self) -> None:
+        """A new version with the demo rules (Project charter then shows its report buttons)."""
+        active = get_active_version(self.settings.db_path)
+        charter = active.rulebook.charter.model_copy(update={"arch_rules": DEMO_RULES})
+        updated = active.rulebook.model_copy(update={"charter": charter})
+        save_new_version(
+            self.settings.db_path, updated, active.version_number, ADMIN, "Demo rules"
         )
 
 

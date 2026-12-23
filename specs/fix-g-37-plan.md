@@ -270,5 +270,13 @@ question, PR.
 - **Step 7, screenshots** (made-up data, 1366 px wide): `docs/g37-overview-1366.png`, `docs/g37-coding-reading-1366.png` (the
   rules show while the list is still being read), `docs/g37-coding-filled-1366.png`, `docs/g37-repo-1366.png`. They were taken once
   by a script that is not in git, so a test run does not write over them. The Overview problem is parked as G37-a.
+- **Code review round 1: PASS, 0 Must fix, 0 Should fix, 3 FYI.** Z5 question: the reviewer found no working function that
+  broke, on any Admin tab or outside Admin. The FYI items: (1) a job that ends in the moment the catalog is being built
+  for the first time: parked as G37-b; (2) the "started" note of the architecture report was not tested in a browser:
+  done, `test_b5_a_started_report_note_stays_...` in `tests/test_da_g37_browser.py`. Its first run failed because the
+  made-up rulebook had no architecture rules, and then Project charter has no report line; the test now saves the demo
+  rules first; (3) a lost space after `=` in `da_admin_coding_tab.py`: put back.
+- **After the review:** `tests/test_da_g37_browser.py` 13 passed, `tests/test_da_admin_coding_tab.py` 9 passed, ruff clean.
+  In `src/` only that one space changed after the full batches, so they were not run again.
 - **Seen in the new log line** (made-up data, this laptop, cold start): the package list took 3.27 s of a 4.26 s open.
   That fits the spec's code facts; Parts B and C take it out of the first open.
