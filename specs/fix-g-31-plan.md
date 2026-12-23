@@ -261,3 +261,14 @@ known text of the file, `da_build_loop.py:436-442`), the round's result and the 
   function and the unknown bubble failed at the same line. **Green after the fix:** 7 passed.
 - **Step 1, how it was built where the plan left room.** `tests/da_g31_demo.py` came one step earlier than the touch list says, because
   the pins need the same made-up catalog. `tests/test_da_g31_pins.py` holds the numbers of today in `check_today`, so step 3 can check them again.
+- **Step 1, full batches on e1f69ec (23 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed;
+  `g[0-2]*` 817 passed; `g[!0-2]*` with `[h-q]*` 976 passed, 1 skipped; `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed.
+  Total: 6372 passed, 2 skipped, 2 xpassed, 0 failed (5 more than before, the new tests). Batch 4 is now split in two for the time
+  limit. Smoke check passed. Builder's mistake: ruff found one line of 101 characters in the new pin file, and the commit went in with it.
+  The next commit wraps that line.
+- **Step 2 checks:** new `tests/test_da_g31_links.py` (T1, T2, L1 to L7), 58 tests. New behaviour, so there is no red-first run. All passed in the first
+  run. Ruff clean.
+- **Step 2, how it was built where the plan left room.** (1) The same field read twice in one file is one link, at its first line. (2) A held name
+  that is only tested (`if found:`) still gives one "field not clear" link, at the line that sets it, because the agent is read there.
+  (3) `.items()` and `.values()` on a result key count as one "not clear" read, because agents are read there without a name.
+  (4) A step file that passes its inner dictionary to another function is "writes not clear": that function could change it.

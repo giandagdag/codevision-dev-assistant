@@ -1,5 +1,6 @@
-"""G31 T5: what must stay the same with and without agent links (Q2 and V4). Written before any agent
-link code: the code links, Find related programs, the cluster suggestions, the map and the risk."""
+"""G31 T5: what must stay the same with and without agent links (Q2 and V4). Written before any
+agent link code: the code links, Find related programs, the cluster suggestions, the map and the
+risk."""
 
 import pytest
 
