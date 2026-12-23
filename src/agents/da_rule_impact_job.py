@@ -24,6 +24,7 @@ from agents.da_admin_rebuild import (
 )
 from agents.da_admin_scheduler import sgt
 from agents.da_admin_tag_store import read_tags
+from agents.da_agent_links_store import shown_links
 from agents.da_code_graph import load_graph
 from agents.da_code_impact_graph import with_catalog_tags
 from agents.da_rule_draft import (
@@ -182,7 +183,8 @@ def build_report(
                 return None
     items = changed_items(old, new)
     graph = load_graph(out)
-    rows = module_rows(report, ai_results, graph, new)
+    agent_links, agent_note = shown_links(out, policy)  # G31 V5: the active card, like the index
+    rows = module_rows(report, ai_results, graph, new, agent_links)
     capabilities = _capabilities(graph, out, new)
     for row in rows:
         row["capability"] = capabilities.get(row["module"], "")
@@ -196,6 +198,7 @@ def build_report(
         + [r["note"] for r in ai_results if r["note"]],
         "not_checked": [NOT_CHECKED_TEXT.format(item=o["item"]) for o in items["other"]],
         "other_notes": other_notes(report),
+        **({"agent_note": agent_note} if agent_note else {}),
     }
 
 

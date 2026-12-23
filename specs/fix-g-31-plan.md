@@ -294,3 +294,18 @@ known text of the file, `da_build_loop.py:436-442`), the round's result and the 
   `g[0-2]*` 817 passed; `g[!0-2]*` with `[h-q]*` 1074 passed, 1 skipped; `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed.
   Total: 6470 passed, 2 skipped, 2 xpassed, 0 failed (13 more, the new tests). One browser test was flaky and passed on its retry:
   `test_da_g37_browser.py::test_t6_edit_on_a_tab_that_was_just_built[Edit]` (the Admin page, not touched here). Ruff clean, smoke check passed.
+- **Step 5 checks:** new `tests/test_da_g31_map.py` (T6 for the map, V2 to V4, V6, S4, G31-4), 24 tests, and `tests/test_da_g31_map_browser.py` (T9,
+  G31-1), 1 test at 1366 px with no console error. One test helper asked for tags without a graph and was corrected.
+- **Step 5, a mistake the browser test found.** With the switch left on, the agent line went away when a program was opened from its capability:
+  `TimeoutError: Page.wait_for_function: Timeout 20000ms exceeded` in `wait_agent_lines(page, 1)` (1 failed). Cause: the
+  lines had the numbers a0, a1, and cytoscape cannot move the ends of a line whose id it already draws. An agent line now has an id made of its two
+  ends. Green after that: 1 passed. The older code lines have the same kind of numbers (`e0`, `e1`), so they can go missing in
+  the same way. That is older than G31 and is not changed here: it goes to the parked items in step 7.
+- **Step 5, how it was built where the plan left room.** (1) `links_of` gives a workflow the reads of its whole agent, because the reads stand in its step
+  files. So an opened workflow shows its lines and its hover card says what the agent reads. (2) A writer without one known file is shown at the
+  workflow of its agent. (3) At level 3 the switch also shows the lines between the other bubbles in the picture. (4) At level 2 an outside
+  module is shown as its capability, like the code links. (5) The switch box hides when there is no link at all, because the switch would then do
+  nothing. (6) `test_da_g11_hover_card.py` replaces `agent_data`, so it never reads the index folder of this computer.
+- **Step 5, full batches on 5c439a8 (24 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed;
+  `g[0-2]*` 817 passed; `g[!0-2]*` with `[h-q]*` 1099 passed, 1 skipped; `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed.
+  Total: 6495 passed, 2 skipped, 2 xpassed, 0 failed (25 more, the new tests). Ruff clean, smoke check passed.
