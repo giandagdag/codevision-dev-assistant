@@ -10,6 +10,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,7 @@ _FIND_CODE = (
 FAILURE_MEMORY_SECONDS = 30
 _versions: dict[tuple[str, float], tuple[int, ...]] = {}
 _failed: dict[tuple[str, float], float] = {}  # key -> time until a failed question is not asked
+_asking = threading.Lock()  # two people at the same moment start the other Python once (Fix G37 C4)
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,15 @@ def test_python(settings) -> TestPython:
     return _checked(TestPython(chosen, "codevision", version))
 
 
+def python_if_known(settings) -> TestPython | None:
+    """The same answer, but None when another Python must start first to give it (Fix G37 C3)."""
+    chosen = getattr(settings, "codevision_python", "") if settings is not None else ""
+    key = _key(chosen) if chosen else None
+    if key is not None and Path(chosen).is_file() and not _answered(key):
+        return None
+    return test_python(settings)
+
+
 def _checked(found: TestPython) -> TestPython:
     if found.version[:2] < MIN_VERSION:
         shown = ".".join(map(str, found.version))
@@ -87,20 +98,34 @@ def _checked(found: TestPython) -> TestPython:
 
 def _version_of(path: str) -> tuple[int, ...] | None:
     """Asks the Python once per file (cached by path and file time); None when it cannot say."""
+    key = _key(path)
+    if key is None:
+        return None
+    if not _answered(key):
+        with _asking:
+            if not _answered(key):  # someone else may have asked while this one waited
+                _ask_version(key)
+    return _versions.get(key)
+
+
+def _key(path: str) -> tuple[str, float] | None:
     try:
-        key = (path, Path(path).stat().st_mtime)
+        return path, Path(path).stat().st_mtime
     except OSError:
         return None
-    if key not in _versions:
-        if time.monotonic() < _failed.get(key, 0):
-            return None  # failed a moment ago: screens refresh often, do not wait 10 s each time
-        out = _probe(path, ["-c", _VERSION_CODE])
-        try:
-            _versions[key] = tuple(int(part) for part in (out or "").strip().split("."))
-        except ValueError:
-            _failed[key] = time.monotonic() + FAILURE_MEMORY_SECONDS
-            return None
-    return _versions[key]
+
+
+def _answered(key: tuple[str, float]) -> bool:
+    """Known, or failed a moment ago: screens refresh often, do not wait 10 s each time."""
+    return key in _versions or time.monotonic() < _failed.get(key, 0)
+
+
+def _ask_version(key: tuple[str, float]) -> None:
+    out = _probe(key[0], ["-c", _VERSION_CODE])
+    try:
+        _versions[key] = tuple(int(part) for part in (out or "").strip().split("."))
+    except ValueError:
+        _failed[key] = time.monotonic() + FAILURE_MEMORY_SECONDS
 
 
 def _probe(path: str, args: list[str]) -> str | None:

@@ -20,7 +20,7 @@ from agents.da_admin_forms import rule_counter_text
 from agents.da_admin_modules import module_paths
 from agents.da_admin_sonar import SAMPLE_BANNER, load_snapshot, sample_with_mapping, source_pill
 from agents.da_admin_watch import IDLE_MS, START_STATE
-from agents.da_installed_packages import installed_packages
+from agents.da_installed_packages import installed_if_known
 from agents.da_sonar_client import NOT_CONNECTED, sonar_configured
 from configs.da_config import load_settings
 from layouts.da_admin_arch_bar import arch_report_bar
@@ -934,7 +934,7 @@ def _coding_extras(
     )
     # Libraries and the severity map are short, so they share the right column next to the tall
     # golden examples; the SonarQube table is wide, so it gets the full width underneath.
-    installed = installed_card(installed_packages(load_settings()))
+    installed = installed_card(installed_if_known(load_settings()))
     return [card_grid([golden_window], [library_window, installed, severity]), advice, checks]
 
 

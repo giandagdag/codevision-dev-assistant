@@ -56,7 +56,7 @@ def every_tab_drawn(settings):
         page_cb.queue_data(settings),
         build_overview(settings),
         health_report(db_path, WINDOW_ALL),
-        server_settings_view(settings),
+        server_settings_view(settings, wait=False),
         fires_in(db_path),
     )
 
@@ -86,14 +86,11 @@ def test_b3_b9_a_tab_that_is_built_is_never_built_again(settings):
         page_cb.open_tab_body(settings, "charter", ["build", "users"])
 
 
-SLOW = ("installed_packages", "module_paths")  # used by the Coding standards and catalog tabs
-
-
 def test_t1_opening_overview_gets_nothing_of_another_tab(settings, monkeypatch):
     def not_now(*_args, **_kwargs):
         raise AssertionError("the data of a tab that is not open")
 
-    for name in SLOW:
+    for name in ("installed_if_known", "module_paths"):
         monkeypatch.setattr(layout, name, not_now)
     for name in ("queue_data", "server_settings_view", "build_timeline", "cited_counts",
                  "fires_in"):  # fmt: skip

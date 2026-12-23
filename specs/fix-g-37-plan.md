@@ -252,5 +252,13 @@ question, PR.
 - **Step 4, how it was built where the plan left room.** The helper is called `_tab_data` (the plan said `_tab_parts`), because
   "part" is already the word of the log line. Version history gets its rows in its two callers, since its first look
   differs between the address and a click (choice 5). `wait_built` in `tests/da_admin_live.py` is the shared wait.
+- **Step 5 checks:** new `tests/test_da_g37_packages.py` (T1 for every tab, T2, C2, C3, C4 with two threads, the log line of a
+  slow read), T9 as one more line in the Admin gates. First run of the 16 test files around it: 173 passed, 1 failed
+  (`test_check_again_forgets_the_cache`). Cause: whoever waited for a read compared clock times, and an earlier test there
+  moves the clock 10 minutes ahead. The code now counts the reads and uses no clock for this. After that: 35 passed in
+  the five files that touch the list, ruff clean.
+- **Step 5, how it was built where the plan left room.** `test_python_if_known` is called `python_if_known`, because pytest takes
+  every imported name that starts with `test_` for a test. The spec's names "Installed packages card" and "Tests run
+  with" are "Installed on the server" and the line in the closed "Server settings" card, as noted at the branch start.
 - **Seen in the new log line** (made-up data, this laptop, cold start): the package list took 3.27 s of a 4.26 s open.
   That fits the spec's code facts; Parts B and C take it out of the first open.

@@ -6,6 +6,7 @@ tests call without Dash; the Dash wrappers at the bottom only read ids and value
 """
 
 import base64
+from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import replace
 from functools import lru_cache
@@ -53,8 +54,10 @@ from agents.da_admin_modules import (
 from agents.da_admin_overview import (
     MISSING_BACKUP_FILTER,
     REVIEW_QUEUE_FILTER,
+    TESTS_RUN_WITH,
     build_overview,
     server_settings_view,
+    tests_run_with,
 )
 from agents.da_admin_rebuild import running_since, start_rebuild
 from agents.da_admin_recheck import retry_one, start_recheck
@@ -337,6 +340,7 @@ from layouts.da_admin_queue_ids import (
     VIEW_QUEUE,
     queue_button_id,
 )
+from layouts.da_admin_repo_tab import PYTHON_LINE_ID, setting_text
 from layouts.da_admin_review_view import bulk_bar, empty_list
 from layouts.da_capability_map_view import MAP_PATH
 from layouts.da_inbox_page import INBOX_PATH
@@ -436,7 +440,7 @@ def _tab_data(settings: Settings, tab: str, view: str | None = None) -> dict:
             data["queue"] = queue_data(settings, review={"view": view} if view else None)
     elif tab in (TAB_REPO, TAB_BUILD):
         with part("settings"):
-            data["server"] = server_settings_view(settings)
+            data["server"] = server_settings_view(settings, wait=False)
     return data
 
 
@@ -659,7 +663,7 @@ def _content(settings: Settings, tab: str, version, **kwargs):
     """tab_content, plus the Cited counts on the Coding tab (read from the Tester's findings)."""
     cited = cited_counts(settings.db_path) if tab == TAB_CODING else None
     queue = queue_data(settings) if tab == TAB_CAPABILITY else None
-    server = server_settings_view(settings) if tab in (TAB_REPO, TAB_BUILD) else None
+    server = server_settings_view(settings, wait=False) if tab in (TAB_REPO, TAB_BUILD) else None
     fires = fires_in(settings.db_path) if tab == TAB_CODING else None
     check_stall(settings.db_path)  # Fix G14 I5, on every page draw
     draft = open_draft_for(settings, tab)
@@ -1364,13 +1368,23 @@ def _register_open_tab(app) -> None:
 
 def installed_list_action(settings: Settings, query, again: bool):
     """Admin only. The search box filters the list; Check again reads it fresh first."""
-    from agents.da_installed_packages import check_again, installed_packages
+    from agents.da_installed_packages import check_again, installed_if_known, installed_packages
     from layouts.da_admin_coding_tab import installed_view
 
     if not admin_or_refuse(settings, "installed_list_action"):
         raise PreventUpdate
-    found = check_again(settings) if again else installed_packages(settings)
+    # Fix G37 A1: a list that must be read first gets its own log line; a search does not
+    with nullcontext() if installed_if_known(settings) else tab_log(TAB_CODING):
+        found = check_again(settings) if again else installed_packages(settings)
     return installed_view(found, query or "")
+
+
+def python_line_action(settings: Settings) -> str:
+    """The "Tests run with" line once the other Python has answered (Fix G37 C3). Admin only."""
+    if not admin_or_refuse(settings, "python_line_action"):
+        raise PreventUpdate
+    with tab_log(TAB_REPO), part("settings"):
+        return setting_text(TESTS_RUN_WITH, tests_run_with(settings))
 
 
 def _register_installed(app) -> None:
@@ -1384,14 +1398,17 @@ def _register_installed(app) -> None:
         Output(INSTALLED_LIST_ID, "children"),
         Input(INSTALLED_SEARCH_ID, "value"),
         Input(INSTALLED_AGAIN_BTN, "n_clicks"),
-        prevent_initial_call=True,
     )
     def installed_list(query, _clicks):
-        from dash import ctx
-
+        # Also runs when the card appears, to fill it (Fix G37 C1). One callback for all three, so
+        # a slow first answer never replaces a list that was filtered in the meantime.
         return installed_list_action(
             get_admin_settings(), query, ctx.triggered_id == INSTALLED_AGAIN_BTN
         )
+
+    @app.callback(Output(PYTHON_LINE_ID, "children"), Input(PYTHON_LINE_ID, "id"))
+    def fill_python_line(_id):  # the line has this id only while the version is not known
+        return python_line_action(get_admin_settings())
 
 
 def sonar_refresh_action(settings: Settings, clicks):

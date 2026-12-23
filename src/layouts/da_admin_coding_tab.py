@@ -123,11 +123,15 @@ def library_chips(words: list[str], blocked: bool = False):
 INSTALLED_SEARCH_ID = "adm-installed-search"
 INSTALLED_AGAIN_BTN = "adm-installed-again"
 INSTALLED_LIST_ID = "adm-installed-list"
-NOTES_TITLE = "Notes (no longer used for checks)"
+READING_PACKAGES = "Reading the installed packages..."
+NOTES_TITLE ="Notes (no longer used for checks)"
 
 
 def installed_view(found, query: str = ""):
-    """K7: the packages the test Python has (name, version) and when they were read. Read only."""
+    """K7: the packages the test Python has (name, version) and when they were read. Read only.
+    None: not read yet; the card's callback fills it when the card appears (Fix G37 C1)."""
+    if found is None:
+        return dmc.Text(READING_PACKAGES, size="xs", c=da_styles.MUTED)
     if found.error:
         return dmc.Text(found.error, size="xs", c=da_styles.MUTED)
     words = (query or "").strip().lower()

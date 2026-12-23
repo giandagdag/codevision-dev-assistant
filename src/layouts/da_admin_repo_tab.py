@@ -7,6 +7,7 @@ import dash_mantine_components as dmc
 from agents import da_admin_job as job
 from agents.da_admin_index import read_health, recent_runs
 from agents.da_admin_labels import label as field_label
+from agents.da_admin_overview import READING_PYTHON
 from agents.da_admin_rebuild import running_since
 from agents.da_admin_starter import starter_at_work
 from layouts.da_admin_build_tab import _number_field
@@ -52,9 +53,7 @@ def repo_view(
 ):
     """Read-only server settings, then the four editable fields. `server` is (name, shown value)."""
     policy = version.rulebook.policy
-    settings_lines = [
-        dmc.Text(f"{field_label(name)}: {value}", size="sm") for name, value in (server or [])
-    ]
+    settings_lines = [_setting_line(name, value) for name, value in (server or [])]
     pattern = _draft(draft, REPO_PATTERN, policy.new_file_name_pattern)
     if editable:
         pattern_widget = dmc.TextInput(
@@ -162,6 +161,19 @@ def repo_view(
         )
     ]
     return card_grid(main, side)  # spec 4: cards on the left, the index job on the right
+
+
+PYTHON_LINE_ID = "adm-tests-run-with"
+
+
+def setting_text(name: str, value: str) -> str:
+    return f"{field_label(name)}: {value}"
+
+
+def _setting_line(name: str, value: str):
+    # Only a version that is not known yet gets the id: its callback fills the line (Fix G37 C3).
+    extra = {"id": PYTHON_LINE_ID} if value == READING_PYTHON else {}
+    return dmc.Text(setting_text(name, value), size="sm", **extra)
 
 
 NOT_USED_LINE = (
