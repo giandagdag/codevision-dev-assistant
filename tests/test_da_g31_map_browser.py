@@ -51,6 +51,12 @@ def wait_agent_lines(page, count: int) -> None:
         " return !!c && c.edges('.agent').length === n; }", arg=count, timeout=20000)
 
 
+def emit(page, bubble: str, event: str) -> None:
+    """The braces matter: without them the script gives back cytoscape itself, and Playwright then
+    copies that whole object (over 20 seconds, and sometimes it never ends)."""
+    page.evaluate(f"() => {{ {CY}.getElementById('{bubble}').emit('{event}'); }}")
+
+
 def check_no_overlap(page, name: str) -> None:
     page.wait_for_timeout(800)  # the layout settles
     nodes = page.evaluate(BOXES_JS)["nodes"]
@@ -93,18 +99,18 @@ def check_map(page) -> None:
     check_no_overlap(page, "map-on")
 
     card = page.locator("#da-map-hover")
-    page.evaluate(f"() => {CY}.getElementById('Lookups').emit('mouseover')")
+    emit(page, "Lookups", "mouseover")
     expect(card).to_contain_text("2 programs")
 
     # focus and open: level 2, then the step file. The line must follow each move: cytoscape cannot
     # move the ends of a line it already has, so a line needs an id of its own ends
-    page.evaluate(f"() => {CY}.getElementById('Lookups').emit('tap')")
+    emit(page, "Lookups", "tap")
     page.get_by_text("Open", exact=True).first.click()
     step = "harbour_steps.rate.step_lookup"
     page.wait_for_function(
         f"() => {CY}.getElementById('{step}').nonempty()", timeout=20000)
     wait_agent_lines(page, 1)
-    page.evaluate(f"() => {CY}.getElementById('{step}').emit('tap')")
+    emit(page, step, "tap")
     page.wait_for_function(
         f"() => {CY}.getElementById('{step}.run').nonempty()", timeout=20000)
     wait_agent_lines(page, 1)
@@ -113,7 +119,7 @@ def check_map(page) -> None:
     expect(page.locator("#da-map-agents")).not_to_be_checked()
     page.wait_for_timeout(500)
     wait_agent_lines(page, 1)
-    page.evaluate(f"() => {CY}.getElementById('{step}').emit('mouseover')")
+    emit(page, step, "mouseover")
     expect(card).to_contain_text("Read by: RATE_CHECK, field rate")
     check_no_overlap(page, "map-module")
 

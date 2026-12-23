@@ -309,3 +309,17 @@ known text of the file, `da_build_loop.py:436-442`), the round's result and the 
 - **Step 5, full batches on 5c439a8 (24 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed;
   `g[0-2]*` 817 passed; `g[!0-2]*` with `[h-q]*` 1099 passed, 1 skipped; `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed.
   Total: 6495 passed, 2 skipped, 2 xpassed, 0 failed (25 more, the new tests). Ruff clean, smoke check passed.
+- **Step 6 checks:** new `tests/test_da_g31_report.py` (T6 for the report and the PDF, V5, V6, S4, G31-6), 11 tests. New behaviour, so there is no
+  red-first run. All passed in the first run, with the older report tests (46 passed together). Ruff clean.
+- **Step 6, how it was built where the plan left room.** The column shows when the saved links hold agents, also when no agent reads another one
+  (the number is then 0). `agent_note` is in `report.json` only when there is a sentence, so a report without agent data is the same as before G31.
+- **Step 6, a hanging browser test found and corrected.** The second part of batch 4 passed the 30 minute limit and was stopped. It hung in
+  `tests/test_da_g31_map_browser.py` (new in step 5), which also hung in two repeat runs. Cause, found by timing each part: the
+  test sent its mouse events with `page.evaluate("() => node.emit(...)")`. That gives cytoscape itself back, and Playwright then copies that whole
+  object: 21.6 and 24.9 seconds for the two calls, and sometimes it never ended. It is not the app: a frame with the dotted line takes 17 ms, the
+  same as without it. The test now gives nothing back. Ten repeats: 10 passed in 67 seconds (one run took about 110 seconds before).
+  The older map tests use the same call. They are not changed here: parked item G31-b.
+- **Step 6, full batches (24 Dec), source of 06d9180:** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed; `g[0-2]*` 817 passed;
+  `g[!0-2]*` with `[h-q]*` 1109 passed, 1 skipped, run without `test_da_g31_map_browser.py`, and that file 1 passed on its own after the correction;
+  `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed. Total: 6506 passed, 2 skipped, 2 xpassed, 0 failed (11 more, the new
+  tests). Ruff clean, smoke check passed.
