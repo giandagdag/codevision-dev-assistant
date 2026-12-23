@@ -310,3 +310,14 @@ to another answer while the call runs.
   gaps after the first two are not named; the check after that round names the ones that are still found. A check
   that could not run changes nothing about the round. T11 is in the same test file. The two pictures were made in
   step 6. Parked: G36-a and G36-b, and the number 12 in G19-a is corrected.
+- **Full batches on 2bb52be (steps 1 to 7, 23 Dec):** `tests/ops` 735 passed; `test_da_a*` 928 passed, 1 skipped;
+  `test_da_[b-f]*` 1068 passed, 2 xpassed; `test_da_[g-q]*` 1714 passed, 1 skipped; `test_da_[r-s]*` 1107 passed (the
+  G12 safety net is here); `test_da_[t-z]*` 621 passed; `test_d[!a]*` 120 passed. Total: 6293 passed, 2 skipped, 2
+  xpassed, 0 failed. Batch 5 is split into the last three patterns; its other two patterns match no file. Batch
+  `[b-f]` went over the 15 minute limit of the tool, was moved to the background and finished there (943 seconds).
+  Ruff clean, smoke check passed.
+- **Code review round 1: 1 Must fix, 1 Should fix, 5 FYI.** Must fix: the counts above were not in the plan yet; added.
+  Should fix: a lost space in `EXCEPTION_OFF_MESSAGE` (`da_understand_flow.py`), put back; this is the only code change
+  after the full batches. FYI 1 (a red line scrolls every question card to its lower end) and FYI 2 (an earlier
+  card that no longer fits opens at any Next) go into the PR body. FYI 3 to 5 are parked as G36-c. The Z5 answer is no: no
+  working function, button or saved data marked "stays" was changed or lost.

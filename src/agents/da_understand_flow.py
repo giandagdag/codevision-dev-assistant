@@ -204,7 +204,7 @@ EDIT_ASSUMPTION_PREFIX = "Edit assumption "  # B2 P34, then the number
 OLDER_REQUEST_NOTE = "Rule check: not run (older request)"
 FULL_LIST_GAPS = 2  # Fix G36 D1: gap questions in the one round with a full criteria list
 GAPS_LEFT_OUT = "The criteria list is full, so I did not ask about: {cases}."  # Fix G36 D2
-EXCEPTION_OFF_MESSAGE ="Exception requests are not routed to a senior at the moment."
+EXCEPTION_OFF_MESSAGE = "Exception requests are not routed to a senior at the moment."
 EDIT_ASSUMPTION_NEEDS_TEXT = (
     "Type the new sentence in the box (one line, up to 300 characters), "
     "then press the Edit assumption button."
