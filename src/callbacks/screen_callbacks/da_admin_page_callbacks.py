@@ -88,6 +88,7 @@ from agents.da_admin_tag_cards import (
     reject_cards,
 )
 from agents.da_admin_tag_store import read_tags
+from agents.da_admin_timing import part, tab_log
 from agents.da_admin_watch import watch_step
 from agents.da_advice_decisions import accept_suggestion, dismiss_suggestion, key_of
 from agents.da_advice_suggestions import suggested_rules
@@ -408,20 +409,30 @@ def admin_content(
     if active is None:
         return html.Div(dmc.Text(NO_RULEBOOK_MESSAGE, c=da_styles.MUTED), style=da_styles.PAGE)
     tab, view = tab_and_view(search)
-    queue = queue_data(settings)
-    if view:
-        queue["review"] = {**(queue.get("review") or {}), "view": view}
-    return admin_page(
-        active,
-        build_timeline(settings.db_path),
-        cited_counts(settings.db_path),
-        queue,
-        build_overview(settings),
-        health_report(settings.db_path, WINDOW_ALL),
-        server_settings_view(settings),
-        fires_in(settings.db_path),
-        tab=tab,
-    )
+    with tab_log(tab):  # Fix G37 A1: one log line with the seconds of each part
+        with part("timeline"):
+            timeline = build_timeline(settings.db_path)
+        with part("queue"):
+            queue = queue_data(settings)
+        if view:
+            queue["review"] = {**(queue.get("review") or {}), "view": view}
+        with part("overview"):
+            overview = build_overview(settings)
+        with part("health"):
+            report = health_report(settings.db_path, WINDOW_ALL)
+        with part("settings"):
+            server = server_settings_view(settings)
+        return admin_page(
+            active,
+            timeline,
+            cited_counts(settings.db_path),
+            queue,
+            overview,
+            report,
+            server,
+            fires_in(settings.db_path),
+            tab=tab,
+        )
 
 
 def overview_content(settings: Settings):

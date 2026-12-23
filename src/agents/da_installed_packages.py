@@ -9,6 +9,7 @@ import sys
 import time
 from dataclasses import dataclass
 
+from agents.da_admin_timing import part
 from agents.da_sandbox_python import _probe, test_python
 
 CACHE_SECONDS = 600
@@ -46,6 +47,7 @@ class InstalledList:
         return frozenset(p.import_name.lower() for p in self.packages)
 
 
+@part("package list")
 def installed_packages(settings, force: bool = False) -> InstalledList:
     """The installed list; asks again only when older than 10 minutes or `force` is set."""
     python = test_python(settings)
