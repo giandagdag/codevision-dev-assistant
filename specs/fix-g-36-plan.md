@@ -302,3 +302,11 @@ to another answer while the call runs.
 - **The one failure was from step 6 and is fixed:** `test_da_workspace_screen.py` counts the page's callbacks, and the
   card added three. The count goes from 30 to 33, with a line that names them, as earlier fixes did. The file passes
   when run again. The `test_da_fake_onprem_server.py` failure of the last run did not come back.
+- **Step 7 red first** (`tests/test_da_g36_rounds.py`, with only the new session field added): 4 failed, 3 passed.
+  Sample: `Left contains 2 more items, first extra item: 'desert parcel'` (4 gaps were asked on a full list). **Green
+  after the change:** 7 passed.
+- **Step 7, how it was built where the plan left room.** A new `criteria_full(record)` in `da_understand_rules.py`
+  answers "is the list full" in all places that ask it (one file more than the touch list). In the first round, the
+  gaps after the first two are not named; the check after that round names the ones that are still found. A check
+  that could not run changes nothing about the round. T11 is in the same test file. The two pictures were made in
+  step 6. Parked: G36-a and G36-b, and the number 12 in G19-a is corrected.

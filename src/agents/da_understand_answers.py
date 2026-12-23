@@ -75,7 +75,6 @@ from da_logging import get_logger
 from db_table_functions.db_tbl_da_understand import UnderstandError, get_session
 from pydantic_classes.da_models import STATUS_ESCALATION
 from pydantic_classes.da_request_record_models import (
-    LIST_LENGTH_LIMIT,
     Decision,
     QuestionAnswer,
     RequestRecord,
@@ -108,7 +107,7 @@ def card_questions(session: UnderstandSession) -> list[Question]:
         if question.kind == GAP:
             picks = tuple(c for c in record.acceptance_criteria if c.id not in taken)
             question = replace(question, picks=picks)
-            if len(record.acceptance_criteria) >= LIST_LENGTH_LIMIT:
+            if rules.criteria_full(record):
                 question = full_list_question(question)
         shown.append(question)
         answer = answer_for(session, question)
@@ -346,6 +345,13 @@ def _apply_answers(
             turn.say("assistant", DECISION_NOT_APPLIED)
             _audit_failure(turn, DECISION_STEP, result)
         turn.session.last_changed_fields = carried
+        # G36 D2: the check that asked these gaps found a full list, and every one is answered
+        if (
+            rules.criteria_full(session.record)
+            and any(q.kind == GAP for q in questions)
+            and not any(q.kind == GAP for q in helped)
+        ):
+            turn.session.full_gap_round_done = True
         _store_rule_check(turn, *checked)
         if turn.request.status != STATUS_ESCALATION:
             _advance(turn) if decided else _run_gate(turn)

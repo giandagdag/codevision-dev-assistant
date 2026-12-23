@@ -209,10 +209,14 @@ def gap_for(session: UnderstandSession, option: str, prefix: str) -> Gap | None:
     return found[int(number) - skip - 1]
 
 
+def criteria_full(record: RequestRecord) -> bool:
+    return len(record.acceptance_criteria) >= LIST_LENGTH_LIMIT
+
+
 def with_gap_criterion(record: RequestRecord, gap: Gap) -> RequestRecord:
     """The record plus the suggested criterion as the next AC-n. Raises ValueError with the real
     reason (Fix G36 B1): the list is full, or the suggestion has no usable three parts."""
-    if len(record.acceptance_criteria) >= LIST_LENGTH_LIMIT:
+    if criteria_full(record):
         raise ValueError(FULL_LIST_MESSAGE)
     parts = criterion_parts(gap.suggested_criterion)
     if parts is None:

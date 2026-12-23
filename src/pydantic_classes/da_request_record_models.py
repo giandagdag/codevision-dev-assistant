@@ -329,6 +329,9 @@ class UnderstandSession(_Shape):
     popup_index: int = Field(default=0, ge=0)
     # Fix G36 B4: why the card at popup_index was opened again: its saved answer no longer fits.
     popup_error: str = ""
+    # Fix G36 D3: the one round of gap questions with a full criteria list is answered. False again
+    # as soon as a check finds room.
+    full_gap_round_done: bool = False
     # Fix G25 A3: advice question keys whose Switch failed once; they come back without Switch.
     advice_failed: list[str] = Field(default_factory=list)
     # The popup shows after a redraw until the last answer (Q4). True by default, so an old
