@@ -114,6 +114,16 @@ def test_a_reader_whose_workflow_is_not_in_the_workspace_still_counts(policy, wo
         (LOOKUP_STEP, GONE)]
 
 
+def test_a_shared_step_file_keeps_the_agent_whose_workflow_is_not_here(policy, workspace):
+    """RATE_LOOKUP and RATE_CHECK share the reading step file; only the first workflow is here."""
+    workspace[LOOKUP_FLOW] += "\nfrom harbour_steps.rate import step_check\n"
+    links = make_links(workspace, policy)
+    here = {p: t for p, t in workspace.items() if p != CHECK_FLOW}
+
+    assert gone(check(policy, here, {LOOKUP_STEP: step("{}")}, links=links)) == [
+        (LOOKUP_STEP, GONE)]
+
+
 def test_a_reader_that_its_workflow_does_not_use_any_more_does_not_count(policy, workspace):
     unused = {LOOKUP_STEP: step("{}"), CHECK_FLOW: "class RateCheckFlow:\n    pass\n"}
 

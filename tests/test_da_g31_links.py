@@ -156,6 +156,7 @@ def test_a_result_key_written_in_another_way_is_never_clear(policy, line):
     ['info = {"id": state["step_results"]["ANSWER_WRITER"]["id"]}', 'info.update(n=1)'],
     ['k = state["step_results"]["ANSWER_WRITER"]["id"]', 'seen = {}', 'seen[k] = 1'],
     ['seen = {}', 'seen[state["step_results"]["ANSWER_WRITER"]["id"]] = 1'],
+    ['info = {} if state["step_results"]["ANSWER_WRITER"]["id"] else {"a": 1}', 'info["n"] = 1'],
 ])  # fmt: skip
 def test_a_local_dictionary_filled_from_a_read_is_no_write(policy, lines):
     tree = in_run(*lines, 'return {"step_results": {"RATE_LOOKUP": {"rate": 1}}}')
@@ -168,6 +169,12 @@ def test_a_local_dictionary_filled_from_a_read_is_no_write(policy, lines):
     ['out = state["step_results"]', 'mine = out["RATE_LOOKUP"]', 'mine["rate"] = 1'],
     ['state.setdefault("step_results", {})["RATE_LOOKUP"] = {"rate": 1}'],
     ['out = {"step_results": {}}', 'out.update(more)'],
+    ['out = state.get("step_results") or {}', 'out["RATE_LOOKUP"] = {"rate": 1}'],
+    ['out = state["step_results"] if state else {}', 'out["RATE_LOOKUP"] = {"rate": 1}'],
+    ['(state.get("step_results") or {})["RATE_LOOKUP"] = {"rate": 1}'],
+    ['(out := state["step_results"])', 'out["RATE_LOOKUP"] = {"rate": 1}'],
+    ['out = state.get("step_results")', 'if out is None:', '    out = {}',
+     'out["RATE_LOOKUP"] = {"rate": 1}'],  # set twice: one of its values is a result
     ['out = out["step_results"]', 'out["RATE_LOOKUP"] = 1'],  # a name that is made from itself
 ])  # fmt: skip
 def test_a_result_changed_through_a_local_name_is_not_clear(policy, lines):

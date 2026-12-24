@@ -242,6 +242,7 @@ known text of the file, `da_build_loop.py:436-442`), the round's result and the 
 ## Known limits (for the PR body)
 - A result passed on through a second local name, a helper or a class is not followed (spec, out of scope). A read written as
   `(state.get("step_results") or {}).get(...)` is not one of the shapes in L3, so it is not found.
+- A result that is changed through a copy or a loop variable is not seen as a write.
 - With the standard off there is one new line in the job panel, the reason that S3 asks for (choice 8).
 - What "K not clear" counts (choice 3): a link without a clear field is in N and in K.
 - A warning on this path makes the review label "Ready with warnings", like every other agent warning since G30
@@ -354,5 +355,14 @@ known text of the file, `da_build_loop.py:436-442`), the round's result and the 
   - FYI, noted: the agent list file itself is read without the exclusion check of choice 2. An Admin names that one file on the Agent standard
     card, so an exclusion pattern does not take it away.
   - Green after the fixes: 173 passed in the eight files around it. Ruff clean.
+- **Code review round 2: FAIL, 1 Must fix, 1 Should fix, 3 FYI.** Z5 question: nothing broke. The round 1 findings are fixed, but both fixes were too narrow.
+  Red first for both: 6 failed, 90 passed (`assert True is False` for five write shapes, and `assert [] == [(...)]` for the shared step file).
+  - Must fix (`_is_result`): `out = state.get("step_results") or {}` followed by `out["RATE_LOOKUP"] = ...` counted as clear, so a build could say that a field
+    is gone while the code still writes it. Now every value the changed dictionary can come from is followed: both sides of `or`, both answers of
+    `a if b else c`, `:=`, and each value of a local name that is set more than once (this last shape was missed before round 1 too).
+  - Should fix (`file_agents`): a step file shared by two agents forgot the agent whose workflow is not in the workspace. The saved agents whose
+    workflow cannot be read here are now always added, not only when no agent was found.
+  - FYI: a result changed through a copy or a loop variable is not followed (known limit). The batches on the last commit follow after round 3.
+  - Green after the fixes: 174 passed in the seven G31 files without a browser. Ruff clean.
 - **Step 7, denylist:** `logs/arch_denylist.txt` is not on this machine, so those two tests skip. Instead the new files were searched for
   names in capitals: only the made-up Harbour agents and the names of our own constants are there.

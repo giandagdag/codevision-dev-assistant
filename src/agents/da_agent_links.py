@@ -308,18 +308,38 @@ def _other_write(node: ast.AST, scope: _Scope, keys: set[str], known: set[int]) 
     return False
 
 
-def _is_result(node: ast.expr, scope: _Scope, keys: set[str]) -> bool:
-    """The dictionary that is changed is (a part of) a result key, or holds one. Only its own chain
-    and the local names it comes from count. A result that was only read to fill it does not."""
-    seen: set[str] = set()
-    while True:
-        node, steps = _chain(node)
-        if any(_text(step) in keys for step in steps):
-            return True
-        if not isinstance(node, ast.Name) or node.id in seen or node.id not in scope.once:
-            return isinstance(node, ast.Dict) and any(_text(key) in keys for key in node.keys)
-        seen.add(node.id)
-        node = scope.once[node.id]
+def _is_result(
+    node: ast.expr, scope: _Scope, keys: set[str], seen: frozenset[str] = frozenset()
+) -> bool:
+    """The dictionary that is changed is, or may be, (a part of) a result key, or holds one. Only
+    its own chain and every value it can come from count (`a or {}`, `a if b else c`, each value of
+    a local name). A result that was only read to fill it does not."""
+    node, steps = _chain(node)
+    if any(_text(step) in keys for step in steps):
+        return True
+    if isinstance(node, ast.Dict):
+        return any(_text(key) in keys for key in node.keys)
+    sources: list[ast.expr] = []
+    if isinstance(node, ast.BoolOp):
+        sources = node.values
+    elif isinstance(node, ast.IfExp):
+        sources = [node.body, node.orelse]
+    elif isinstance(node, ast.NamedExpr):
+        sources = [node.value]
+    elif isinstance(node, ast.Name) and node.id not in seen:
+        sources, seen = _values_of(node.id, scope), seen | {node.id}
+    return any(_is_result(source, scope, keys, seen) for source in sources)
+
+
+def _values_of(name: str, scope: _Scope) -> list[ast.expr]:
+    """Every value a local name is set to with `=` or `:=`."""
+    found = []
+    for node in scope.nodes:
+        if isinstance(node, ast.Assign | ast.AnnAssign | ast.NamedExpr) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(isinstance(t, ast.Name) and t.id == name for t in targets):
+                found.append(node.value)
+    return found
 
 
 # --- all agent files together (L1, L5, L6, L7) ------------------------------------------------
@@ -339,8 +359,8 @@ def file_agents(
     """path -> its agents. A workflow has the agent whose Module field names it, a step file the
     agents of every workflow that imports it (so a shared step file has more than one).
 
-    `known` (path -> agents, from an earlier time) helps a step file that no workflow here imports:
-    it keeps the agents whose workflow is not here to ask."""  # fmt: skip
+    `known` (path -> agents, from an earlier time) adds the agents of a step file whose workflow is
+    not here to ask."""  # fmt: skip
     owners: dict[str, set[str]] = {}
     imports: list[tuple[str, set[str]]] = []
     for path, tree in trees.items():
@@ -353,8 +373,8 @@ def file_agents(
         if path not in owners:
             module = dotted_module(path)
             owners[path] = {agent for agent, used in imports if module in used}
-            if known and not owners[path]:
-                owners[path] = set(known.get(path, [])) - {agent for agent, _ in imports}
+            if known:
+                owners[path] |= set(known.get(path, [])) - {agent for agent, _ in imports}
     return owners
 
 
