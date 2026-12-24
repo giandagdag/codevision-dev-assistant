@@ -244,3 +244,6 @@ Callers: none, no source change.
   ANSWER_WRITER holds "ok (RATE_CHECK)" too, so the test opened the wrong row. It now finds the row by the name at the start of its button. The file again: 4 passed. FYI: an index that was built between two commits of this branch
   has no `reads`; no such index exists outside the tests. The Should fix was about this plan: round 1 above said "257 passed" without saying that this browser test was not among them. This item says it now.
 - **Code review round 3 (2724a26): PASS, 0 Must fix, 1 Should fix, 1 FYI.** Both done: the Should fix of round 2 is described above, and `test_t2_b2_one_row_per_agent_sorted_by_name` now also checks the whole line of RATE_CHECK.
+- **Last full batches on 1ded459, after the last change of source and tests (24 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed; `g[0-2]*` 819 passed;
+  `g[!0-2]*` with `[h-q]*` 1242 passed, 1 skipped; `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed. Total: 6640 passed, 2 skipped, 2 xpassed, 0 failed. Ruff clean, smoke check passed. One browser test was flaky and
+  passed on its retry: `test_da_refine_e2e.py::test_8_42_his_edit_survives_a_bug_lane_rebuild_in_a_real_browser` (Refine, not touched here; the same one as after step 2). `origin/main` had not moved.
