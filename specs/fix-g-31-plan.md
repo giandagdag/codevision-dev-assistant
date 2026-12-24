@@ -370,6 +370,9 @@ known text of the file, `da_build_loop.py:436-442`), the round's result and the 
   - Should fix, both done after the last round, so no reviewer has read these lines. Red first: 3 failed, 75 passed. (1) `_is_result` walked a
     name again on every path, so the time doubled per line of a long chain (33.8 seconds at 16 names). One set for the whole search
     now follows each name once. (2) `out |= {...}` and `a, out = 1, state["step_results"]` now count as a write. Green: 129 passed. Ruff clean.
+  - **Full batches on fca39a9, the last source change (24 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed;
+    `g[0-2]*` 817 passed; `g[!0-2]*` with `[h-q]*` 1154 passed, 1 skipped; `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed.
+    Total: 6550 passed, 2 skipped, 2 xpassed, 0 failed. The 2 skipped are the denylist tests. Ruff clean, smoke check tests 16 passed.
   - FYI: a name that first held a result and later another dictionary counts as "not clear". That is the safe side.
 - **Step 7, denylist:** `logs/arch_denylist.txt` is not on this machine, so those two tests skip. Instead the new files were searched for
   names in capitals: only the made-up Harbour agents and the names of our own constants are there.
