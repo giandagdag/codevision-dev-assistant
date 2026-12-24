@@ -227,3 +227,8 @@ Callers: none, no source change.
   `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed. Total: 6624 passed, 2 skipped, 2 xpassed, 0 failed (36 more, the new tests). Smoke check passed.
 - **Step 5 checks:** new `tests/test_da_g38_background.py` (C7, T8, T9, G38-5), 14 tests, all passed in the first run. New behaviour, so there is no red-first run. The pins of step 1 (both AI messages) stayed green. Ruff clean.
 - **Step 5, how it was built where the plan left room.** The facts of one file stand on one line, and white space inside a field name is made one space, so that text from the code can never start a line that looks like a target.
+- **Step 5, full batches on cbc60be (24 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed; `g[0-2]*` 819 passed; `g[!0-2]*` with `[h-q]*` 1240 passed, 1 skipped;
+  `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed. Total: 6638 passed, 2 skipped, 2 xpassed, 0 failed (14 more, the new tests). Smoke check passed, ruff clean.
+- **Step 6.** `logs/arch_denylist.txt` is not on this machine, so the two denylist tests skip. The agent names, paths and texts in the new files were read by eye: only the made-up Harbour names and the made-up limits
+  program of this repo. Pictures at 1366 px with the demo agents: `docs/g38-agents-list-1366.png`, `docs/g38-agents-row-1366.png`, `docs/g38-enhance-cards-1366.png`. One older problem seen in the last picture is parked as G38-a.
+  No source change, so the batches of step 5 count for this step.
