@@ -398,8 +398,8 @@ def read_links(
     """Everything G31 knows about the agents, as plain data that can be saved.
 
     `texts` holds the workflow and step files, by a path that starts with `src/`. The answer has:
-    agents, files (their agents and writes), links, not_clear (a count) and differences (L7).
-    `known`: see `file_agents`."""  # fmt: skip
+    agents (with what the agent list says about them), files (their agents and writes), links,
+    not_clear (a count) and differences (L7). `known`: see `file_agents`."""  # fmt: skip
     trees = {path: _parse(texts[path]) for path in sorted(texts)}
     owners = file_agents(trees, entries, policy, known)
     files: dict[str, dict] = {}
@@ -421,13 +421,20 @@ def read_links(
         link["writer_file"] = _writer_file(link, files)
     return {
         "agents": {name: {"module": str(entry.get(policy.agent_module_field, "")),
-                          "enabled": entry.get(policy.agent_enabled_field) is not False}
+                          "enabled": entry.get(policy.agent_enabled_field) is not False,
+                          "description": _description(entry), "needs": _needs(entry, policy)}
                    for name, entry in entries.items()},
         "files": files,
         "links": links,
         "not_clear": not_clear + sum(not link["field"] for link in links),
         "differences": _differences(links, entries, policy),
     }  # fmt: skip
+
+
+def _description(entry: dict) -> str:
+    """G38 A1: the entry's `description` on one line. The card has no setting for this field."""
+    text = next((v for k, v in entry.items() if str(k).lower() == "description"), None)
+    return " ".join(str(text or "").split())
 
 
 def _writer_file(link: dict, files: dict[str, dict]) -> str:
