@@ -1,6 +1,8 @@
 """G38 step 3 (T10): the Agents view in a real browser at 1366 px. Skipped when Playwright or its
 browser is missing."""
 
+import re
+
 import pytest
 
 from agents import da_agent_yaml
@@ -64,7 +66,9 @@ def test_t10_the_view_opens_by_a_click_and_stays_after_f5(make_live_page, live):
 
 def test_t10_a_shared_address_opens_the_view_and_nothing_overlaps(make_live_page, live):
     page, errors = wide_page(make_live_page, live.url + "?tab=catalog&view=agents")
-    row = page.locator(ROWS).filter(has_text="RATE_CHECK").filter(has_text="Reads: RATE_LOOKUP")
+    # by the name at the start of the row's button: other rows can name this agent too
+    named = page.get_by_role("button", name=re.compile("^RATE_CHECK"))
+    row = page.locator(ROWS).filter(has=named)
     row.first.get_by_role("button").click()
     expect(row.first).to_contain_text("Checks a quoted rate against the table.")
     expect(row.first.get_by_text("Step files")).to_be_visible()
