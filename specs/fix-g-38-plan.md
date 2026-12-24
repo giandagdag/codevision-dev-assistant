@@ -214,3 +214,5 @@ Callers: none, no source change.
   a console error. The first run had 1 failure, in a test of step 2: it compared the whole row of ANSWER_WRITER, and that demo agent now rightly shows a warning. The test now expects it. A picture at 1366 px was looked at too:
   nothing overlaps. Ruff clean.
 - **Step 3, how it was built where the plan left room.** The view is drawn again after a job by the same callback that fills it at the open. It closes an opened row then, because the rows may be other ones.
+- **Step 3, full batches on 81ae7ba (24 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed; `g[0-2]*` 819 passed; `g[!0-2]*` with `[h-q]*` 1190 passed, 1 skipped;
+  `[r-s]*` 1107 passed (the smoke check tests are in it); `[t-z]*` with `test_d[!a]*` 741 passed. Total: 6588 passed, 2 skipped, 2 xpassed, 0 failed (13 more, the new tests).
