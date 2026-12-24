@@ -14,6 +14,7 @@ from agents.da_agent_links_store import agent_text, reader_line, shown_links, so
 from agents.da_enhance_checks import lookup_capability
 from pydantic_classes.da_rulebook_models import Policy
 
+NO_DESCRIPTION = "No description in the agent list."
 # B6: what the Agents view says when there is no list to show
 FILL_CARD = "Fill in the Agent standard card, then rebuild the index."
 REBUILD_FIRST = "Rebuild the index to see your agents."
@@ -114,7 +115,7 @@ def agent_rows(data: dict, capabilities: list, paths: list[str]) -> list[AgentRo
     rows = []
     for name, item in (agent_items(data) or {}).items():
         differences = [x for x in data.get("differences", []) if x["agent"] == name]
-        reads =[x for x in data["links"] if x["reader"] == name]
+        reads = [x for x in data["links"] if x["reader"] == name]
         read_by = [x for x in data["links"] if x["writer"] == name]
         rows.append(AgentRow(
             item,

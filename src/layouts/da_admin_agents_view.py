@@ -8,7 +8,14 @@ import dash_mantine_components as dmc
 from dash import html
 
 from agents.da_admin_index import index_dir
-from agents.da_agent_items import AgentFile, AgentRow, agent_rows, agents_state, search_rows
+from agents.da_agent_items import (
+    NO_DESCRIPTION,
+    AgentFile,
+    AgentRow,
+    agent_rows,
+    agents_state,
+    search_rows,
+)
 from layouts.da_admin_card import admin_card
 from layouts.da_admin_queue_ids import AGENT_LIST_ID, AGENT_SEARCH_ID
 from pydantic_classes.da_rulebook_models import Policy
@@ -18,7 +25,6 @@ from styles import da_styles
 SEARCH_PLACEHOLDER = "Search an agent by name or description"
 NO_MATCH = "No agent matches."
 NO_WORKFLOW = "Workflow file not found"
-NO_DESCRIPTION = "No description in the agent list."
 UNASSIGNED = "Unassigned"
 
 

@@ -40,7 +40,8 @@ STEP_LABELS: dict[str, str] = {
     "escalated": "",  # the status pill shows ESCALATION REQUIRED
 }
 
-HowFound = Literal["name", "meaning", "name+meaning"]
+# "agent" (Fix G38): the search did not find the file itself, it is a file of a shown agent.
+HowFound = Literal["name", "meaning", "name+meaning", "agent"]
 FreshnessState = Literal["equal", "differs", "not_on_main", "missing_in_folder", "unreachable"]
 ImpactKind = Literal["direct", "possible", "imports_only"]
 
@@ -177,6 +178,8 @@ class EnhanceState(_Shape):
     corrections_used: int = Field(default=0, ge=0)
     # Set by "Confirm" at e_pick; empty until then.
     targets: list[TargetChoice] = Field(default_factory=list)
+    # Fix G38: the agents whose cards the last search showed. Empty in requests from before G38.
+    agent_cards: list[str] = Field(default_factory=list)
     # "This is a fix" pre-fills "What should change?" with this text (D-M).
     change_prefill: str = ""
     # `Escalated in Enhance: <step>` after Get help, else empty (Phase 10 reads it).
