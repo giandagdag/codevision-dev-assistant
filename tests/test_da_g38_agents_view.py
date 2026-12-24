@@ -89,6 +89,9 @@ def test_t2_b2_one_row_per_agent_sorted_by_name(settings):
     assert heads["ANSWER_WRITER"] == (
         "ANSWER_WRITER | Switched off | 3 files | Reads: RATE_LOOKUP | Read by: none | "
         "⚠ Reads RATE_LOOKUP, but the agent list does not name it.")
+    assert heads["RATE_CHECK"] == (
+        "RATE_CHECK | On | 2 files | Reads: RATE_LOOKUP | Read by: none | "
+        "⚠ Reads RATE_LOOKUP, but the agent list does not name it.")
     assert heads["RATE_LOOKUP"] == (
         "RATE_LOOKUP | On | 2 files | Reads: none | "
         "Read by: ANSWER_WRITER (Switched off), RATE_CHECK")

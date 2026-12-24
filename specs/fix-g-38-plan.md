@@ -242,4 +242,5 @@ Callers: none, no source change.
 - **Code review round 2 (c02a4d1): FAIL, 1 Must fix, 1 Should fix, 1 FYI.** Both fixes of round 1 are right. The Must fix is in a test, not in the source:
   `test_da_g38_agents_browser.py::test_t10_a_shared_address_opens_the_view_and_nothing_overlaps` was not in the 257 tests above, and it failed. It looked for the row of RATE_CHECK by any text in the row. Since fix (1) the row of
   ANSWER_WRITER holds "ok (RATE_CHECK)" too, so the test opened the wrong row. It now finds the row by the name at the start of its button. The file again: 4 passed. FYI: an index that was built between two commits of this branch
-  has no `reads`; no such index exists outside the tests.
+  has no `reads`; no such index exists outside the tests. The Should fix was about this plan: round 1 above said "257 passed" without saying that this browser test was not among them. This item says it now.
+- **Code review round 3 (2724a26): PASS, 0 Must fix, 1 Should fix, 1 FYI.** Both done: the Should fix of round 2 is described above, and `test_t2_b2_one_row_per_agent_sorted_by_name` now also checks the whole line of RATE_CHECK.
