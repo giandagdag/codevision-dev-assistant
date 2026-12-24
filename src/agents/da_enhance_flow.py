@@ -25,6 +25,12 @@ from agents.da_code_graph import file_module, load_graph
 from agents.da_code_impact_graph import impact_of, with_catalog_tags
 from agents.da_current_user import acting_id
 from agents.da_enhance_agent import TODAY_ROLE, draft_today
+from agents.da_enhance_agents import (
+    AgentCard,
+    agent_cards,
+    background_facts,
+    with_agent_files,
+)
 from agents.da_enhance_checks import (
     NO_CANDIDATES_TEXT,
     available_symbols,
@@ -134,6 +140,10 @@ WELCOME = (
     "Name the CodeVision program, or describe it. I'll find it, protect what works today, "
     "and change only what you agree."
 )
+NO_AGENT_FILE_TEXT = (  # Fix G38: he named an agent, and nothing else was found
+    "The agent list names {agent}, but none of its files can be picked here. Try a file name, or "
+    "describe what the program does."
+)
 OFFER_EVENT = "switch_offered"
 SWITCHED_EVENT = "switched_to_enhance"
 DECLINED_EVENT = "switch_declined"
@@ -171,6 +181,8 @@ class EnhanceView:
     label: str
     revision: int
     candidates: list[Candidate] = field(default_factory=list)
+    # Fix G38: only while he still picks (e_find and e_pick, nothing confirmed)
+    agent_cards: list[AgentCard] = field(default_factory=list)
     targets: list[TargetChoice] = field(default_factory=list)
     capability_names: list[str] = field(default_factory=list)
     searches_left: int = 0
@@ -248,6 +260,7 @@ def find_program(
             "Ask your admin to set it up."
         )
     candidates, by_name, by_meaning = _search(index or get_search_index(settings), text, policy)
+    candidates, agents = with_agent_files(text, candidates, policy)
     with _write_transaction(settings.db_path) as conn:
         tx = _Tx(conn, request_id, now)
         round_number = state.find_rounds_used + 1
@@ -256,14 +269,16 @@ def find_program(
         tx.audit(
             "system",
             "enhance_search",
-            {"round": round_number, "by_name": by_name, "by_meaning": by_meaning},
+            {"round": round_number, "by_name": by_name, "by_meaning": by_meaning}
+            | ({"agents": agents} if agents else {}),
         )
-        tx.say("assistant", _found_message(candidates))
+        tx.say("assistant", _found_message(candidates, agents))
         new = state.model_copy(
             update={
                 "step": "e_pick" if candidates else "e_find",
                 "find_rounds_used": round_number,
                 "targets": [],
+                "agent_cards": agents,
             }
         )
         save_enhance_state(conn, new, base_revision, now)
@@ -375,6 +390,7 @@ def start_understand(
             client, pinned.rulebook.charter.purpose, request_id,
             _first_developer_text(settings, request_id), files,
             pinned.rulebook.policy.build_max_prompt_chars,
+            background_facts(settings, request_id),
         )
     except ConfigError as error:  # for example the work server is "not configured yet"
         drafted = AIResult(None, kind="unreachable", message=str(error))
@@ -687,8 +703,7 @@ def maybe_offer_switch(
     now = now or datetime.now(UTC)
     if _offer_history(settings, request_id) or (index is None and no_index_at_work(settings)):
         return None
-    text = "\n".join(m.text for m in list_messages(settings.db_path, request_id)
-                     if m.speaker == "developer")
+    text = _developer_text(settings, request_id)
     try:
         policy = _policy(settings, request_id)
         hits, _dropped = search_safely(
@@ -726,14 +741,19 @@ def switch_to_enhance(
     offered = with_catalog(
         Candidate(path=path, how_found="name", score=1.0, best_match=True), policy.capabilities
     )
+    candidates, agents = with_agent_files(
+        _developer_text(settings, request_id), [offered], policy
+    )
     with _write_transaction(settings.db_path) as conn:
         tx = _Tx(conn, request_id, now)
         tx.audit("developer", SWITCHED_EVENT, {"path": path})
         # Card 1's session would make start_understand refuse ("already started").
         delete_session(conn, request_id)
-        insert_candidates(conn, request_id, 1, [offered], now)
+        insert_candidates(conn, request_id, 1, candidates, now)
         tx.say("assistant", _found_message([offered]))
-        state = EnhanceState(request_id=request_id, step="e_pick", find_rounds_used=1)
+        state = EnhanceState(
+            request_id=request_id, step="e_pick", find_rounds_used=1, agent_cards=agents
+        )
         save_enhance_state(conn, state, 0, now)
     return _view(settings, request_id)
 
@@ -770,13 +790,16 @@ def _view(settings: Settings, request_id: str) -> EnhanceView:
         raise EnhanceError(f"Request {request_id} is not an Enhance request.")
     policy = _policy(settings, request_id)
     stale = state.step == "e_stale" and latest is not None
+    candidates = rounds[-1] if rounds else []
+    picking = state.step in FIND_STEPS and not state.targets
     return EnhanceView(
         request_id=request_id,
         kind=state.kind,
         step=state.step,
         label=step_label(state.step),
         revision=state.revision,
-        candidates=rounds[-1] if rounds else [],
+        candidates=candidates,
+        agent_cards=agent_cards(state.agent_cards, candidates, policy) if picking else [],
         targets=state.targets,
         capability_names=[item.name for item in policy.capabilities],
         searches_left=max(policy.enhance_find_max_rounds - state.find_rounds_used, 0),
@@ -807,9 +830,9 @@ def _search(
     return [with_catalog(c, policy.capabilities) for c in merged], len(by_name), len(by_meaning)
 
 
-def _found_message(candidates: list[Candidate]) -> str:
+def _found_message(candidates: list[Candidate], agents: list[str] | None = None) -> str:
     if not candidates:
-        return NO_CANDIDATES_TEXT
+        return NO_AGENT_FILE_TEXT.format(agent=agents[0]) if agents else NO_CANDIDATES_TEXT
     best = next((c for c in candidates if c.best_match), None)
     if best is None:
         return (
@@ -907,6 +930,12 @@ def _open_offer(settings: Settings, request_id: str, base_revision: int) -> str:
     events = [e for e in list_audit_events(settings.db_path, request_id)
               if e.event_type == OFFER_EVENT]
     return events[-1].details["path"]
+
+
+def _developer_text(settings: Settings, request_id: str) -> str:
+    """Everything he typed so far on this request."""
+    messages = list_messages(settings.db_path, request_id)
+    return "\n".join(m.text for m in messages if m.speaker == "developer")
 
 
 def _first_developer_text(settings: Settings, request_id: str) -> str:

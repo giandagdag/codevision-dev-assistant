@@ -7,7 +7,7 @@ from dash import html
 from dash_iconify import DashIconify
 
 from agents.da_admin_forms import capability_rows
-from agents.da_admin_index import read_health
+from agents.da_admin_index import index_dir, read_health
 from agents.da_admin_job import read_status, step_title
 from agents.da_admin_list import load_admin_list
 from agents.da_admin_modules import (
@@ -33,8 +33,10 @@ from agents.da_admin_starter import starter_at_work
 from agents.da_admin_tag_store import last_tagged, read_tags
 from agents.da_advice_decisions import card_id
 from agents.da_advice_suggestions import SUGGESTION_TITLE
+from agents.da_agent_items import count_agents
 from agents.da_capability_suggest_job import BUTTON as SUGGEST_BUTTON
 from configs.da_config import load_settings
+from layouts.da_admin_agents_view import agents_pane
 from layouts.da_admin_arch_bar import arch_report_bar
 from layouts.da_admin_card import admin_card
 from layouts.da_admin_catalog_meaning import CAP_MEANING_ID, SEARCH_PLACEHOLDER
@@ -51,6 +53,7 @@ from layouts.da_admin_common import (
 )
 from layouts.da_admin_job_bar import current_bar, locked
 from layouts.da_admin_queue_ids import (  # noqa: F401  (other modules import these from here)
+    CAT_PANE_AGENTS,
     CAT_PANE_CAPS,
     CAT_PANE_QUEUE,
     CAT_VIEW_ID,
@@ -87,6 +90,7 @@ from layouts.da_admin_queue_ids import (  # noqa: F401  (other modules import th
     QUEUE_NOTE_TYPE,
     QUEUE_PICK_TYPE,
     RQ_SEL_TYPE,
+    VIEW_AGENTS,
     VIEW_CAPS,
     VIEW_QUEUE,
     queue_button_id,
@@ -237,7 +241,7 @@ def catalog_view(
         [
             dmc.SegmentedControl(
                 id=CAT_VIEW_ID,
-                data=view_options(queue),
+                data=view_options(queue, count_agents(index_dir(), policy)),
                 value=view,
                 mb="sm",
             ),
@@ -258,6 +262,12 @@ def catalog_view(
                 id=CAT_PANE_QUEUE,
                 style=shown if view == VIEW_QUEUE else hidden,
             ),
+            # Fix G38: filled only when the view is open, like a tab since Fix G37
+            html.Div(
+                agents_pane(policy, paths) if view == VIEW_AGENTS else [],
+                id=CAT_PANE_AGENTS,
+                style=shown if view == VIEW_AGENTS else hidden,
+            ),
         ]
     )
 
@@ -273,8 +283,9 @@ def suggest_button(queue: dict, disabled: bool = False) -> list:
     return [locked("suggest", button, disabled)]
 
 
-def view_options(queue: dict) -> list[dict]:
-    """The two view buttons; the queue one carries the open count (the job watcher redraws it)."""
+def view_options(queue: dict, agents: int = 0) -> list[dict]:
+    """The three view buttons; the queue one carries the open count and the agents one (G38 B1) the
+    number of agents, on and off (the job watcher redraws both)."""
     open_cards = sum(
         len(queue.get(k, ()))
         for k in ("rows", "ai_cards", "suggestions", "also_cards", "advice_suggestions")
@@ -282,6 +293,7 @@ def view_options(queue: dict) -> list[dict]:
     return [
         {"value": VIEW_CAPS, "label": "Capabilities"},
         {"value": VIEW_QUEUE, "label": f"Review queue ({open_cards})"},
+        {"value": VIEW_AGENTS, "label": f"Agents ({agents})"},
     ]
 
 

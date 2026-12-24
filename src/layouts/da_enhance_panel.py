@@ -9,7 +9,9 @@ the display file for the "find the member" screen; it only says where each field
 import dash_mantine_components as dmc
 from dash import dcc
 
+from agents.da_agent_items import NO_DESCRIPTION
 from agents.da_approach_flow import HELP_BUTTON
+from agents.da_enhance_agents import AgentCard
 from agents.da_enhance_flow import OVERRIDE_LABELS, EnhanceView
 from agents.da_enhance_help import HELP_STATUS
 from agents.da_impact import LIMITS_LINE, summary_line
@@ -29,10 +31,16 @@ from web import da_web_components as parts
 
 NOT_IN_CATALOG = "Not in the catalog"
 BEST_MATCH = "Best match"
-FOUND_BY = {"name": "Name", "meaning": "Meaning", "name+meaning": "Name and meaning"}
+FOUND_BY = {
+    "name": "Name", "meaning": "Meaning", "name+meaning": "Name and meaning", "agent": "Agent",
+}  # fmt: skip
 FIND_STEP = 1  # the stepper position: Enhance starts where Understand does
 NO_CANDIDATES = "Nothing found yet. Type the program name or describe it."
 NO_ENHANCEMENT = "Appears once you describe the change"
+# Fix G38: the agent card
+ONLY_AGENT_FILES = "No single program matched. Tick the files below."
+AGENT_LIST_LINE = "The agent list can be changed later in the plan. A senior reviews it."  # C6
+NO_AGENT_FILES = "None of its files can be picked here."
 
 
 def render_enhance_workspace(view: EnhanceView, record: RequestRecord | None = None) -> list:
@@ -83,11 +91,17 @@ def pick_key(path: str, capability: str) -> str:
     return PICK_SEPARATOR.join((KEY_PICK, path, capability))
 
 
+def listed(candidates: list[Candidate]) -> list[Candidate]:
+    """What the search itself found, and the best match. A file that only came with an agent card
+    has its tick box and nothing else: an agent can bring many files (Fix G38)."""
+    return [item for item in candidates if item.how_found != "agent" or item.best_match]
+
+
 def enhance_buttons(view: EnhanceView) -> list[tuple[str, str]]:
     """The server-run buttons of the step, in the order they are drawn."""
     buttons: list[tuple[str, str]] = []
     if view.step == "e_pick" and not view.targets:
-        for item in view.candidates:
+        for item in listed(view.candidates):
             if item.capability:
                 buttons.append((pick_key(item.path, ""), f"Yes, that's it: {item.path}"))
                 continue
@@ -183,8 +197,13 @@ def enhance_context(view: EnhanceView) -> dict:
 def find_panel(view: EnhanceView) -> list:
     """Candidate table, confirmed programs, and the freshness banner when there is a result."""
     sections = [parts.panel_section("Programs found", [candidate_table(view.candidates)])]
-    if view.step == "e_pick" and not view.targets and len(view.candidates) > 1:
-        sections.append(multi_pick(view))
+    if view.step == "e_pick" and not view.targets:
+        # a card, or a file without a button of its own, needs the tick boxes also when it is alone
+        alone = len(view.candidates) == len(listed(view.candidates)) == 1
+        if view.agent_cards or not alone:
+            sections.append(multi_pick(view))
+    elif view.agent_cards:  # e_find: he named an agent, and it has no file he can pick
+        sections.append(parts.panel_section("Agent", [_agent_card(c) for c in view.agent_cards]))
     if view.targets:
         lines = [
             dmc.Text(
@@ -211,7 +230,12 @@ CAP_NONE_VALUE = "none"
 
 def multi_pick(view: EnhanceView):
     """Tick more than one program (D-C). The Best match starts ticked. A program not in the catalog
-    gets a capability dropdown. The engine checks the paths, the count and the picks (R12)."""
+    gets a capability dropdown. The engine checks the paths, the count and the picks (R12).
+
+    Fix G38: the files of an agent stand in its card. A file in two cards has two boxes with the
+    same value in one group, so they share one tick and it is sent once (C4)."""
+    in_cards = {item.path for card in view.agent_cards for item in card.files}
+    others = [item for item in view.candidates if item.path not in in_cards]
     ticked = [item.path for item in view.candidates if item.best_match]
     caps = [
         dmc.Select(
@@ -233,18 +257,50 @@ def multi_pick(view: EnhanceView):
                 id=PICK_GROUP_ID,
                 value=ticked,
                 children=dmc.Stack(
-                    [dmc.Checkbox(label=item.path, value=item.path) for item in view.candidates]
+                    [_agent_card(card) for card in view.agent_cards]
+                    + [dmc.Checkbox(label=item.path, value=item.path) for item in others]
                 ),
             ),
+            *([dmc.Text(AGENT_LIST_LINE, size="xs", c=da_styles.MUTED, mt="xs")]
+              if view.agent_cards else []),
             *caps,
             dmc.Button(PICK_CONFIRM_LABEL, id=PICK_CONFIRM_ID, variant="light", mt="xs"),
         ],
     )
 
 
+def _agent_card(card: AgentCard):
+    """One agent with its files (C2). Every file shows its own capability: the agent has none."""
+    boxes = [
+        dmc.Checkbox(
+            label=item.path, value=item.path, description=item.capability or NOT_IN_CATALOG,
+            styles={"label": {"wordBreak": "break-word"}},
+        )
+        for item in card.files
+    ]
+    status = dmc.Badge(
+        "On" if card.enabled else "Switched off", variant="light", tt="none",
+        color="green" if card.enabled else "orange",
+    )
+    return dmc.Paper(
+        dmc.Stack(
+            [
+                dmc.Group([dmc.Text(card.name, fw=600, size="sm"), status], gap="xs"),
+                dmc.Text(card.description or NO_DESCRIPTION, size="sm"),
+                *(boxes or [dmc.Text(NO_AGENT_FILES, size="sm", c=da_styles.MUTED)]),
+            ],
+            gap="xs",
+        ),
+        withBorder=True, p="sm", className="da-agent-card",
+    )  # fmt: skip
+
+
 def candidate_table(candidates: list[Candidate]):
     if not candidates:
         return dmc.Text(NO_CANDIDATES, c=da_styles.MUTED, size="sm")
+    candidates = listed(candidates)
+    if not candidates:
+        return dmc.Text(ONLY_AGENT_FILES, c=da_styles.MUTED, size="sm")
     head = dmc.TableThead(
         dmc.TableTr(
             [dmc.TableTh(name) for name in ("Program", "Found by", "Capability", "Named senior")]

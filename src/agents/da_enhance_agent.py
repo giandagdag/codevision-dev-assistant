@@ -4,7 +4,8 @@ da_safety_net_checks.py) decides what is used.
 
 What each call sees:
 - The today-draft: the charter purpose, what he asked, and the text of the functions found in his
-  chosen files. Never the chat.
+  chosen files. Never the chat. Since Fix G38 also names (never code) from the other files of the
+  same agent.
 - The safety net: the record, the in-scope function text (line-numbered), the names and signatures
   of the other functions, and the impact rows. Never the chat, never Discover snippets. This call is
   built apart from every criterion Tester call, which still sees no code (watch item W6).
@@ -167,13 +168,16 @@ def format_impact(rows: list[ImpactRow]) -> str:
 
 
 def build_today_prompt(
-    purpose: str, request_text: str, files: dict[str, str], limit: int
+    purpose: str, request_text: str, files: dict[str, str], limit: int, background: str = ""
 ) -> tuple[str, bool]:
-    """(prompt, names_only). Too big for the limit: only the function list goes (spec section 6)."""
-    values = {"purpose": purpose, "request": request_text, "code": format_functions(files)}
-    prompt = fill_template(TODAY_PROMPT, values)
-    if not prompt_too_big(prompt, limit):
-        return prompt, False
+    """(prompt, names_only). Too big for the limit: first the background goes (Fix G38: facts about
+    the agent's other files), then only the function list is sent (spec section 6)."""
+    values = {"purpose": purpose, "request": request_text, "code": format_functions(files),
+              "background": ""}  # fmt: skip
+    for extra in [f"\n\n{background}", ""] if background else [""]:
+        prompt = fill_template(TODAY_PROMPT, values | {"background": extra})
+        if not prompt_too_big(prompt, limit):
+            return prompt, False
     return fill_template(TODAY_PROMPT, values | {"code": format_function_list(files)}), True
 
 
@@ -230,11 +234,12 @@ def draft_today(
     request_text: str,
     files: dict[str, str],
     limit: int,
+    background: str = "",
 ) -> AIResult:
     """One today-draft call (retry once with a note). `value` is a TodayDraft whose guess holds
     only symbols that exist in the files. `message` carries NAMES_ONLY_NOTE when the draft is
     from names only. Two unusable replies give kind `bad_reply`: the box is left empty."""
-    prompt, names_only = build_today_prompt(purpose, request_text, files, limit)
+    prompt, names_only = build_today_prompt(purpose, request_text, files, limit, background)
     known = [piece.symbol for piece in _symbol_pieces(files)]
 
     def check(text: str):

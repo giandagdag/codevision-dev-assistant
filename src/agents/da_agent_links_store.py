@@ -61,7 +61,7 @@ def make_links(texts: dict[str, str], policy: Policy) -> dict:
     except Exception as error:  # S3: a problem here never fails the rebuild
         logger.warning("Agent links failed: %s", type(error).__name__)
         return no_links(policy, f"they could not be read ({type(error).__name__})")
-    return {"version": 1, "fingerprint": card_fingerprint(policy), "line": _line(found), **found}
+    return {"version": 2, "fingerprint": card_fingerprint(policy), "line": _line(found), **found}
 
 
 def _why_not(texts: dict[str, str], policy: Policy) -> str:
@@ -81,7 +81,7 @@ def _why_not(texts: dict[str, str], policy: Policy) -> str:
 
 def no_links(policy: Policy, reason: str) -> dict:
     return {
-        "version": 1, "fingerprint": card_fingerprint(policy), "line": none_line(reason),
+        "version": 2, "fingerprint": card_fingerprint(policy), "line": none_line(reason),
         "agents": {}, "files": {}, "links": [], "not_clear": 0, "differences": [],
     }  # fmt: skip
 

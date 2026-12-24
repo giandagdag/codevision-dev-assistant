@@ -104,6 +104,8 @@ class ApproachContext:
     net_cases: list[SafetyCase] = field(default_factory=list)
     # Phase 10: guidance a senior sent, handed over once (da_guidance.py). Plain text only.
     senior_guidance: str = ""
+    # Fix G38: names (never code) from the agent's files he did not tick (da_enhance_agents.py).
+    background: str = ""
 
 
 @dataclass(frozen=True)
@@ -303,6 +305,8 @@ def format_enhance(context: ApproachContext) -> str:
             "must still pass"
         )
         lines.append(f"- Safety-net test {case.id}: {case.today_behaviour} [{change}]")
+    if context.background:
+        lines += ["", context.background]
     lines.append("")
     return "\n".join(lines)
 

@@ -51,6 +51,7 @@ from agents.da_approach_placement import resolved_placements, where_line
 from agents.da_approach_questions import approach_questions, card_answers, question_key
 from agents.da_approach_reasons import REJECTED_FOOTER, kept_problems
 from agents.da_discover_flow import INDEX_NOW_AVAILABLE_LINE, search_again_offered
+from agents.da_enhance_agents import background_facts
 from agents.da_error_text import how_errors_are_reported
 from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_flow import request_triggers
@@ -1435,7 +1436,12 @@ def _generate(
         return ApproachResult(None, settings.llm_provider, "", 0, [str(error)], str(error))
     # Phase 10: a senior's guidance goes into this one call, then it is marked used.
     note = take_guidance(settings.db_path, context.record.request_id, USED_APPROACH)
-    return generate_approach(client, call, replace(context, senior_guidance=note))
+    known = "" if context.record.kind == "new" else (
+        background_facts(settings, context.record.request_id)
+    )
+    return generate_approach(
+        client, call, replace(context, senior_guidance=note, background=known)
+    )
 
 
 def _tester_client(
