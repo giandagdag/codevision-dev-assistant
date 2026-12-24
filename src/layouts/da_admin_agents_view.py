@@ -8,15 +8,13 @@ import dash_mantine_components as dmc
 from dash import html
 
 from agents.da_admin_index import index_dir
-from agents.da_agent_items import AgentFile, AgentRow, agent_items, agent_rows, search_rows
-from agents.da_agent_links_store import shown_links
+from agents.da_agent_items import AgentFile, AgentRow, agent_rows, agents_state, search_rows
 from layouts.da_admin_card import admin_card
 from layouts.da_admin_queue_ids import AGENT_LIST_ID, AGENT_SEARCH_ID
 from pydantic_classes.da_rulebook_models import Policy
 from styles import da_admin_styles as admin_styles
 from styles import da_styles
 
-REBUILD_LINE = "Rebuild the index to see your agents."
 SEARCH_PLACEHOLDER = "Search an agent by name or description"
 NO_MATCH = "No agent matches."
 NO_WORKFLOW = "Workflow file not found"
@@ -27,26 +25,25 @@ UNASSIGNED = "Unassigned"
 def agents_pane(policy: Policy, paths: list[str], search: str | None = "") -> list:
     """What the view holds: one line when there is no list yet (B6), else the search box and the
     rows. `search` keeps the typed text when the view is drawn again."""
-    rows = _rows(policy, paths)
-    if not rows:
-        return [dmc.Text(REBUILD_LINE, size="sm")]
+    line, data = agents_state(index_dir(), policy)
+    if data is None:
+        return [dmc.Text(line, size="sm")]
+    rows = agent_rows(data, policy.capabilities, paths)
     box = dmc.TextInput(
         id=AGENT_SEARCH_ID, placeholder=SEARCH_PLACEHOLDER, value=search or "", size="xs", w=380,
         debounce=300, mb="xs",
     )
     listed = html.Div(agents_list(rows, search), id=AGENT_LIST_ID)
-    return [admin_card("Agents", html.Div([box, listed]), "🤖", count=len(rows))]
+    above = [dmc.Text(line, size="sm", mb="xs")] if line else []  # the card changed (B6)
+    return [admin_card("Agents", html.Div([*above, box, listed]), "🤖", count=len(rows))]
 
 
 def agents_found(policy: Policy, paths: list[str], search: str | None):
     """Only the rows, for the search box: the box itself is not drawn again while he types."""
-    return agents_list(_rows(policy, paths), search)
-
-
-def _rows(policy: Policy, paths: list[str]) -> list[AgentRow]:
-    data, _note = shown_links(index_dir(), policy)
-    items = agent_items(data)
-    return agent_rows(data, items, policy.capabilities, paths) if items else []
+    line, data = agents_state(index_dir(), policy)
+    if data is None:  # the list went away while the view was open
+        return dmc.Text(line, size="sm")
+    return agents_list(agent_rows(data, policy.capabilities, paths), search)
 
 
 def agents_list(rows: list[AgentRow], search: str | None = ""):
@@ -77,7 +74,10 @@ def _head(row: AgentRow):
         dmc.Text(f"Reads: {', '.join(row.reads) or 'none'}", size="sm"),
         dmc.Text(f"Read by: {', '.join(row.read_by) or 'none'}", size="sm"),
     ]
-    return html.Div(cells, style=admin_styles.AGENT_ROW)
+    # B4: a warning stands in the row itself, so it is seen without opening the row
+    warnings = [dmc.Text(f"⚠ {text}", size="xs", c=admin_styles.AMBER, mt=4)
+                for text in row.warnings]  # fmt: skip
+    return html.Div([html.Div(cells, style=admin_styles.AGENT_ROW), *warnings])
 
 
 def _body(row: AgentRow):
@@ -90,6 +90,7 @@ def _body(row: AgentRow):
             _part("Step files", [_file(file) for file in row.steps]),
             _part("Links", [dmc.Text(line, size="xs", style=admin_styles.AGENT_LINE)
                             for line in row.links]),
+            *[dmc.Text(text, size="xs", c=da_styles.MUTED) for text in row.notes],
         ],
         gap="xs",
     )  # fmt: skip

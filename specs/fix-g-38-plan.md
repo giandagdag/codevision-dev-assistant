@@ -201,3 +201,16 @@ Callers: none, no source change.
 - **Step 1, full batches on fd4eb29 (24 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed; `g[0-2]*` 817 passed; `g[!0-2]*` with `[h-q]*` 1167 passed, 1 skipped;
   `[r-s]*` 1107 passed (the smoke check tests are in it); `[t-z]*` with `test_d[!a]*` 741 passed. Total: 6563 passed, 2 skipped, 2 xpassed, 0 failed (13 more, the new tests). One browser test was flaky and passed on
   its retry: `test_da_double_click_browser.py::test_a_second_click_while_the_first_still_runs_does_nothing` (the developer page, not touched here).
+- **Step 2 checks:** new `tests/test_da_g38_agents_view.py` (B1 to B3, B5, B7, T2, T4, G38-6), 10 tests, and two new rows in `test_da_g29_admin_gates.py` (T4). New behaviour, so there is no red-first run. All passed in the
+  first run, with the pins of step 1 and the catalog tests around them (145 passed together). Ruff clean.
+- **Step 2, two files that were not on the touch list.** `src/styles/da_admin_styles.py`: the widths of the row, because Admin styles live only there. `tests/test_da_admin_card.py`: this old test lists the panes of the
+  catalog tab by name, and spec Part 2 (B1) adds a third one, so it got one line for the new pane. Nothing it checked before is checked less.
+- **Step 2, how it was built where the plan left room.** (1) The search also looks in the description. (2) An agent that is off has "(Switched off)" behind its name in the "Reads" and "Read by" lists, as on the
+  impact card. (3) A link without a clear field shows its file and line too. (4) "Writes: ... (not every write is clear)" stands behind a file whose writes G31 could not read fully.
+- **Step 2, full batches on 4f93ac5 (24 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed; `g[0-2]*` 819 passed; `g[!0-2]*` with `[h-q]*` 1177 passed, 1 skipped;
+  `[r-s]*` 1107 passed (the smoke check tests are in it); `[t-z]*` with `test_d[!a]*` 741 passed. Total: 6575 passed, 2 skipped, 2 xpassed, 0 failed (12 more, the new tests). One browser test was flaky and passed on
+  its retry: `test_da_refine_e2e.py::test_8_42_his_edit_survives_a_bug_lane_rebuild_in_a_real_browser` (Refine, not touched here).
+- **Step 3 checks:** 9 more tests in `tests/test_da_g38_agents_view.py` (B4, every line of B6, the count after a job, G38-2, G38-3) and new `tests/test_da_g38_agents_browser.py` (T10), 4 tests at 1366 px without
+  a console error. The first run had 1 failure, in a test of step 2: it compared the whole row of ANSWER_WRITER, and that demo agent now rightly shows a warning. The test now expects it. A picture at 1366 px was looked at too:
+  nothing overlaps. Ruff clean.
+- **Step 3, how it was built where the plan left room.** The view is drawn again after a job by the same callback that fills it at the open. It closes an opened row then, because the rows may be other ones.

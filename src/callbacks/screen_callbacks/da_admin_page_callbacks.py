@@ -1888,12 +1888,15 @@ def _register_review(app) -> None:
     @app.callback(
         Output(CAT_PANE_AGENTS, "children"),
         Input(CAT_VIEW_ID, "value"),
+        Input(DATA_VERSION_ID, "data"),  # a job ended: the open view is drawn again
         State(AGENT_SEARCH_ID, "value", allow_optional=True),  # not there before the first open
         prevent_initial_call=True,
     )
-    def on_agents_open(view, search):
-        if view != VIEW_AGENTS:
+    def on_agents_open(view, data, search):
+        if view != VIEW_AGENTS:  # not open: it is read fresh at the next open
             raise PreventUpdate
+        if ctx.triggered_id == DATA_VERSION_ID:
+            _only_after_a_job(data)
         return agents_view(get_admin_settings(), search)
 
     @app.callback(

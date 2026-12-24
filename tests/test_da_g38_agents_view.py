@@ -87,7 +87,8 @@ def test_t2_b2_one_row_per_agent_sorted_by_name(settings):
     assert list(rows) == ["ANSWER_WRITER", "OLD_FAULTY", "RATE_CHECK", "RATE_LOOKUP"]
     heads = {name: head_and_body(row)[0] for name, row in rows.items()}
     assert heads["ANSWER_WRITER"] == (
-        "ANSWER_WRITER | Switched off | 3 files | Reads: RATE_LOOKUP | Read by: none")
+        "ANSWER_WRITER | Switched off | 3 files | Reads: RATE_LOOKUP | Read by: none | "
+        "⚠ Reads RATE_LOOKUP, but the agent list does not name it.")
     assert heads["RATE_LOOKUP"] == (
         "RATE_LOOKUP | On | 2 files | Reads: none | "
         "Read by: ANSWER_WRITER (Switched off), RATE_CHECK")
@@ -154,6 +155,96 @@ def test_g38_6_opening_and_searching_change_nothing(settings):
     page.agents_search(settings, "rate")
 
     assert (get_active_version(settings.db_path), read_tags()) == before
+
+
+# --- B4: the code and the agent list disagree ---
+
+
+def test_t2_b4_a_warning_shows_in_the_row_and_a_note_only_when_it_is_open(settings):
+    rebuild(settings)  # RATE_CHECK reads RATE_LOOKUP, and the list names ANSWER_WRITER
+    head, body = head_and_body(rows_of(page.agents_view(settings, None))["RATE_CHECK"])
+
+    assert "⚠ Reads RATE_LOOKUP, but the agent list does not name it." in head
+    note = ("The list names ANSWER_WRITER, but no read was found. It may only set the running "
+            "order.")
+    assert note in body and note not in head
+
+
+def test_g38_2_no_warning_when_they_agree(settings, entries):
+    entries["RATE_CHECK"]["needs"] = ["RATE_LOOKUP"]
+    rebuild(settings)
+    head, body = head_and_body(rows_of(page.agents_view(settings, None))["RATE_CHECK"])
+
+    assert "⚠" not in head and "The list names" not in body
+
+
+# --- B6: one line and nothing else ---
+
+
+def only_line(settings) -> str:
+    """The one text of the view. The button then counts 0 and there is no search box."""
+    content = page.admin_content(settings, ADMIN_PATH, VIEW_ADDRESS)
+    assert buttons(content)[2] == "Agents (0)" and len(components(pane(content), "Text")) == 1
+    assert by_id(content, "adm-agent-search") is None
+    return all_text(pane(content))
+
+
+def test_g38_3_the_standard_is_off(settings):
+    rebuild(settings)
+    save_policy(settings, agent_standard_on=False)
+
+    assert only_line(settings) == "Fill in the Agent standard card, then rebuild the index."
+
+
+def test_t2_b6_the_card_is_on_but_there_is_no_data_yet(settings):
+    assert only_line(settings) == "Rebuild the index to see your agents."
+
+
+def test_t2_b6_an_index_that_was_built_while_the_standard_was_off(settings):
+    save_policy(settings, agent_standard_on=False)
+    rebuild(settings)
+    save_policy(settings, agent_standard_on=True)
+
+    assert only_line(settings) == "Rebuild the index to see your agents."
+
+
+def test_t2_b6_a_links_file_made_by_g31(settings):
+    data = make_links(demo_texts(), policy_of(settings))
+    for agent in data["agents"].values():
+        del agent["description"], agent["needs"]
+    index_dir().mkdir()
+    save_links(data, index_dir())
+
+    assert only_line(settings) == "Rebuild the index to see your agents."
+
+
+def test_t2_b6_a_list_that_cannot_be_read_gives_the_reason(settings, monkeypatch):
+    def broken(_text):
+        raise da_agent_yaml.YamlLoadError("bad", 3)
+
+    monkeypatch.setattr(da_agent_yaml, "load_yaml_text", broken)
+    rebuild(settings)
+
+    assert only_line(settings) == "Agent links: none, the agent list is not valid YAML"
+
+
+def test_t2_b6_after_a_change_of_the_card_the_last_list_stays_under_the_line(settings):
+    rebuild(settings)
+    save_policy(settings, agent_required_fields=["module"])
+    content = page.admin_content(settings, ADMIN_PATH, VIEW_ADDRESS)
+
+    line = "The Agent standard card changed. Rebuild the index to refresh agent links."
+    assert line in all_text(pane(content)) and len(rows_of(pane(content))) == 4
+    assert buttons(content)[2] == "Agents (4)"
+
+
+def test_the_count_is_new_after_a_job(settings):
+    rebuild(settings)
+
+    *_lists, options = page.redraw_catalog_after_job(
+        settings, {"n": 1, "running": False}, "", False, (None,) * 6)
+
+    assert [o["label"] for o in options] == ["Capabilities", "Review queue (0)", "Agents (4)"]
 
 
 # --- B7 and T4 ---
