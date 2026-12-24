@@ -5,7 +5,13 @@ is only a group on top of its files: each file keeps its own capability (Q4). AS
 application is a list of members, and one member can be on two lists.
 """
 
+import re
 from dataclasses import dataclass, field
+from pathlib import Path
+
+from agents.da_agent_links_store import agent_text, reader_line, shown_links, source_path
+from agents.da_enhance_checks import lookup_capability
+from pydantic_classes.da_rulebook_models import Policy
 
 
 @dataclass(frozen=True)
@@ -40,3 +46,78 @@ def _item(name: str, data: dict) -> AgentItem:
         workflow=next((p for p in mine if data["files"][p]["workflow"]), ""),
         steps=[p for p in mine if not data["files"][p]["workflow"]],
     )
+
+
+# --- the Agents view of the Capability catalog (Part 2) ---------------------------------------
+
+
+@dataclass(frozen=True)
+class AgentFile:
+    path: str  # as it stands in the index
+    capability: str  # "" = Unassigned
+    fields: list[str]
+    clear: bool  # False = not every field it writes could be read
+
+
+@dataclass(frozen=True)
+class AgentRow:
+    item: AgentItem
+    workflow: AgentFile | None
+    steps: list[AgentFile]
+    reads: list[str]  # other agents, with "(Switched off)" when they are
+    read_by: list[str]
+    links: list[str]  # one sentence each, with field, file and line
+
+
+def count_agents(directory: Path, policy: Policy) -> int:
+    """The N of "Agents (N)": every agent of the list, on and off. 0 when there is no list."""
+    return len(agent_items(shown_links(directory, policy)[0]) or {})
+
+
+def agent_rows(
+    data: dict, items: dict[str, AgentItem], capabilities: list, paths: list[str]
+) -> list[AgentRow]:
+    """One row per agent, by name (B2, B3). `paths` is every path of the index: the catalog patterns
+    are matched on those, as everywhere else. Nothing is saved."""
+    in_index = {source_path(path): path for path in paths}
+
+    def file_of(path: str, agent: str) -> AgentFile:
+        shown, saved = in_index.get(path, path), data["files"][path]
+        found = lookup_capability(shown, capabilities)
+        return AgentFile(shown, found.name if found else "", saved["writes"].get(agent, []),
+                         saved["clear"])  # fmt: skip
+
+    rows = []
+    for name, item in items.items():
+        reads = [x for x in data["links"] if x["reader"] == name]
+        read_by = [x for x in data["links"] if x["writer"] == name]
+        rows.append(AgentRow(
+            item,
+            file_of(item.workflow, name) if item.workflow else None,
+            [file_of(path, name) for path in item.steps],
+            _names(data, reads, "writer"), _names(data, read_by, "reader"),
+            [_link_text(data, link) for link in [*reads, *read_by]],
+        ))  # fmt: skip
+    return rows
+
+
+def _names(data: dict, links: list[dict], side: str) -> list[str]:
+    return [agent_text(data, name) for name in sorted({x[side] for x in links})]
+
+
+def _link_text(data: dict, link: dict) -> str:
+    text = reader_line(data, link)
+    # that sentence leaves the place out when the field is not clear; here it always shows (B3)
+    return text if link["field"] else f"{text} ({link['file']}, line {link['line']})"
+
+
+def search_rows(rows: list[AgentRow], search: str) -> list[AgentRow]:
+    """The rows whose name or description holds the text. Capitals, spaces and underscores do not
+    matter."""
+    wanted = _plain(search)
+    return [r for r in rows if wanted in _plain(r.item.name) or wanted in _plain(
+        r.item.description)]
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[\s_]+", "", text).lower()

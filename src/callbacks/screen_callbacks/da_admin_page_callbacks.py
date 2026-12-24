@@ -95,6 +95,7 @@ from agents.da_admin_timing import part, tab_log
 from agents.da_admin_watch import watch_step
 from agents.da_advice_decisions import accept_suggestion, dismiss_suggestion, key_of
 from agents.da_advice_suggestions import suggested_rules
+from agents.da_agent_items import count_agents
 from agents.da_capability_suggest_job import offer_for, start_suggest
 from agents.da_code_graph import load_graph
 from agents.da_code_impact_graph import with_catalog_tags
@@ -132,6 +133,7 @@ from layouts.da_admin_address import (
     TABS_TO_ADDRESS_JS,
     tab_and_view,
 )
+from layouts.da_admin_agents_view import agents_found, agents_pane
 from layouts.da_admin_builds_panel import BUILD_USE_BTN
 from layouts.da_admin_catalog_meaning import (
     CAP_MEANING_ID,
@@ -315,10 +317,13 @@ from layouts.da_admin_page import (
     tab_content,
 )
 from layouts.da_admin_queue_ids import (
+    AGENT_LIST_ID,
+    AGENT_SEARCH_ID,
     BULK_APPROVE,
     BULK_ASSIGN,
     BULK_PICK_UID,
     BULK_REJECT,
+    CAT_PANE_AGENTS,
     CAT_PANE_CAPS,
     CAT_PANE_QUEUE,
     CAT_VIEW_ID,
@@ -336,6 +341,7 @@ from layouts.da_admin_queue_ids import (
     RQ_SEL_TYPE,
     RQ_SORT_ID,
     RQ_SOURCE_ID,
+    VIEW_AGENTS,
     VIEW_CAPS,
     VIEW_QUEUE,
     queue_button_id,
@@ -1520,6 +1526,22 @@ def catalog_search(settings: Settings, search: str | None, missing_backup: bool 
     return table, meaning_results(hits, message)
 
 
+def agents_view(settings: Settings, search: str | None):
+    """Fix G38: the Agents view, read fresh from the agent links file. Admins only (Q11)."""
+    if not admin_or_refuse(settings, "agents_view"):
+        raise PreventUpdate
+    policy = get_active_version(settings.db_path).rulebook.policy
+    return agents_pane(policy, module_paths(policy.index_folder_scope), search)
+
+
+def agents_search(settings: Settings, search: str | None):
+    """The rows of the Agents view for the text in its search box."""
+    if not admin_or_refuse(settings, "agents_search"):
+        raise PreventUpdate
+    policy = get_active_version(settings.db_path).rulebook.policy
+    return agents_found(policy, module_paths(policy.index_folder_scope), search)
+
+
 def catalog_for_module(settings: Settings, path: str):
     """A clicked result: the table shows only the capability that holds this module."""
     if not admin_or_refuse(settings, "catalog_for_module"):
@@ -1854,12 +1876,33 @@ def _register_review(app) -> None:
     @app.callback(
         Output(CAT_PANE_CAPS, "style"),
         Output(CAT_PANE_QUEUE, "style"),
+        Output(CAT_PANE_AGENTS, "style"),
         Input(CAT_VIEW_ID, "value"),
         prevent_initial_call=True,
     )
     def on_view_switch(view):
         hidden = {"display": "none"}
-        return ({}, hidden) if view == VIEW_CAPS else (hidden, {})
+        return [{} if view == name else hidden for name in (VIEW_CAPS, VIEW_QUEUE, VIEW_AGENTS)]
+
+    # Fix G38: the Agents view is filled when it opens, so opening the tab does not wait for it.
+    @app.callback(
+        Output(CAT_PANE_AGENTS, "children"),
+        Input(CAT_VIEW_ID, "value"),
+        State(AGENT_SEARCH_ID, "value", allow_optional=True),  # not there before the first open
+        prevent_initial_call=True,
+    )
+    def on_agents_open(view, search):
+        if view != VIEW_AGENTS:
+            raise PreventUpdate
+        return agents_view(get_admin_settings(), search)
+
+    @app.callback(
+        Output(AGENT_LIST_ID, "children"),
+        Input(AGENT_SEARCH_ID, "value"),
+        prevent_initial_call=True,
+    )
+    def on_agent_search(search):
+        return agents_search(get_admin_settings(), search)
 
     @app.callback(
         Output(CAT_VIEW_ID, "value"),
@@ -1967,7 +2010,8 @@ def redraw_catalog_after_job(
     items, shown, total = review_items(
         queue, _capability_names(settings), False, filter_from_values(*rq_values), []
     )
-    return caps, items or empty_list(), count_line(shown, total), view_options(queue)
+    agents = count_agents(index_dir(), get_active_version(settings.db_path).rulebook.policy)
+    return caps, items or empty_list(), count_line(shown, total), view_options(queue, agents)
 
 
 def _waiting_tabs(ids: list) -> list[str]:

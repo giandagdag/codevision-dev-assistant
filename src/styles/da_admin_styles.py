@@ -95,6 +95,10 @@ REVIEW_ROW = {"padding": "6px 0", "borderBottom": "1px solid #E3E7EE"}
 REVIEW_PATH = {"fontFamily": "monospace", "fontSize": "13px", "overflowWrap": "anywhere"}
 REVIEW_SUMMARY = {"fontSize": "13px", "whiteSpace": "nowrap", "overflow": "hidden",
                   "textOverflow": "ellipsis", "color": "#5B6475"}
+# Fix G38, the Agents view: name, on or off, files, reads, read by. Long names wrap in their cell.
+AGENT_ROW = {"display": "grid", "gap": "12px", "alignItems": "center", "overflowWrap": "anywhere",
+             "gridTemplateColumns": "minmax(0, 3fr) 110px 70px minmax(0, 4fr) minmax(0, 4fr)"}
+AGENT_LINE = {"overflowWrap": "anywhere"}
 CARD_STACK ={"display": "flex", "flexDirection": "column", "gap": "16px", "minWidth": 0}
 
 

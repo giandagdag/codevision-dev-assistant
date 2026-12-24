@@ -12,12 +12,12 @@ from layouts.da_admin_common import (
     TAB_OVERVIEW,
     TAB_REPO,
 )
-from layouts.da_admin_queue_ids import VIEW_CAPS, VIEW_QUEUE
+from layouts.da_admin_queue_ids import VIEW_AGENTS, VIEW_CAPS, VIEW_QUEUE
 
 # address key -> the id the page uses inside (the two that differ from the key)
 _RENAMED = {TAB_REPO: "repository", TAB_CAPABILITY: "catalog"}
 TAB_KEYS = {_RENAMED.get(tab, tab): tab for tab, _, _ in ADMIN_TABS}
-VIEW_KEYS = {"capabilities": VIEW_CAPS, "queue": VIEW_QUEUE}
+VIEW_KEYS = {"capabilities": VIEW_CAPS, "queue": VIEW_QUEUE, "agents": VIEW_AGENTS}
 
 
 def tab_and_view(search: str | None) -> tuple[str, str | None]:

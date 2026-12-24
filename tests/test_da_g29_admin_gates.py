@@ -64,6 +64,8 @@ def calls(s):
         "page.filtered_catalog": lambda: page.filtered_catalog(s, "", False),
         "page.catalog_search": lambda: page.catalog_search(s, "", False),
         "page.catalog_for_module": lambda: page.catalog_for_module(s, "a/b"),
+        "page.agents_view": lambda: page.agents_view(s, ""),
+        "page.agents_search": lambda: page.agents_search(s, "rate"),
         "page.pick_rule": lambda: page.pick_rule(s, "R1"),
         "page.open_coding_edit": lambda: page.open_coding_edit(s),
         "page.codes_for_modules": lambda: page.codes_for_modules(s, [], []),

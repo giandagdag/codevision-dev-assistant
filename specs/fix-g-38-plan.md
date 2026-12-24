@@ -194,3 +194,10 @@ Callers: none, no source change.
   Z1 stand above. FYI: a test for G38-6, the refusal tests move to step 2, the place of the capability dropdowns (choice 21), and "best matches" in plural (choice 10).
 - **Plan review round 2: APPROVED, 0 Must fix, 1 Should fix, 4 FYI.** All taken: a missing or damaged piece list means today's Enhance, with tests (choice 20); neutral words when no file can be picked
   (choice 14); what happens after a rebuild (choice 22); the other makers of `EnhanceState`; the second card without ticks is named under Known limits.
+- **Step 1 checks:** `tests/test_da_g38_pins.py` (T3, T9), 4 tests, green on the untouched source before any source line changed. New `tests/test_da_g38_items.py` (T1, A1 to A3), 9 tests. New
+  behaviour, so there is no red-first run. With the G31 files around it: 190 passed. Ruff clean.
+- **Step 1, how it was built where the plan left room.** A file is under an agent when G31 saved that agent for the file; the rule of A2 (the workflow imports the step file) is applied there. The descriptions
+  are kept on one line. The demo entries of G38 stand in `tests/da_g31_demo.py`.
+- **Step 1, full batches on fd4eb29 (24 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed; `g[0-2]*` 817 passed; `g[!0-2]*` with `[h-q]*` 1167 passed, 1 skipped;
+  `[r-s]*` 1107 passed (the smoke check tests are in it); `[t-z]*` with `test_d[!a]*` 741 passed. Total: 6563 passed, 2 skipped, 2 xpassed, 0 failed (13 more, the new tests). One browser test was flaky and passed on
+  its retry: `test_da_double_click_browser.py::test_a_second_click_while_the_first_still_runs_does_nothing` (the developer page, not touched here).
