@@ -331,3 +331,15 @@ known text of the file, `da_build_loop.py:436-442`), the round's result and the 
   renamed agent does not hide a reader. (3) The W3 line shows only when another agent reads the field, because it stands in the place of the "gone" line.
   (4) "Switched off" stands behind the name of a reader that is off (Q5). (5) A lost field counts by the agent name in the code, so a step
   file that no workflow imports any more still counts as a writer. (6) The warning stands at the first file that wrote the field before.
+- **Step 7, full batches on 5a51bff (24 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1067 passed, 2 xpassed, 1 failed (see the next
+  line); `g[0-2]*` 817 passed; `g[!0-2]*` with `[h-q]*` 1128 passed, 1 skipped; `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed.
+  Total: 6523 passed, 1 failed, 2 skipped, 2 xpassed. Ruff clean, smoke check passed.
+- **Step 7, the one failure:** `test_da_fake_onprem_server.py::test_wrong_key_gives_the_plain_401_message`. The client made one extra try
+  (`assert [2] == []`). The pretend AI server on this computer sent 401 both times, so the first answer probably got lost on the way; that is not
+  proven, because the client does not log the kind of error. This branch changes neither the client nor that server, and the test passed in every
+  earlier run of this batch in this plan. The whole file run again: 23 passed. So it is a flaky test. Parked item G31-c.
+- **Step 7, screenshots** (made-up data, 1366 px wide): `docs/g31-impact-card-1366.png`, `docs/g31-map-agent-links-1366.png`,
+  `docs/g31-map-hover-card-1366.png`. They were taken once by a file that is not in git, so a test run does not write over them. The PDF page with the new
+  column was looked at too: all ten columns fit.
+- **Step 7, denylist:** `logs/arch_denylist.txt` is not on this machine, so those two tests skip. Instead the new files were searched for
+  names in capitals: only the made-up Harbour agents and the names of our own constants are there.
