@@ -301,6 +301,8 @@ def _other_write(node: ast.AST, scope: _Scope, keys: set[str], known: set[int]) 
         return node.arg in keys
     if isinstance(node, ast.Subscript) and not isinstance(node.ctx, ast.Load):
         return _is_result(node, scope, keys)
+    if isinstance(node, ast.AugAssign):  # out |= {...} changes the dictionary itself
+        return isinstance(node.op, ast.BitOr) and _is_result(node.target, scope, keys)
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
         return node.func.attr in _CHANGERS and (  # state.setdefault("step_results", {})
             any(_text(value) in keys for value in node.args[:1])
@@ -309,11 +311,13 @@ def _other_write(node: ast.AST, scope: _Scope, keys: set[str], known: set[int]) 
 
 
 def _is_result(
-    node: ast.expr, scope: _Scope, keys: set[str], seen: frozenset[str] = frozenset()
+    node: ast.expr, scope: _Scope, keys: set[str], seen: set[str] | None = None
 ) -> bool:
     """The dictionary that is changed is, or may be, (a part of) a result key, or holds one. Only
     its own chain and every value it can come from count (`a or {}`, `a if b else c`, each value of
-    a local name). A result that was only read to fill it does not."""
+    a local name). A result that was only read to fill it does not. `seen` is one set for the whole
+    search, so each name is followed once."""
+    seen = set() if seen is None else seen
     node, steps = _chain(node)
     if any(_text(step) in keys for step in steps):
         return True
@@ -327,18 +331,23 @@ def _is_result(
     elif isinstance(node, ast.NamedExpr):
         sources = [node.value]
     elif isinstance(node, ast.Name) and node.id not in seen:
-        sources, seen = _values_of(node.id, scope), seen | {node.id}
+        seen.add(node.id)
+        sources = _values_of(node.id, scope)
     return any(_is_result(source, scope, keys, seen) for source in sources)
 
 
 def _values_of(name: str, scope: _Scope) -> list[ast.expr]:
-    """Every value a local name is set to with `=` or `:=`."""
+    """Every value a local name is set to with `=` or `:=`, also in `a, b = x, y`."""
     found = []
     for node in scope.nodes:
         if isinstance(node, ast.Assign | ast.AnnAssign | ast.NamedExpr) and node.value is not None:
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            if any(isinstance(t, ast.Name) and t.id == name for t in targets):
-                found.append(node.value)
+            pairs = [(target, node.value) for target in targets]
+            for target, value in pairs:  # grows while a tuple is taken apart
+                if isinstance(target, ast.Name) and target.id == name:
+                    found.append(value)
+                elif isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple):
+                    pairs += zip(target.elts, value.elts, strict=False)
     return found
 
 

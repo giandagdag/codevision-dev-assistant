@@ -364,5 +364,12 @@ known text of the file, `da_build_loop.py:436-442`), the round's result and the 
     workflow cannot be read here are now always added, not only when no agent was found.
   - FYI: a result changed through a copy or a loop variable is not followed (known limit). The batches on the last commit follow after round 3.
   - Green after the fixes: 174 passed in the seven G31 files without a browser. Ruff clean.
+- **Code review round 3 (the last): FAIL, 1 Must fix that is missing evidence and not a code fault, 2 Should fix, 1 FYI.** Z5 question: nothing broke.
+  - Must fix: the full batches had not run on the last code. They run on the commit with the two fixes below; the counts follow under this point. The reviewer
+    wrote that this needs no new review round when they are green.
+  - Should fix, both done after the last round, so no reviewer has read these lines. Red first: 3 failed, 75 passed. (1) `_is_result` walked a
+    name again on every path, so the time doubled per line of a long chain (33.8 seconds at 16 names). One set for the whole search
+    now follows each name once. (2) `out |= {...}` and `a, out = 1, state["step_results"]` now count as a write. Green: 129 passed. Ruff clean.
+  - FYI: a name that first held a result and later another dictionary counts as "not clear". That is the safe side.
 - **Step 7, denylist:** `logs/arch_denylist.txt` is not on this machine, so those two tests skip. Instead the new files were searched for
   names in capitals: only the made-up Harbour agents and the names of our own constants are there.

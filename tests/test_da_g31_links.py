@@ -4,6 +4,7 @@ import ast
 
 import pytest
 
+from agents import da_agent_links
 from agents.da_agent_links import NOT_LISTED, NOT_READ, Read, file_reads, file_writes, read_links
 from tests.da_g31_demo import DEMO, ENTRIES
 
@@ -175,6 +176,8 @@ def test_a_local_dictionary_filled_from_a_read_is_no_write(policy, lines):
     ['(out := state["step_results"])', 'out["RATE_LOOKUP"] = {"rate": 1}'],
     ['out = state.get("step_results")', 'if out is None:', '    out = {}',
      'out["RATE_LOOKUP"] = {"rate": 1}'],  # set twice: one of its values is a result
+    ['out = state["step_results"]', 'out |= {"RATE_LOOKUP": {"rate": 1}}'],
+    ['a, out = 1, state["step_results"]', 'out["RATE_LOOKUP"] = {"rate": 1}'],
     ['out = out["step_results"]', 'out["RATE_LOOKUP"] = 1'],  # a name that is made from itself
 ])  # fmt: skip
 def test_a_result_changed_through_a_local_name_is_not_clear(policy, lines):
@@ -183,6 +186,24 @@ def test_a_result_changed_through_a_local_name_is_not_clear(policy, lines):
 
 def test_a_name_made_from_itself_does_not_loop(policy):
     tree = in_run("out = out['x']", "out['y'] = 1", "return {}")
+
+    assert file_writes(tree, policy, strict=True) == ({}, True)
+
+
+def test_a_long_chain_of_names_is_followed_once_per_name(policy, monkeypatch):
+    """Each name twice on a line: walking every path again would double the work per line."""
+    asked = []
+    plain = da_agent_links._values_of
+    monkeypatch.setattr(da_agent_links, "_values_of",
+                        lambda name, scope: asked.append(name) or plain(name, scope))
+    chain = [f"n{i} = n{i + 1}.get(1) or n{i + 1}.get(2)" for i in range(8)]
+
+    assert file_writes(in_run(*chain, "n0['y'] = 1", "return {}"), policy, strict=True)[1] is True
+    assert sorted(asked) == [f"n{i}" for i in range(9)]
+
+
+def test_a_number_that_was_read_may_be_added_to(policy):
+    tree = in_run('total = state["step_results"]["ANSWER_WRITER"]["n"]', "total += 1", "return {}")
 
     assert file_writes(tree, policy, strict=True) == ({}, True)
 
