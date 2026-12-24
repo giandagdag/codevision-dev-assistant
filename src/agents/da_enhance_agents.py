@@ -18,10 +18,24 @@ from agents.da_code_index import PIECES_NAME
 from agents.da_code_splitter import MODULE_SYMBOL
 from agents.da_enhance_checks import with_catalog
 from agents.da_search_index import IndexFormatError, load_index_file, looks_secret
+from configs.da_config import Settings
+from db_table_functions.da_db import open_db
+from db_table_functions.db_tbl_da_enhance import (
+    ensure_enhance_tables,
+    read_candidates,
+    read_enhance_state,
+)
+from db_table_functions.db_tbl_da_requests import get_rulebook_for_request
 from pydantic_classes.da_enhance_models import Candidate
 from pydantic_classes.da_rulebook_models import Policy
 
 MAX_CARDS = 2  # C1
+MAX_BACKGROUND_FILES = 20  # C7
+MAX_BACKGROUND_NAMES = 30
+BACKGROUND_TITLE = "## Other files of the same agent (background only)"
+BACKGROUND_NOTE = (
+    "These files are not part of the change. They only show what stands around the program."
+)
 
 
 @dataclass(frozen=True)
@@ -123,3 +137,50 @@ def agent_cards(names: list[str], candidates: list[Candidate], policy: Policy) -
                   [found[path] for path in items[name].files if path in found])
         for name in names if name in items
     ]  # fmt: skip
+
+
+# --- background for the AI (C7) ---------------------------------------------------------------
+
+
+def background_facts(settings: Settings, request_id: str) -> str:
+    """What the AI is told about the files he saw on the card of his program's agent and did not
+    tick: names of functions and fields, never code. "" when there is nothing to tell."""
+    with open_db(settings.db_path) as conn:
+        ensure_enhance_tables(conn)
+        state = read_enhance_state(conn, request_id)
+        rounds = read_candidates(conn, request_id)
+    if state is None or not state.agent_cards or not rounds:
+        return ""
+    policy = get_rulebook_for_request(settings.db_path, request_id).rulebook.policy
+    data = shown_links(index_dir(), policy)[0]
+    items = agent_items(data) or {}
+    targets = {source_path(target.path) for target in state.targets}
+    owners = [items[n] for n in state.agent_cards if n in items and targets & {*items[n].files}]
+    shown = {source_path(c.path) for c in rounds[-1]} - targets
+    symbols = safe_index_files(index_dir())  # asked again: the index may be newer than the search
+    in_index = {source_path(path): path for path in symbols}
+    files = dict.fromkeys(path for item in owners for path in item.files)
+    rest = [path for path in files if path in shown and path in in_index]
+    if not rest:
+        return ""
+    rest.sort(key=lambda path: not data["files"][path]["workflow"])  # workflow files first
+    lines = [_fact(in_index[p], symbols[in_index[p]], p, data) for p in rest[:MAX_BACKGROUND_FILES]]
+    if len(rest) > MAX_BACKGROUND_FILES:
+        lines.append(f"- and {len(rest) - MAX_BACKGROUND_FILES} more")
+    return "\n".join([BACKGROUND_TITLE, "", BACKGROUND_NOTE, *lines])
+
+
+def _fact(path: str, symbols: list[str], saved_path: str, data: dict) -> str:
+    """One line for one file. The scripted AI replies look for lines that start with "File:",
+    "Symbol:", "[1]" or "- Target (", so this line starts with the path."""
+    file = data["files"][saved_path]
+    writes = [f"{name} of {agent}" for agent, names in file["writes"].items() for name in names]
+    reads = {f"{link['field'] or 'a field that is not clear'} of {link['writer']}"
+             for link in data["links"] if link["file"] == saved_path}  # fmt: skip
+    names = ", ".join(symbols[:MAX_BACKGROUND_NAMES]) or "none"
+    if len(symbols) > MAX_BACKGROUND_NAMES:
+        names += f" and {len(symbols) - MAX_BACKGROUND_NAMES} more"
+    unclear = "" if file["clear"] else " (not every write is clear)"
+    line = (f"- {path}: functions: {names}; fields it writes: {', '.join(writes) or 'none'}"
+            f"{unclear}; fields it reads: {', '.join(sorted(reads)) or 'none'}")  # fmt: skip
+    return " ".join(line.split())  # a field name comes from the code: it can never start a new line

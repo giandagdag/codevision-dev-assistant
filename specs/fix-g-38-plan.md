@@ -216,3 +216,14 @@ Callers: none, no source change.
 - **Step 3, how it was built where the plan left room.** The view is drawn again after a job by the same callback that fills it at the open. It closes an opened row then, because the rows may be other ones.
 - **Step 3, full batches on 81ae7ba (24 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed; `g[0-2]*` 819 passed; `g[!0-2]*` with `[h-q]*` 1190 passed, 1 skipped;
   `[r-s]*` 1107 passed (the smoke check tests are in it); `[t-z]*` with `test_d[!a]*` 741 passed. Total: 6588 passed, 2 skipped, 2 xpassed, 0 failed (13 more, the new tests).
+- **Step 4 checks:** new `tests/test_da_g38_enhance_card.py` (T5, T6, T7, T9, C1 to C6, C8, C9, the safety filter), 34 tests, and new `tests/test_da_g38_enhance_browser.py` (T6 and choice 21 at 1366 px, no console
+  error), 2 tests. New behaviour, so there is no red-first run. The first run had 3 failures, all one mistake in the test: it looked for the capability in the page text, but it stands in the description of the tick box. The pins of
+  step 1 stayed green. Two pictures of a card with six files, five of them in no capability, were looked at: everything is readable and nothing overlaps. Ruff clean.
+- **Step 4, files that were not on the touch list.** `tests/da_g38_enhance.py` holds what the Enhance tests share. `da_agent_items.py` and `da_admin_agents_view.py`: the sentence "No description in the agent list." moved to
+  the first one, so that both screens use the same words.
+- **Step 4, how it was built where the plan left room.** (1) When only the agent's name matched, the workflow file is taken from the agents that have a card, so the tick always stands in a card. (2) When a card brings files but the
+  search found no program of its own and there is no best match, the table says "No single program matched. Tick the files below." (3) For the switch from card 1, his text is everything he typed on the request, as for the offer itself.
+- **Step 4, full batches on 0a06851 (24 Dec):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed; `g[0-2]*` 819 passed; `g[!0-2]*` with `[h-q]*` 1226 passed, 1 skipped;
+  `[r-s]*` 1107 passed; `[t-z]*` with `test_d[!a]*` 741 passed. Total: 6624 passed, 2 skipped, 2 xpassed, 0 failed (36 more, the new tests). Smoke check passed.
+- **Step 5 checks:** new `tests/test_da_g38_background.py` (C7, T8, T9, G38-5), 14 tests, all passed in the first run. New behaviour, so there is no red-first run. The pins of step 1 (both AI messages) stayed green. Ruff clean.
+- **Step 5, how it was built where the plan left room.** The facts of one file stand on one line, and white space inside a field name is made one space, so that text from the code can never start a line that looks like a target.

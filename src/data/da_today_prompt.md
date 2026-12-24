@@ -15,7 +15,7 @@ Task: describe what the program does today
 
 ## The program the developer chose
 
-{{code}}
+{{code}}{{background}}
 
 ## How to reply
 

@@ -25,7 +25,12 @@ from agents.da_code_graph import file_module, load_graph
 from agents.da_code_impact_graph import impact_of, with_catalog_tags
 from agents.da_current_user import acting_id
 from agents.da_enhance_agent import TODAY_ROLE, draft_today
-from agents.da_enhance_agents import AgentCard, agent_cards, with_agent_files
+from agents.da_enhance_agents import (
+    AgentCard,
+    agent_cards,
+    background_facts,
+    with_agent_files,
+)
 from agents.da_enhance_checks import (
     NO_CANDIDATES_TEXT,
     available_symbols,
@@ -385,6 +390,7 @@ def start_understand(
             client, pinned.rulebook.charter.purpose, request_id,
             _first_developer_text(settings, request_id), files,
             pinned.rulebook.policy.build_max_prompt_chars,
+            background_facts(settings, request_id),
         )
     except ConfigError as error:  # for example the work server is "not configured yet"
         drafted = AIResult(None, kind="unreachable", message=str(error))
