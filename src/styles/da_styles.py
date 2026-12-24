@@ -19,6 +19,7 @@ ROLE_NOBODY = "#1B8A8F"
 ROLE_NORMAL = "#7A9CC6"
 ROLE_OUTSIDE = MUTED
 ROLE_LIGHTER = "#B8CBE3"  # G11 W7: users of users
+AGENT_LINK = "#8E3FB0"  # G31 V2: dotted lines between agents, a colour no role uses
 HIGHLIGHT = "#FFF1C2"
 
 CARD = {"border": f"1px solid {LINE}", "background": "white"}

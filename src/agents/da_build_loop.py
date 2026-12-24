@@ -24,7 +24,9 @@ from agents import da_required_results as required
 from agents import da_test_expectations as expectations
 from agents import da_tester_review as tester
 from agents import da_tester_review_agent as tester_agent
+from agents.da_admin_index import index_dir
 from agents.da_admin_modules import modules_by_capability
+from agents.da_agent_links_store import load_links
 from agents.da_agent_state import read_agent_files
 from agents.da_approach_checks import normalise_path
 from agents.da_approach_placement import resolved_placements
@@ -1164,6 +1166,7 @@ class _Run:
             codevision_modules=list_codevision_modules(self.reference / "src"),
             python_where=test_python(self.settings).where,
             agent_files=self._agent_files(),
+            agent_links=load_links(index_dir()) if self.inp.policy.agent_standard_on else None,
         )
         found = check_layer_a(generated, context)
         # G15 E3: calls between planned files need every file's current text, not only this round's

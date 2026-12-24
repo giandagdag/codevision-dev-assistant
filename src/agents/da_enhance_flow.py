@@ -18,6 +18,7 @@ from pathlib import Path
 
 from agents.da_admin_index import index_dir
 from agents.da_admin_tag_store import read_tags
+from agents.da_agent_links_store import links_of, reader_line, shown_links
 from agents.da_approach_checks import normalise_path
 from agents.da_build_agent import AIResult, get_build_client
 from agents.da_code_graph import file_module, load_graph
@@ -57,7 +58,7 @@ from agents.da_understand_checks import developer_message_problem
 from agents.da_workspace_checks import fingerprint, line_ending_of
 from configs.da_config import ConfigError, Settings
 from da_logging import get_logger
-from db_table_functions.da_db import begin_write, open_db
+from db_table_functions.da_db import DatabaseBusyError, begin_write, open_db
 from db_table_functions.db_tbl_da_approach import read_latest_approach
 from db_table_functions.db_tbl_da_audit import (
     ensure_audit_table,
@@ -83,7 +84,11 @@ from db_table_functions.db_tbl_da_requests import (
     read_request,
     update_request,
 )
-from db_table_functions.db_tbl_da_rulebook import ensure_rulebook_tables
+from db_table_functions.db_tbl_da_rulebook import (
+    RulebookError,
+    ensure_rulebook_tables,
+    get_active_version,
+)
 from db_table_functions.db_tbl_da_understand import (
     STALE_MESSAGE,
     StaleRevisionError,
@@ -444,7 +449,21 @@ def impact_for_record(settings: Settings, record: RequestRecord) -> ImpactResult
         rules.flag_review_zones, rules.impact_max_callers,
     )
     users = graph_users(list(scope_by_target), rules.capabilities)
-    return result.model_copy(update={"users": users})
+    return result.model_copy(update={"users": users, **_agent_part(settings, list(texts))})
+
+
+def _agent_part(settings: Settings, paths: list[str]) -> dict:
+    """G31 V1: which agents read the results of the target files. {} when there is nothing to show.
+    It follows the active rulebook, not the pinned one, because the index is built with that one."""
+    try:
+        active = get_active_version(settings.db_path)
+    except (RulebookError, DatabaseBusyError):  # an extra: it must never stop Discover
+        return {}
+    data, note = shown_links(index_dir(), active.rulebook.policy if active else None)
+    if data is None:
+        return {}
+    lines = [reader_line(data, link) for path in paths for link in links_of(data, path)[2]]
+    return {"agent_lines": sorted(set(lines)), "agent_note": note}
 
 
 def graph_users(paths: list[str], capabilities=()) -> list[ImpactUser]:

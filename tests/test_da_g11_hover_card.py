@@ -1,12 +1,17 @@
 """G11 step 7 (W3): the hover card lines for module, capability and function bubbles."""
 
+from types import SimpleNamespace
+
+import pytest
 from dash import Dash
 
 from callbacks.screen_callbacks import da_capability_map_callbacks as cb
 from layouts.da_capability_map_view import (
     HOVER_CAPABILITY_CLICK,
     HOVER_MODULE_CLICK,
+    MAP_GRAPH_ID,
     MAP_HOVER_ID,
+    MAP_PATH,
     hover_lines,
     map_shell,
 )
@@ -38,6 +43,32 @@ def test_capability_and_function_cards():
     assert func == ["write (function)", "In module: agents.md_writer"]
     assert hover_lines(GRAPH, {}, None) == []
     assert hover_lines(None, {}, {"id": "x", "kind": "module"}) == []
+
+
+@pytest.mark.parametrize("node, first", [
+    ({"id": "agents.md_utils", "kind": "module"}, "agents.md_utils"),
+    ({"id": "Unassigned", "kind": "capability"}, "Unassigned"),
+    ({"id": "agents.md_writer.write", "label": "write", "kind": "function"}, "write (function)"),
+    ({"id": "agents.gone", "kind": "module"}, None),
+])  # fmt: skip
+def test_g31_1_the_hover_callback_gives_the_lines_and_the_scope(monkeypatch, node, first):
+    """G31 H1: Dash needs one answer per output. Only the lines came back, so any card with
+    another number of lines than two was a server error."""
+    app = Dash(__name__, suppress_callback_exceptions=True)
+    app.layout = map_shell()
+    cb.register_da_capability_map_callbacks(app)
+    show_hover = next(entry["callback"].__wrapped__ for key, entry in app.callback_map.items()
+                      if MAP_HOVER_ID in key)
+    monkeypatch.setattr(cb, "ctx", SimpleNamespace(triggered_id=MAP_GRAPH_ID))
+    monkeypatch.setattr(cb, "load_graph", lambda _folder: GRAPH)
+    monkeypatch.setattr(cb, "read_tags", dict)
+    monkeypatch.setattr(cb, "catalog_capabilities", list)
+    monkeypatch.setattr(cb, "agent_data", lambda: (None, ""))
+
+    answer = show_hover(node, {"cap": "Loans", "module": ""}, MAP_PATH, "Loans|")
+
+    assert len(answer) == 2 and answer[1] == "Loans|"
+    assert [line.children for line in answer[0]][:1] == ([first] if first else [])
 
 
 def test_the_hover_box_is_in_the_shell_and_the_callback_registers():

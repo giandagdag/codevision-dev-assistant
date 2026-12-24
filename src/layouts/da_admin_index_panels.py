@@ -59,7 +59,8 @@ def rebuild_status(started: datetime | None, runs: list[dict]) -> str:
     if not runs:
         return ""
     tags = tag_line(runs[0])
-    return f"{run_line(runs[0])} · {tags[0]}" if tags else run_line(runs[0])
+    parts = [run_line(runs[0]), tags[0] if tags else "", runs[0].get("agent_line", "")]
+    return " · ".join(part for part in parts if part)
 
 
 def _span_text(seconds: int) -> str:
@@ -229,6 +230,8 @@ def recent_refreshes(runs: list[dict]):
         ]
         if tags := tag_line(run):  # Fix G5 R6: its own line, coloured by result
             lines.insert(1, dmc.Text(tags[0], size="sm", c=tags[1]))
+        if run.get("agent_line"):  # G31 S3: the links between agents, or why there are none
+            lines.append(dmc.Text(run["agent_line"], size="xs", c="dimmed"))
         # Path and symbol only, never the code text.
         if run.get("skipped"):
             lines.append(dmc.Text("Skipped: " + "; ".join(run["skipped"]), size="xs", c="dimmed"))

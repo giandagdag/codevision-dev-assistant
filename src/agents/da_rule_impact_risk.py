@@ -6,6 +6,7 @@ tests. The hours are a rough guide and the report says so.
 
 import math
 
+from agents.da_agent_links_store import links_of
 from agents.da_approach_checks import matches_any, normalise_path
 from agents.da_code_graph import file_module
 from agents.da_code_impact_graph import impact_of, who_uses
@@ -46,15 +47,18 @@ def users_of(graph: dict | None, path: str) -> tuple[int, int]:
     return len(who_uses(graph, module)), len(impact_of(graph, module))
 
 
-def _modules_word(count: int) -> str:
-    return f"{count} module" + ("" if count == 1 else "s")
+def _count_word(count: int, word: str) -> str:
+    return f"{count} {word}" + ("" if count == 1 else "s")
 
 
-def risk_for(change_kind: str, users: int, zone: str = "") -> tuple[str, str]:
-    """R3: (LOW / MEDIUM / HIGH, reason in words)."""
+def risk_for(change_kind: str, users: int, zone: str = "", agents: int = 0) -> tuple[str, str]:
+    """R3: (LOW / MEDIUM / HIGH, reason in words). `agents` (G31 V5) read the module's results
+    directly, so they count as users; the reason names them only when there are any."""
     word = "Logic" if change_kind == LOGIC else "Looks"
-    reason = f"{word} change, used by {_modules_word(users)}"
-    widely = users >= HUB_MIN
+    reason = f"{word} change, used by {_count_word(users, 'module')}"
+    if agents:
+        reason += f" and {_count_word(agents, 'agent')}"
+    widely = users + agents >= HUB_MIN
     if zone:
         return HIGH, f"{reason}; in the flag-for-review zone {zone}"
     if change_kind == LOGIC:
@@ -73,11 +77,13 @@ def minutes_for(change_kind: str, hits: int) -> int:
 
 
 def module_rows(
-    report: dict, ai_results: list[dict], graph: dict | None, rulebook: Rulebook
-) -> list[dict]:
+    report: dict, ai_results: list[dict], graph: dict | None, rulebook: Rulebook,
+    agent_links: dict | None = None,
+) -> list[dict]:  # fmt: skip
     """One row per (module, rule or item) from the exact scans and the AI check.
 
-    Row: module, item, hits, lines, how, kind, users, users_2_levels, risk, reason, hours.
+    Row: module, item, hits, lines, how, kind, users, users_2_levels, risk, reason, hours. With
+    agent links (G31 V5) also agent_readers: how many agents read the module's results.
     A "Could not check" row has no risk and no hours: nothing is known about it."""
     kinds = {r.rule_id: kind_of_change(r.kind) for r in rulebook.rules}
     raw: list[tuple[str, str, str, dict]] = []  # (item, how, change kind, module entry)
@@ -95,12 +101,14 @@ def module_rows(
             (result["rule_id"], COULD_NOT_CHECK, kind, {"module": p, "hits": 0, "lines": []})
             for p in result["could_not_check"]
         ]
-    return [_row(item, how, kind, entry, graph, rulebook) for item, how, kind, entry in raw]
+    return [_row(item, how, kind, entry, graph, rulebook, agent_links)
+            for item, how, kind, entry in raw]  # fmt: skip
 
 
 def _row(
-    item: str, how: str, kind: str, entry: dict, graph: dict | None, rulebook: Rulebook
-) -> dict:
+    item: str, how: str, kind: str, entry: dict, graph: dict | None, rulebook: Rulebook,
+    agent_links: dict | None,
+) -> dict:  # fmt: skip
     path = entry["module"]
     hits = entry.get("hits", len(entry["lines"]))  # an AI answer has line numbers, no count
     direct, total = users_of(graph, path)
@@ -109,8 +117,12 @@ def _row(
         "hits": hits, "users": direct, "users_2_levels": total,
         "risk": "", "reason": "", "hours": 0.0,
     }
+    agents = 0
+    if agent_links and agent_links["agents"]:
+        agents = len({link["reader"] for link in links_of(agent_links, path)[2]})
+        row["agent_readers"] = agents
     if how != COULD_NOT_CHECK:
-        row["risk"], row["reason"] = risk_for(kind, direct, zone_of(rulebook, path))
+        row["risk"], row["reason"] = risk_for(kind, direct, zone_of(rulebook, path), agents)
         row["hours"] = hours_for(minutes_for(kind, hits))
     return row
 

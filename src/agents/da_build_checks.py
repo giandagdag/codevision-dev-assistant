@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agents.da_agent_gone_fields import gone_field_warnings
 from agents.da_agent_list import agent_list_checks
 from agents.da_agent_shape import shape_problems, shape_warnings
 from agents.da_agent_state import state_checks
@@ -497,6 +498,8 @@ class LayerAContext:
     # G30: the current text of the agent list and of workflow and step files that are not in this
     # round (workspace copy, earlier rounds). The agent checks need them to find an agent.
     agent_files: dict[str, str] = field(default_factory=dict)
+    # G31 Part 5: the agent links saved beside the index. None = no links file, so no A14.
+    agent_links: dict | None = None
 
 
 def check_layer_a(files: dict[str, str], context: LayerAContext) -> LayerAResult:
@@ -516,6 +519,12 @@ def check_layer_a(files: dict[str, str], context: LayerAContext) -> LayerAResult
         list_file = context.policy.agent_list_file
         problems += [LayerAProblem(code="A13", path=list_file, text=t) for t in list_problems]
         warnings += [LayerAProblem(code="A13", path=list_file, text=t) for t in list_warnings]
+        if context.agent_links is not None:
+            gone = gone_field_warnings(
+                placed, context.agent_files, context.start_texts, context.planned_paths,
+                context.policy, context.agent_links,
+            )  # fmt: skip
+            warnings += [LayerAProblem(code="A14", path=p, text=t) for p, t in gone]
     # A7: the rulebook has no plain-code rule today, so none run (plan P2).
     return LayerAResult(problems=problems, rulebook_checks_applied=0, warnings=warnings)
 

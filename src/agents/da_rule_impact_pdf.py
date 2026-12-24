@@ -7,7 +7,8 @@ HIGH) next to its colour, because the writer keeps ASCII only and colour alone i
 The report dict (built by the report job, step 11):
   draft_id, base_version, user, when (text), changes [{item, old, new}],
   rows (module_rows rows, each may carry "capability"), estimate (estimate()),
-  open_requests [{request_id, title, version}], coverage_lines [text], not_checked [text].
+  open_requests [{request_id, title, version}], coverage_lines [text], not_checked [text],
+  agent_note (text, only when the Agent standard card changed after the last rebuild).
 """
 
 from agents.da_pdf_writer import PdfReport
@@ -21,6 +22,10 @@ CUT = 300  # characters of an old or new value shown on the Summary page
 RISK_COLOUR = {LOW: GREEN, MEDIUM: AMBER, HIGH: RED}
 MODULE_COLUMNS = [("Module", 27), ("Capability", 11), ("Rule", 8), ("Hits", 5), ("Lines", 14),
                   ("Used by", 7), ("Risk", 8), ("Est. hours", 7), ("How found", 13)]  # fmt: skip
+# G31 V5: the same columns with "Agent readers", used only when the rows have that number
+AGENT_COLUMNS = [("Module", 22), ("Capability", 11), ("Rule", 8), ("Hits", 5), ("Lines", 14),
+                 ("Used by", 7), ("Agent readers", 7), ("Risk", 8), ("Est. hours", 7),
+                 ("How found", 11)]  # fmt: skip
 REQUEST_COLUMNS = [("Request", 20), ("Title", 55), ("Pinned version", 25)]
 HOURS_NOTE = ("Hours are a rough guide: minutes per line touched plus a fixed amount per module, "
               "rounded up to the next half hour.")
@@ -106,13 +111,16 @@ def _risk_page(pdf: PdfReport, rows: list[dict]) -> None:
 def _module_rows(rows: list[dict]) -> list:
     return [[r["module"], r.get("capability") or NOT_PLACED, r["item"], str(r["hits"]),
              _lines_text(r["lines"]), str(r["users"]),
+             *([str(r["agent_readers"])] if "agent_readers" in r else []),
              r["risk"] or "-", f"{r['hours']:g}" if r["risk"] else "-", r["how"]]
             for r in rows]  # fmt: skip
 
 
 def _modules_page(pdf: PdfReport, rows: list[dict]) -> None:
     pdf.heading("Modules")
-    pdf.table(MODULE_COLUMNS, _module_rows(rows) or ["No module is affected."])
+    # every row of a report has the number, or none has (a report from before G31, no agent data)
+    columns = AGENT_COLUMNS if rows and "agent_readers" in rows[0] else MODULE_COLUMNS
+    pdf.table(columns, _module_rows(rows) or ["No module is affected."])
 
 
 def _requests_page(pdf: PdfReport, requests: list[dict]) -> None:
@@ -136,6 +144,8 @@ def _notes_page(pdf: PdfReport, report: dict) -> None:
     for line in report["coverage_lines"]:
         pdf.paragraph(line)
     pdf.paragraph(NO_TESTS_NOTE)
+    if report.get("agent_note"):  # G31 S4: the card changed after the last rebuild
+        pdf.paragraph(report["agent_note"])
     if report.get("other_notes"):
         pdf.heading("Other effects")
         for line in report["other_notes"]:

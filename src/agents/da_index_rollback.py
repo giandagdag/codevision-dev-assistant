@@ -12,7 +12,7 @@ from pathlib import Path
 from agents.da_admin_audit import INDEX_ROLLED_BACK, add_admin_event
 from agents.da_admin_index import record_run
 from agents.da_admin_rebuild import _lock_path, _take_lock, running_since
-from agents.da_index_builds import COPY_NAMES, builds_dir, has_copy
+from agents.da_index_builds import COPY_NAMES, OPTIONAL_COPY_NAMES, builds_dir, has_copy
 
 BUSY = "A rebuild or tag job is running. Wait for it to finish."
 
@@ -26,10 +26,14 @@ def roll_back(out: Path, number: int, who: str, now: datetime | None = None) -> 
     if running_since(started, out) is not None or not _take_lock(started, out):
         return False, BUSY
     try:
-        sides = [(out / (name + ".new"), out / name) for name in COPY_NAMES]
+        folder = builds_dir(out) / str(number)
+        # G31: a build from before agent links has no copy of them; then the current file goes
+        gone = [name for name in OPTIONAL_COPY_NAMES if not (folder / name).is_file()]
+        names = [*COPY_NAMES, *(n for n in OPTIONAL_COPY_NAMES if n not in gone)]
+        sides = [(out / (name + ".new"), out / name) for name in names]
         try:  # copy everything first: a failed copy leaves the current index as it was
-            for (side, _), name in zip(sides, COPY_NAMES, strict=True):
-                shutil.copy2(builds_dir(out) / str(number) / name, side)
+            for (side, _), name in zip(sides, names, strict=True):
+                shutil.copy2(folder / name, side)
         except OSError as error:
             for side, _ in sides:
                 side.unlink(missing_ok=True)
@@ -39,6 +43,8 @@ def roll_back(out: Path, number: int, who: str, now: datetime | None = None) -> 
         try:
             for side, target in sides:
                 os.replace(side, target)
+            for name in gone:
+                (out / name).unlink(missing_ok=True)
         except OSError as error:  # rare (a locked file): say plainly that the files may be mixed
             for side, _ in sides:
                 side.unlink(missing_ok=True)

@@ -149,6 +149,10 @@ class ImpactResult(_Shape):
     rows: list[ImpactRow] = Field(default_factory=list)
     # How many more callers were found beyond the cap ("and N more").
     more: int = Field(default=0, ge=0)
+    # Fix G31 V1: one line per agent that reads the results of a target, and the "card changed"
+    # sentence. Empty without agent data and in results saved before G31.
+    agent_lines: list[str] = Field(default_factory=list)
+    agent_note: str = ""
 
 
 # --- stored state (section 14) ---
