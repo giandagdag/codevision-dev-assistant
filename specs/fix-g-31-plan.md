@@ -337,9 +337,22 @@ known text of the file, `da_build_loop.py:436-442`), the round's result and the 
 - **Step 7, the one failure:** `test_da_fake_onprem_server.py::test_wrong_key_gives_the_plain_401_message`. The client made one extra try
   (`assert [2] == []`). The pretend AI server on this computer sent 401 both times, so the first answer probably got lost on the way; that is not
   proven, because the client does not log the kind of error. This branch changes neither the client nor that server, and the test passed in every
-  earlier run of this batch in this plan. The whole file run again: 23 passed. So it is a flaky test. Parked item G31-c.
+  earlier run of this batch in this plan. The whole file run again: 23 passed. So it is a flaky test, seen before: parked item G36-b.
 - **Step 7, screenshots** (made-up data, 1366 px wide): `docs/g31-impact-card-1366.png`, `docs/g31-map-agent-links-1366.png`,
   `docs/g31-map-hover-card-1366.png`. They were taken once by a file that is not in git, so a test run does not write over them. The PDF page with the new
   column was looked at too: all ten columns fit.
+- **Code review round 1: FAIL, 1 Must fix, 1 Should fix, 4 FYI.** Z5 question: no working function broke, on the listed panels or outside them.
+  - Must fix (`_other_write`): a local dictionary that is filled from a read of another agent's result made the whole file "writes not clear". Red first:
+    7 failed, 82 passed, for example `test_a_local_dictionary_filled_from_a_read_is_no_write` with `At index 1 diff: False != True`, and in a build
+    `'Could not check whether RATE_LOOKUP still writes rate.' != 'rate is gone from RATE_LOOKUP, but RATE_CHECK still reads it ...'`. Cause: every name and
+    index inside the changed expression was searched for a result key. Now only the dictionary that is changed counts, followed through its own
+    chain and local names (`_is_result`). This also finds a write through two local names, which was missed before.
+  - Should fix: a reader whose workflow is not in the workspace was forgotten (one of the 7 red tests). Its agents now come from the saved links,
+    but only agents whose workflow cannot be read here. So a step file that its workflow stopped using still gives no warning. Callers:
+    `read_links` in `da_agent_links_store.py:60` needs no change (the new argument has a default), `da_agent_gone_fields.py` passes it.
+  - FYI, taken: `load_links` also checks the agent and file entries; the lost space in `REQUEST_COLUMNS` is back; parked item G31-c went into G36-b.
+  - FYI, noted: the agent list file itself is read without the exclusion check of choice 2. An Admin names that one file on the Agent standard
+    card, so an exclusion pattern does not take it away.
+  - Green after the fixes: 173 passed in the eight files around it. Ruff clean.
 - **Step 7, denylist:** `logs/arch_denylist.txt` is not on this machine, so those two tests skip. Instead the new files were searched for
   names in capitals: only the made-up Harbour agents and the names of our own constants are there.

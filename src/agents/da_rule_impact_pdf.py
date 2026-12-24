@@ -26,7 +26,7 @@ MODULE_COLUMNS = [("Module", 27), ("Capability", 11), ("Rule", 8), ("Hits", 5), 
 AGENT_COLUMNS = [("Module", 22), ("Capability", 11), ("Rule", 8), ("Hits", 5), ("Lines", 14),
                  ("Used by", 7), ("Agent readers", 7), ("Risk", 8), ("Est. hours", 7),
                  ("How found", 11)]  # fmt: skip
-REQUEST_COLUMNS =[("Request", 20), ("Title", 55), ("Pinned version", 25)]
+REQUEST_COLUMNS = [("Request", 20), ("Title", 55), ("Pinned version", 25)]
 HOURS_NOTE = ("Hours are a rough guide: minutes per line touched plus a fixed amount per module, "
               "rounded up to the next half hour.")
 NO_TESTS_NOTE = ("CodeVision has no automated tests, so a logic change is never rated LOW and "

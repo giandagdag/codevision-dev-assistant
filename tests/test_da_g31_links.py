@@ -151,6 +151,35 @@ def test_a_result_key_written_in_another_way_is_never_clear(policy, line):
         assert file_writes(in_run(line, "return {}"), policy, strict)[1] is False
 
 
+@pytest.mark.parametrize("lines", [
+    ['info = {"id": state["step_results"]["ANSWER_WRITER"]["id"]}', 'info["n"] = 1'],
+    ['info = {"id": state["step_results"]["ANSWER_WRITER"]["id"]}', 'info.update(n=1)'],
+    ['k = state["step_results"]["ANSWER_WRITER"]["id"]', 'seen = {}', 'seen[k] = 1'],
+    ['seen = {}', 'seen[state["step_results"]["ANSWER_WRITER"]["id"]] = 1'],
+])  # fmt: skip
+def test_a_local_dictionary_filled_from_a_read_is_no_write(policy, lines):
+    tree = in_run(*lines, 'return {"step_results": {"RATE_LOOKUP": {"rate": 1}}}')
+
+    assert file_writes(tree, policy, strict=True) == ({"RATE_LOOKUP": {"rate"}}, True)
+
+
+@pytest.mark.parametrize("lines", [
+    ['out = state["step_results"]', 'out["RATE_LOOKUP"] = {"rate": 1}'],
+    ['out = state["step_results"]', 'mine = out["RATE_LOOKUP"]', 'mine["rate"] = 1'],
+    ['state.setdefault("step_results", {})["RATE_LOOKUP"] = {"rate": 1}'],
+    ['out = {"step_results": {}}', 'out.update(more)'],
+    ['out = out["step_results"]', 'out["RATE_LOOKUP"] = 1'],  # a name that is made from itself
+])  # fmt: skip
+def test_a_result_changed_through_a_local_name_is_not_clear(policy, lines):
+    assert file_writes(in_run(*lines, "return {}"), policy, strict=True)[1] is False
+
+
+def test_a_name_made_from_itself_does_not_loop(policy):
+    tree = in_run("out = out['x']", "out['y'] = 1", "return {}")
+
+    assert file_writes(tree, policy, strict=True) == ({}, True)
+
+
 def test_a_helper_and_a_workflow_may_return_other_things(policy):
     helper = ast.parse('def clean(x):\n    return x.strip()\n\n'
                        'def run(state):\n    x = clean("a")\n'

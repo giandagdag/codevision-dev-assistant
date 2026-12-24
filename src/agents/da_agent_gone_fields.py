@@ -34,7 +34,9 @@ def gone_field_warnings(
         return []
 
     entries = _entries(now, policy, saved)
-    before, after = read_links(old_code, entries, policy), read_links(new_code, entries, policy)
+    known = {path: file["agents"] for path, file in saved["files"].items()}
+    before = read_links(old_code, entries, policy, known)
+    after = read_links(new_code, entries, policy, known)
     # a file outside the workspace cannot be read fresh, so its saved links count
     links = after["links"] + [x for x in saved["links"] if source_path(x["file"]) not in new_code]
     still_written = {pair for file in after["files"].values() for pair in _written(file)}

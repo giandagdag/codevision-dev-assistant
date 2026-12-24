@@ -222,8 +222,12 @@ def test_the_command_line_build_removes_the_old_links_and_says_so(
     assert "Agent links: not read." in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("text", ["{nope", "[]", '{"agents": {}}',
-                                  '{"agents": {}, "files": {}, "fingerprint": "x", "links": [{}]}'])
+@pytest.mark.parametrize("text", [
+    "{nope", "[]", '{"agents": {}}',
+    '{"agents": {}, "files": {}, "fingerprint": "x", "links": [{}]}',
+    '{"agents": {"A": {}}, "files": {}, "fingerprint": "x", "links": []}',
+    '{"agents": {}, "files": {"a": 1}, "fingerprint": "x", "links": []}',
+])  # fmt: skip
 def test_s5_a_damaged_or_missing_file_is_no_file(tmp_path, text):
     assert store.load_links(tmp_path) is None
     (tmp_path / store.LINKS_NAME).write_text(text, encoding="utf-8")

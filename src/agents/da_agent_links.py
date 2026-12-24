@@ -300,17 +300,26 @@ def _other_write(node: ast.AST, scope: _Scope, keys: set[str], known: set[int]) 
     if isinstance(node, ast.keyword):  # dict(step_results=...)
         return node.arg in keys
     if isinstance(node, ast.Subscript) and not isinstance(node.ctx, ast.Load):
-        return _names_result(node, scope, keys)
+        return _is_result(node, scope, keys)
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-        return node.func.attr in _CHANGERS and _names_result(node.func.value, scope, keys)
+        return node.func.attr in _CHANGERS and (  # state.setdefault("step_results", {})
+            any(_text(value) in keys for value in node.args[:1])
+            or _is_result(node.func.value, scope, keys))
     return False
 
 
-def _names_result(node: ast.AST, scope: _Scope, keys: set[str]) -> bool:
-    parts = list(ast.walk(node))
-    parts += [n for p in parts if isinstance(p, ast.Name) and p.id in scope.once
-              for n in ast.walk(scope.once[p.id])]
-    return any(_text(part) in keys for part in parts)
+def _is_result(node: ast.expr, scope: _Scope, keys: set[str]) -> bool:
+    """The dictionary that is changed is (a part of) a result key, or holds one. Only its own chain
+    and the local names it comes from count. A result that was only read to fill it does not."""
+    seen: set[str] = set()
+    while True:
+        node, steps = _chain(node)
+        if any(_text(step) in keys for step in steps):
+            return True
+        if not isinstance(node, ast.Name) or node.id in seen or node.id not in scope.once:
+            return isinstance(node, ast.Dict) and any(_text(key) in keys for key in node.keys)
+        seen.add(node.id)
+        node = scope.once[node.id]
 
 
 # --- all agent files together (L1, L5, L6, L7) ------------------------------------------------
@@ -324,10 +333,14 @@ def _parse(text: str) -> ast.Module | None:
 
 
 def file_agents(
-    trees: dict[str, ast.Module | None], entries: dict[str, dict], policy: Policy
+    trees: dict[str, ast.Module | None], entries: dict[str, dict], policy: Policy,
+    known: dict[str, list[str]] | None = None,
 ) -> dict[str, set[str]]:
     """path -> its agents. A workflow has the agent whose Module field names it, a step file the
-    agents of every workflow that imports it (so a shared step file has more than one)."""
+    agents of every workflow that imports it (so a shared step file has more than one).
+
+    `known` (path -> agents, from an earlier time) helps a step file that no workflow here imports:
+    it keeps the agents whose workflow is not here to ask."""  # fmt: skip
     owners: dict[str, set[str]] = {}
     imports: list[tuple[str, set[str]]] = []
     for path, tree in trees.items():
@@ -340,6 +353,8 @@ def file_agents(
         if path not in owners:
             module = dotted_module(path)
             owners[path] = {agent for agent, used in imports if module in used}
+            if known and not owners[path]:
+                owners[path] = set(known.get(path, [])) - {agent for agent, _ in imports}
     return owners
 
 
@@ -347,13 +362,17 @@ def is_workflow(path: str, policy: Policy) -> bool:
     return matches_any(path.lower(), policy.agent_workflow_files)
 
 
-def read_links(texts: dict[str, str], entries: dict[str, dict], policy: Policy) -> dict:
+def read_links(
+    texts: dict[str, str], entries: dict[str, dict], policy: Policy,
+    known: dict[str, list[str]] | None = None,
+) -> dict:
     """Everything G31 knows about the agents, as plain data that can be saved.
 
     `texts` holds the workflow and step files, by a path that starts with `src/`. The answer has:
-    agents, files (their agents and writes), links, not_clear (a count) and differences (L7)."""
+    agents, files (their agents and writes), links, not_clear (a count) and differences (L7).
+    `known`: see `file_agents`."""  # fmt: skip
     trees = {path: _parse(texts[path]) for path in sorted(texts)}
-    owners = file_agents(trees, entries, policy)
+    owners = file_agents(trees, entries, policy, known)
     files: dict[str, dict] = {}
     links: list[dict] = []
     not_clear = 0

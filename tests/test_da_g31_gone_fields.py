@@ -20,6 +20,7 @@ from tests.da_g31_demo import DEMO, ENTRIES, LIST_FILE
 from tests.da_workspace_play import good_folder
 
 LOOKUP_FLOW = "src/harbour_flows/rate/flow_lookup.py"
+CHECK_FLOW = "src/harbour_flows/rate/flow_check.py"
 LOOKUP_STEP = "src/harbour_steps/rate/step_lookup.py"
 MORE_STEP = "src/harbour_steps/rate/step_more.py"
 CHECK_STEP = "src/harbour_steps/rate/step_check.py"
@@ -103,6 +104,27 @@ def test_a_reader_outside_the_workspace_comes_from_the_saved_links(policy, works
     result = check(policy, here, {LOOKUP_STEP: step("{}")}, links=links)
 
     assert gone(result) == [(LOOKUP_STEP, GONE)]
+
+
+def test_a_reader_whose_workflow_is_not_in_the_workspace_still_counts(policy, workspace):
+    links = make_links(workspace, policy)
+    here = {p: t for p, t in workspace.items() if p != CHECK_FLOW}
+
+    assert gone(check(policy, here, {LOOKUP_STEP: step("{}")}, links=links)) == [
+        (LOOKUP_STEP, GONE)]
+
+
+def test_a_reader_that_its_workflow_does_not_use_any_more_does_not_count(policy, workspace):
+    unused = {LOOKUP_STEP: step("{}"), CHECK_FLOW: "class RateCheckFlow:\n    pass\n"}
+
+    assert gone(check(policy, workspace, unused)) == []
+
+
+def test_new_code_that_fills_a_local_dictionary_from_a_read_is_clear(policy, workspace):
+    text = ('def run(state):\n    info = {"id": state["step_results"]["ANSWER_WRITER"]["id"]}\n'
+            '    info["n"] = 1\n    return {"step_results": {"RATE_LOOKUP": {"speed": 1}}}\n')
+
+    assert gone(check(policy, workspace, {LOOKUP_STEP: text})) == [(LOOKUP_STEP, GONE)]
 
 
 def test_an_agent_list_that_cannot_be_read_uses_the_saved_agents(policy, workspace):

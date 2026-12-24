@@ -131,8 +131,10 @@ def load_links(directory: Path) -> dict | None:
     """The saved links, or None when the file is missing or damaged (S5: all works as before)."""
     try:
         data = json.loads((directory / LINKS_NAME).read_text(encoding="utf-8"))
-        good = (isinstance(data["agents"], dict) and isinstance(data["files"], dict)
-                and isinstance(data["fingerprint"], str)
+        good = (isinstance(data["fingerprint"], str)
+                and all({"module", "enabled"} <= x.keys() for x in data["agents"].values())
+                and all({"agents", "workflow", "clear", "writes"} <= x.keys()
+                        for x in data["files"].values())
                 and all({"reader", "file", "line", "writer", "field", "writer_file"} <= x.keys()
                         for x in data["links"]))  # fmt: skip
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
