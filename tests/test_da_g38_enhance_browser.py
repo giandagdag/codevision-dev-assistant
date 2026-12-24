@@ -86,7 +86,8 @@ def test_a_card_with_five_files_in_no_capability_fits_at_1366(
     for number in range(6):  # every label stays inside the card
         label = card.locator("label").nth(number).bounding_box()
         assert label["x"] + label["width"] <= outer["x"] + outer["width"] + 1
-    expect(page.get_by_label("capability")).not_to_have_count(0)
+    for path in [CHECK_STEP, *more]:  # one dropdown for each file in no capability
+        expect(page.get_by_role("textbox", name=f"{path}: capability")).to_have_count(1)
     assert page.evaluate("document.documentElement.scrollWidth") <= 1366
     page.screenshot(path=str(tmp_path / "card.png"))
     page.get_by_role("button", name="Yes, these are the programs").scroll_into_view_if_needed()

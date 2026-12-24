@@ -109,8 +109,9 @@ def agent_rows(data: dict, capabilities: list, paths: list[str]) -> list[AgentRo
     def file_of(path: str, agent: str) -> AgentFile:
         shown, saved = in_index.get(path, path), data["files"][path]
         found = lookup_capability(shown, capabilities)
-        return AgentFile(shown, found.name if found else "", saved["writes"].get(agent, []),
-                         saved["clear"])  # fmt: skip
+        fields = [name if writer == agent else f"{name} ({writer})"  # a shared file: say whose
+                  for writer, names in saved["writes"].items() for name in names]  # fmt: skip
+        return AgentFile(shown, found.name if found else "", fields, saved["clear"])
 
     rows = []
     for name, item in (agent_items(data) or {}).items():

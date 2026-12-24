@@ -16,6 +16,7 @@ from tests.da_g38_enhance import (  # noqa: F401  (harbour is a fixture)
     CHECK_FLOW,
     CHECK_STEP,
     LIMITS,
+    LOOKUP_FLOW,
     LOOKUP_STEP,
     WRITER_STEP,
     harbour,
@@ -46,6 +47,16 @@ def test_t8_the_unticked_files_are_facts_and_never_code(harbour):  # noqa: F811
 
     assert text.splitlines() == [BACKGROUND_TITLE, "", BACKGROUND_NOTE, STEP_LINE]
     assert "not part of the change" in text and "SECRET_BODY" not in text and "def " not in text
+
+
+def test_c7_a_field_of_its_own_agent_counts_as_read_too(harbour):  # noqa: F811
+    texts = demo_texts()  # step_lookup.py belongs to RATE_LOOKUP only
+    texts[LOOKUP_STEP] = 'def run(s):\n    show(s["step_results"]["RATE_LOOKUP"]["rate"])\n'
+    harbour.save_agents(texts)
+
+    text = facts(harbour, confirmed(harbour, "RATE_LOOKUP", LOOKUP_FLOW))
+
+    assert text.endswith("fields it reads: rate of RATE_LOOKUP")
 
 
 def test_every_file_ticked_or_nothing_confirmed_gives_no_background(harbour):  # noqa: F811

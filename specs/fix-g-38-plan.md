@@ -232,3 +232,10 @@ Callers: none, no source change.
 - **Step 6.** `logs/arch_denylist.txt` is not on this machine, so the two denylist tests skip. The agent names, paths and texts in the new files were read by eye: only the made-up Harbour names and the made-up limits
   program of this repo. Pictures at 1366 px with the demo agents: `docs/g38-agents-list-1366.png`, `docs/g38-agents-row-1366.png`, `docs/g38-enhance-cards-1366.png`. One older problem seen in the last picture is parked as G38-a.
   No source change, so the batches of step 5 count for this step.
+- **Code review round 1 (c0230a0): PASS, 0 Must fix, 2 Should fix, 3 FYI. Z5: no, nothing that stays changed or broke.** Both Should fix items are done, each with a test that was red first.
+  (1) A file of two agents showed "Writes: none" under the agent that does not own the field. Now every field shows, with the other agent behind it: "ok (RATE_CHECK)". Red:
+  `test_b3_a_file_of_two_agents_shows_every_field_it_writes`, `AssertionError: assert ('harbour_steps/rate/step_check.py\nUnassigned\nWrites: ' + 'ok (RATE_CHECK)\n') in ...`. Green after the change in `da_agent_items.py`.
+  (2) The background facts left out a read of the file's own agent, because that is no link. The links file now also holds `reads`, every read of each file. Red: `test_c7_a_field_of_its_own_agent_counts_as_read_too`,
+  `...fields it writes: none; fields it reads: none`. Green after the change in `da_agent_links.py` and `da_enhance_agents.py`. The agent, map, report and impact tests around it: 257 passed.
+  Callers of `read_links`: `da_agent_links_store.py:60` (saves what it gets) and `da_agent_gone_fields.py:38, :39` (reads single keys), no change; no test compares the whole answer.
+  FYI: the browser test now counts one dropdown for each of the five files. The second card without ticks stays as choice 16 says and is named in the PR body. The reason line of B6 stays: the spec asks for "the reason".

@@ -110,6 +110,15 @@ def test_t2_b3_an_opened_row_has_files_capabilities_fields_and_links(settings):
     assert "Workflow file not found" in faulty and "No description in the agent list." in faulty
 
 
+def test_b3_a_file_of_two_agents_shows_every_field_it_writes(settings):
+    rebuild(settings)
+    rows = rows_of(page.agents_view(settings, None))
+
+    shared = f"{CHECK_STEP}\nUnassigned\nWrites: "
+    assert shared + "ok\n" in head_and_body(rows["RATE_CHECK"])[1]
+    assert shared + "ok (RATE_CHECK)\n" in head_and_body(rows["ANSWER_WRITER"])[1]
+
+
 def test_b3_a_link_without_a_clear_field_still_shows_file_and_line(settings, monkeypatch):
     texts = demo_texts()
     texts["src/" + CHECK_STEP] = (

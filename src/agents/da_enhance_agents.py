@@ -175,8 +175,8 @@ def _fact(path: str, symbols: list[str], saved_path: str, data: dict) -> str:
     "Symbol:", "[1]" or "- Target (", so this line starts with the path."""
     file = data["files"][saved_path]
     writes = [f"{name} of {agent}" for agent, names in file["writes"].items() for name in names]
-    reads = {f"{link['field'] or 'a field that is not clear'} of {link['writer']}"
-             for link in data["links"] if link["file"] == saved_path}  # fmt: skip
+    reads = {f"{name or 'a field that is not clear'} of {agent}"
+             for agent, name in data.get("reads", {}).get(saved_path, [])}  # fmt: skip
     names = ", ".join(symbols[:MAX_BACKGROUND_NAMES]) or "none"
     if len(symbols) > MAX_BACKGROUND_NAMES:
         names += f" and {len(symbols) - MAX_BACKGROUND_NAMES} more"

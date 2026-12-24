@@ -398,12 +398,13 @@ def read_links(
     """Everything G31 knows about the agents, as plain data that can be saved.
 
     `texts` holds the workflow and step files, by a path that starts with `src/`. The answer has:
-    agents (with what the agent list says about them), files (their agents and writes), links,
-    not_clear (a count) and differences (L7). `known`: see `file_agents`."""  # fmt: skip
+    agents (with what the agent list says about them), files (their agents and writes), reads,
+    links, not_clear (a count) and differences (L7). `known`: see `file_agents`."""  # fmt: skip
     trees = {path: _parse(texts[path]) for path in sorted(texts)}
     owners = file_agents(trees, entries, policy, known)
     files: dict[str, dict] = {}
     links: list[dict] = []
+    reads_of: dict[str, list[list[str]]] = {}
     not_clear = 0
     for path, tree in trees.items():
         flow = is_workflow(path, policy)
@@ -411,6 +412,7 @@ def read_links(
         files[path] = {"agents": sorted(owners[path]), "workflow": flow, "clear": clear,
                        "writes": {a: sorted(f) for a, f in sorted(writes.items())}}  # fmt: skip
         reads, unclear = file_reads(tree, set(entries), policy) if tree else ([], 1)
+        reads_of[path] = [[read.agent, read.field] for read in reads]
         not_clear += unclear + (0 if owners[path] else len(reads))
         links += [
             {"reader": agent, "file": path, "line": read.line, "writer": read.agent,
@@ -425,6 +427,7 @@ def read_links(
                           "description": _description(entry), "needs": _needs(entry, policy)}
                    for name, entry in entries.items()},
         "files": files,
+        "reads": reads_of,  # G38: every read of a file, also of its own agent (that is no link)
         "links": links,
         "not_clear": not_clear + sum(not link["field"] for link in links),
         "differences": _differences(links, entries, policy),
