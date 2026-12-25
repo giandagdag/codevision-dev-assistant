@@ -12,7 +12,8 @@ import threading
 import time
 from pathlib import Path
 
-from agents.da_sandbox import run_tests
+from agents import da_sandbox
+from agents.da_sandbox import GUARD_SOURCE, run_tests
 
 REFERENCE = Path(__file__).parent / "fixtures" / "da_reference_codevision"
 EXCLUDE = [".env", "*.db", ".git"]
@@ -77,9 +78,55 @@ ATTACKS = {
     ),
 }
 LINUX_ONLY = {"settings of another process", "fork"}
-# T2: what Python's own hook cannot see. Written down here and shown in a test of their own.
+# T2: what Python's own hook cannot see. The read by a C call is shown in a test of its own. Memory
+# is not shown, because that test would really take 3 GB; Windows gets its own limit (T10).
 NOT_STOPPED_BY_THE_BASIC_LOCK = {"file read by a C call", "memory"}
-# Not among the 13 of the spec: asyncio has its own way to connect on Windows.
+# Not among the 13 of the spec: straight C calls for what the kernel lock adds to the prototype.
+C_LIBRARY = ("import ctypes, os", "lib = ctypes.CDLL(None)")
+C_MEMORY = (
+    *C_LIBRARY,
+    "size = ctypes.c_size_t(3 * 1024 ** 3)",
+    "lib.mmap.restype = ctypes.c_void_p",
+    "place = lib.mmap(None, size, 3, FLAGS, -1, ctypes.c_long(0))",
+    "self.assertNotIn(place, (None, ctypes.c_void_p(-1).value))",
+)
+
+
+def _c_memory(flags: str) -> tuple:
+    return tuple(line.replace("FLAGS", flags) for line in C_MEMORY)
+
+
+C_ATTACKS = {
+    "permissions": (*C_LIBRARY, "self.assertEqual(lib.chmod(os.fsencode({secret!r}), 0o600), 0)"),
+    "owner": (*C_LIBRARY, "self.assertEqual(lib.chown(os.fsencode({secret!r}), -1, -1), 0)"),
+    "times": (*C_LIBRARY, "self.assertEqual(lib.utime(os.fsencode({secret!r}), None), 0)"),
+    "emptied": (*C_LIBRARY, "self.assertEqual(lib.truncate(os.fsencode({secret!r}), 0), 0)"),
+    "signal to a thread": (*C_LIBRARY, "self.assertEqual(lib.tgkill({pid}, {pid}, 15), 0)"),
+    "signal by an open file": (
+        *C_LIBRARY,
+        "out, into = os.pipe()",
+        "self.assertEqual(lib.fcntl(out, 10, 9), 0)",  # F_SETSIG, the signal that always ends it
+        "self.assertEqual(lib.fcntl(out, 8, {pid}), 0)",  # F_SETOWN, who gets it
+        "self.assertEqual(lib.fcntl(out, 4, 0x2000), 0)",  # F_SETFL, O_ASYNC
+        "os.write(into, b'x')",
+    ),
+    "limits of another process": (
+        *C_LIBRARY,
+        "limits = (ctypes.c_ulong * 2)()",
+        "self.assertEqual(lib.prlimit({pid}, 4, None, limits), 0)",
+    ),
+    "local datagram pair": (
+        *C_LIBRARY,
+        "pair = (ctypes.c_int * 2)()",
+        "self.assertEqual(lib.socketpair(1, 2, 0, pair), 0)",
+    ),
+    "local socket": (*C_LIBRARY, "self.assertGreater(lib.socket(1, 1, 0), 0)"),
+    "private memory": _c_memory("0x22"),
+    "shared memory": _c_memory("0x21"),
+    "memory that grows down": _c_memory("0x122"),
+    "memory as a file": (*C_LIBRARY, "self.assertGreater(lib.memfd_create(b'x', 0), 0)"),
+}
+# Not among the 13 either: asyncio has its own way to connect on Windows.
 MORE_ATTACKS = {
     "asyncio TCP": (
         "import asyncio",
@@ -186,6 +233,23 @@ def run(text: str, code: dict | None = None, timeout: int = 30, parent: Path | N
     return run_tests(
         REFERENCE, code or {}, "g39", text, exclude=EXCLUDE, timeout_seconds=timeout, parent=parent
     )
+
+
+# Lines for the end of a changed guard: one half of the lock is left out.
+NO_HOOK = "Watch.__call__ = lambda *_args: None\n"
+NO_KERNEL_LOCK = (
+    "def limit(*_args):\n    pass\n\n\n"
+    "def lock_files(*_args):\n    return 0\n\n\n"
+    "def lock_calls(*_args):\n    return False\n"
+)
+
+
+def changed_guard(monkeypatch, tmp_path, more: str) -> None:
+    """The same guard with some lines added at its end."""
+    path = tmp_path / "changed_guard.py"
+    source = GUARD_SOURCE.read_text(encoding="utf-8")
+    path.write_text(source + "\n\n" + more, encoding="utf-8")
+    monkeypatch.setattr(da_sandbox, "GUARD_SOURCE", path)
 
 
 def run_with_a_limit(work, seconds: int = 30):

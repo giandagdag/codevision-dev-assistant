@@ -10,7 +10,14 @@ import pytest
 
 from agents import da_sandbox
 from pydantic_classes.da_build_models import LayerBResult
-from tests.da_g39_attacks import SECRET, Outside, attack_text, run, test_text
+from tests.da_g39_attacks import (
+    SECRET,
+    Outside,
+    attack_text,
+    changed_guard,
+    run,
+    test_text,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 WORDS = "The test sandbox blocked: "
@@ -260,14 +267,6 @@ def test_t4_a_library_loads_and_leaves_no_blocked_line(name):
 
 
 # --- A8: a lock that cannot start ---
-
-
-def changed_guard(monkeypatch, tmp_path, more: str) -> None:
-    """The same guard with some lines added at its end."""
-    path = tmp_path / "changed_guard.py"
-    source = da_sandbox.GUARD_SOURCE.read_text(encoding="utf-8")
-    path.write_text(source + "\n\n" + more, encoding="utf-8")
-    monkeypatch.setattr(da_sandbox, "GUARD_SOURCE", path)
 
 
 @pytest.mark.parametrize(

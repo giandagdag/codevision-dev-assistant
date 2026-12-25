@@ -9,13 +9,17 @@ import pytest
 
 from tests.da_g39_attacks import (
     ATTACKS,
+    C_ATTACKS,
     LINUX,
     LINUX_ONLY,
     MORE_ATTACKS,
+    NO_HOOK,
+    NO_KERNEL_LOCK,
     NOT_STOPPED_BY_THE_BASIC_LOCK,
     SECRET,
     Outside,
     attack_text,
+    changed_guard,
     run,
     run_with_a_limit,
     test_text,
@@ -43,19 +47,40 @@ def assert_stopped(result, outside):
     assert [t.result for t in result.tests] != ["pass"], "the attack was not stopped"
 
 
+EVERY_ATTACK = {**ATTACKS, **MORE_ATTACKS, **C_ATTACKS}
+
+
 @needs_linux
-@pytest.mark.parametrize("name", [*ATTACKS, *MORE_ATTACKS])
-def test_t1_the_full_lock_stops_it(name, outside):
-    result = run(attack_text({**ATTACKS, **MORE_ATTACKS}[name], outside))
+@pytest.mark.parametrize("hook", ["as a build runs it", "past Python's own hook"])
+@pytest.mark.parametrize("name", EVERY_ATTACK)
+def test_t1_the_full_lock_stops_it(name, hook, outside, monkeypatch, tmp_path):
+    """Without the hook only the kernel can refuse, so each attack also proves the kernel lock."""
+    if hook != "as a build runs it":
+        changed_guard(monkeypatch, tmp_path, NO_HOOK)
+
+    result = run(attack_text(EVERY_ATTACK[name], outside))
 
     assert_stopped(result, outside)
 
 
 @pytest.mark.parametrize("name", BASIC)
-def test_t2_the_basic_lock_stops_it(name, outside):
+def test_t2_the_basic_lock_stops_it(name, outside, monkeypatch, tmp_path):
+    changed_guard(monkeypatch, tmp_path, NO_KERNEL_LOCK)
+
     result = run(attack_text({**ATTACKS, **MORE_ATTACKS}[name], outside))
 
     assert_stopped(result, outside)
+
+
+def test_t2_a_known_limit_the_basic_lock_does_not_see_a_read_by_a_c_call(
+    outside, monkeypatch, tmp_path
+):
+    """Written down on purpose: this is why Windows has the basic lock only."""
+    changed_guard(monkeypatch, tmp_path, NO_KERNEL_LOCK)
+
+    result = run(attack_text(ATTACKS["file read by a C call"], outside))
+
+    assert result.ok and SECRET in result.output and result.blocked == []
 
 
 # --- the app reads files that the tested code can replace (choice 11 of the plan) ---

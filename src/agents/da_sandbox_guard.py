@@ -3,14 +3,21 @@
 The runner starts it before it loads any test or code file, so the AI's code never runs without it.
 Like a job that gives up its special authority before it calls a stranger's program.
 
-This is the basic lock, for every system: Python tells a small function (an "audit hook") what it is
-about to do, and that function refuses. It stops mistakes and simple tricks. It cannot see what a C
-library does by itself. Standard library only: this runs in CodeVision's own Python.
+Two locks, one on top of the other:
+- The full lock, Linux only. The kernel itself refuses: Landlock for files, seccomp for system
+  calls, and a limit on memory. It cannot be taken off again, not by a C library either.
+- The basic lock, every system. Python tells a small function (an "audit hook") what it is about to
+  do, and that function refuses in plain words. It stops mistakes and simple tricks, but it cannot
+  see what a C library does by itself.
+Standard library only: this runs in CodeVision's own Python.
 """
 
 import _thread
+import ctypes
+import errno
 import os
 import socket
+import struct
 import sys
 from urllib.parse import unquote
 
@@ -220,6 +227,9 @@ class Watch:
         a library is being loaded: it copes with the refusal by itself, and nobody can change it."""
         while frame is not None:
             name = frame.f_code.co_filename
+            if name == __file__:  # our own os.chmod and os.utime: the caller is the one to name
+                frame = frame.f_back
+                continue
             if name.startswith("<frozen importlib"):
                 return None
             spot = os.path.normcase(os.path.abspath(name)) if os.path.isabs(name) else ""
@@ -244,12 +254,242 @@ def close_second_python(watch: Watch) -> None:
     _interpreters.create = refuse
 
 
-def start(root: str, extra=()) -> tuple[dict, Blocked]:
+# --- the full lock (Linux) ---
+
+MEGABYTE = 1 << 20
+STACK_MEGABYTES = 8
+FILE_MEGABYTES = 100
+
+# Landlock's rights, one bit each: 1 start, 2 write, 4 read, 8 list; the others remove and make.
+_START, _WRITE, _READ_FILE, _READ_FOLDER = 1, 2, 4, 8
+# A device file made in the test folder would open a whole disk when the app runs as root.
+_MAKE_DEVICE = (1 << 6) | (1 << 11)
+_RIGHTS = {1: (1 << 13) - 1, 2: (1 << 14) - 1}  # version -> all rights it knows
+_RIGHTS_FROM_3 = (1 << 15) - 1
+_LANDLOCK_CREATE, _LANDLOCK_ADD, _LANDLOCK_START = 444, 445, 446  # the same on every machine
+_NO_NEW_RIGHTS, _SET_FILTER = 38, 22  # prctl options
+
+
+def _c_library():
+    return ctypes.CDLL(None, use_errno=True)
+
+
+def _failed(what: str) -> OSError:
+    code = ctypes.get_errno()
+    return OSError(code, f"{what}: {os.strerror(code)}")
+
+
+def limit(megabytes: int) -> None:
+    """The most memory, stack and file size of this process. It cannot raise them again."""
+    import resource
+
+    def at_most(kind, size):
+        hard = resource.getrlimit(kind)[1]
+        size = size if hard == resource.RLIM_INFINITY else min(size, hard)
+        resource.setrlimit(kind, (size, size))
+
+    at_most(resource.RLIMIT_DATA, megabytes * MEGABYTE)
+    at_most(resource.RLIMIT_STACK, STACK_MEGABYTES * MEGABYTE)  # not a part of RLIMIT_DATA
+    at_most(resource.RLIMIT_FSIZE, FILE_MEGABYTES * MEGABYTE)
+    at_most(resource.RLIMIT_CORE, 0)
+
+
+def lock_files(libc, root: str, folders: list[str]) -> int:
+    """Landlock: this process may use its own folder and read Python's folders, nothing else.
+    Returns the version of Landlock, 0 when this server does not offer it."""
+    version = libc.syscall(_LANDLOCK_CREATE, None, ctypes.c_size_t(0), 1)
+    if version < 1:
+        return 0
+    everything = _RIGHTS.get(version, _RIGHTS_FROM_3)
+    network = 3 if version >= 4 else 0  # no rule gives it back, so no TCP at all
+    rules = struct.pack("QQ", everything, network)
+    handle = libc.syscall(_LANDLOCK_CREATE, rules, ctypes.c_size_t(16 if network else 8), 0)
+    if handle < 0:
+        raise _failed("file lock, rules")
+    own = everything & ~(_START | _MAKE_DEVICE)
+    places = [(root, own), *((folder, _READ_FILE | _READ_FOLDER) for folder in folders)]
+    places += [("/dev/null", _READ_FILE | _WRITE), ("/dev/urandom", _READ_FILE)]
+    for path, rights in places:
+        _allow(libc, handle, path, rights)
+    if libc.prctl(_NO_NEW_RIGHTS, 1, 0, 0, 0) or libc.syscall(_LANDLOCK_START, handle, 0):
+        raise _failed("file lock, start")
+    os.close(handle)
+    return version
+
+
+def _allow(libc, handle: int, path: str, rights: int) -> None:
+    if not os.path.isdir(path):
+        rights &= ~_READ_FOLDER  # the kernel refuses a folder right on a file
+    spot = os.open(path, os.O_PATH | os.O_CLOEXEC)
+    try:
+        if libc.syscall(_LANDLOCK_ADD, handle, 1, struct.pack("=Qi", rights, spot), 0):
+            raise _failed("file lock, folder")
+    finally:
+        os.close(spot)
+
+
+# The numbers of the system calls: name -> (x86_64, aarch64), None = that machine has no such call.
+# A test compares them with the header files of Linux.
+ALWAYS_REFUSED = {
+    # a new program or process (clone has a rule of its own: threads are fine)
+    "fork": (57, None), "vfork": (58, None), "execve": (59, 221), "execveat": (322, 281),
+    # a signal to another process
+    "kill": (62, 129), "tkill": (200, 130), "rt_sigqueueinfo": (129, 138),
+    "rt_tgsigqueueinfo": (297, 240), "pidfd_send_signal": (424, 424),
+    # look into or change another process
+    "ptrace": (101, 117), "process_vm_readv": (310, 270), "process_vm_writev": (311, 271),
+    "process_madvise": (440, 440), "process_mrelease": (448, 448), "pidfd_open": (434, 434),
+    "pidfd_getfd": (438, 438), "kcmp": (312, 272), "perf_event_open": (298, 241),
+    "setpriority": (141, 140), "sched_setparam": (142, 118), "sched_setscheduler": (144, 119),
+    "sched_setattr": (314, 274), "ioprio_set": (251, 30), "migrate_pages": (256, 238),
+    "move_pages": (279, 239),
+    # memory and queues that are shared between processes, and the key ring
+    "shmget": (29, 194), "shmat": (30, 196), "shmctl": (31, 195), "semget": (64, 190),
+    "semop": (65, 193), "semctl": (66, 191), "semtimedop": (220, 192), "msgget": (68, 186),
+    "msgsnd": (69, 189), "msgrcv": (70, 188), "msgctl": (71, 187), "mq_open": (240, 180),
+    "mq_unlink": (241, 181), "add_key": (248, 217), "request_key": (249, 218),
+    "keyctl": (250, 219),
+    # memory that the limit does not count
+    "memfd_create": (319, 279), "memfd_secret": (447, 447),
+    # more authority, or a way round this filter
+    "bpf": (321, 280), "userfaultfd": (323, 282), "unshare": (272, 97), "setns": (308, 268),
+    "io_uring_setup": (425, 425), "io_uring_enter": (426, 426), "io_uring_register": (427, 427),
+    # the network: without a socket the others have nothing to work on
+    "socket": (41, 198), "connect": (42, 203),
+    # what happens elsewhere on the server
+    "syslog": (103, 116), "inotify_add_watch": (254, 27), "fanotify_init": (300, 262),
+    # permissions, owner, times and attributes by path: Landlock does not look at them
+    "chmod": (90, None), "fchmodat": (268, 53), "fchmodat2": (452, 452), "chown": (92, None),
+    "lchown": (94, None), "fchownat": (260, 54), "utime": (132, None), "utimes": (235, None),
+    "futimesat": (261, None), "setxattr": (188, 5), "lsetxattr": (189, 6),
+    "removexattr": (197, 14), "lremovexattr": (198, 15), "setxattrat": (463, 463),
+    "removexattrat": (466, 466), "file_setattr": (469, 469),
+}  # fmt: skip
+# Refused or not by what they are asked to do (see _judged).
+JUDGED = {
+    "clone": (56, 220), "clone3": (435, 435), "socketpair": (53, 199), "mmap": (9, 222),
+    "utimensat": (280, 88), "fcntl": (72, 25), "ioctl": (16, 29), "tgkill": (234, 131),
+    "prlimit64": (302, 261), "sched_setaffinity": (203, 122), "open": (2, None),
+    "openat": (257, 56), "openat2": (437, 437), "truncate": (76, 45),
+}  # fmt: skip
+NEWEST_KNOWN = 469  # a call that is newer than this list "does not exist"
+MACHINES = {"x86_64": (0, 0xC000003E), "aarch64": (1, 0xC00000B7)}  # column, the kernel's mark
+
+# One step of the filter: (what, steps to skip when yes, steps to skip when no, value).
+_LOAD, _EQUAL, _AT_LEAST, _HAS_BIT, _AND, _END = 0x20, 0x15, 0x35, 0x45, 0x54, 0x06
+_ALLOW = (_END, 0, 0, 0x7FFF0000)
+_REFUSE = (_END, 0, 0, 0x00050000 | 1)  # "operation not permitted" (EPERM)
+_ABSENT = (_END, 0, 0, 0x00050000 | 38)  # "no such call" (ENOSYS): the caller takes another way
+_NUMBER, _MACHINE = 0, 4  # where the kernel puts them
+
+
+def _argument(place: int) -> tuple:
+    """Load the low half of an argument (0 = the first one)."""
+    return (_LOAD, 0, 0, 16 + 8 * place)
+
+
+def _only(place: int, values) -> list[tuple]:
+    """Allowed only when the argument is one of these."""
+    checks = [(_EQUAL, len(values) - at, 0, value) for at, value in enumerate(values)]
+    return [_argument(place), *checks, _REFUSE, _ALLOW]
+
+
+def _never(place: int, values) -> list[tuple]:
+    """Refused when the argument is one of these."""
+    return [*_only(place, values)[:-2], _ALLOW, _REFUSE]
+
+
+def _judged(pid: int, files_version: int) -> dict[str, list[tuple]]:
+    """The calls that are fine for one use and refused for another."""
+    own = _only(0, (0, pid))  # this process itself: Python and numpy use these
+    rules = {
+        "clone": [_argument(0), (_HAS_BIT, 1, 0, 0x10000), _REFUSE, _ALLOW],  # a thread only
+        "clone3": [_ABSENT],  # its wish is out of sight; the C library then uses clone
+        "tgkill": own, "prlimit64": own, "sched_setaffinity": own,
+        # Local, and a stream: a datagram pair can still send to another program's local socket.
+        "socketpair": [_argument(0), (_EQUAL, 0, 3, 1), _argument(1), (_AND, 0, 0, 0xF),
+                       (_EQUAL, 1, 0, 1), _REFUSE, _ALLOW],
+        # The memory limit leaves out "grows down" memory, and shared memory without a file.
+        "mmap": [_argument(3), (_HAS_BIT, 3, 0, 0x100), (_HAS_BIT, 0, 1, 0x20),
+                 (_HAS_BIT, 1, 0, 1), _ALLOW, _REFUSE],
+        # Times: fine for an open file (no path, so both halves of the address are 0).
+        "utimensat": [_argument(1), (_EQUAL, 0, 2, 0), (_LOAD, 0, 0, 28), (_EQUAL, 1, 0, 0),
+                      _REFUSE, _ALLOW],
+        # "Tell process N with signal S when this line has data" is a way to end another process.
+        "fcntl": _never(1, (8, 10, 15)),  # F_SETOWN, F_SETSIG, F_SETOWN_EX
+        "ioctl": _never(1, (0x8901, 0x8902)),  # FIOSETOWN, SIOCSPGRP
+    }  # fmt: skip
+    if files_version < 3:  # an older Landlock does not see that a file is made empty
+        def no_emptying(place):  # opening for reading (or for nothing) with "make it empty"
+            return [_argument(place), (_HAS_BIT, 0, 4, 0x200), (_AND, 0, 0, 3),
+                    (_EQUAL, 2, 0, 1), (_EQUAL, 1, 0, 2), _REFUSE, _ALLOW]  # fmt: skip
+
+        rules |= {"truncate": [_REFUSE], "open": no_emptying(1), "openat": no_emptying(2),
+                  "openat2": [_ABSENT]}  # fmt: skip
+    return rules
+
+
+def call_filter(machine: str, pid: int, files_version: int) -> list[tuple]:
+    """The whole list of steps the kernel goes through for every system call."""
+    column, mark = MACHINES[machine]
+    steps = [(_LOAD, 0, 0, _MACHINE), (_EQUAL, 1, 0, mark), _REFUSE, (_LOAD, 0, 0, _NUMBER),
+             (_AT_LEAST, 0, 1, NEWEST_KNOWN + 1), _ABSENT]  # fmt: skip
+    rules = [(numbers[column], [_REFUSE]) for numbers in ALWAYS_REFUSED.values()]
+    rules += [(JUDGED[name][column], rule) for name, rule in _judged(pid, files_version).items()]
+    for number, rule in rules:
+        if number is not None:
+            steps += [(_EQUAL, 0, len(rule), number), *rule]
+    return [*steps, _ALLOW]
+
+
+def lock_calls(libc, machine: str, files_version: int) -> bool:
+    """Seccomp: no new program, no signal to another process, no network. Threads still work.
+    False when this server does not offer it."""
+    # An empty question: a kernel that knows filters says "bad address", another "not valid".
+    libc.prctl(_SET_FILTER, 2, None, 0, 0)
+    if machine not in MACHINES or ctypes.get_errno() != errno.EFAULT:
+        return False
+    steps = call_filter(machine, os.getpid(), files_version)
+    code = ctypes.create_string_buffer(b"".join(struct.pack("HBBI", *step) for step in steps))
+    program = struct.pack("HxxxxxxP", len(steps), ctypes.addressof(code))
+    if libc.prctl(_NO_NEW_RIGHTS, 1, 0, 0, 0) or libc.prctl(_SET_FILTER, 2, program, 0, 0):
+        raise _failed("call lock")
+    return True
+
+
+def _through_the_open_file(event: str, change):
+    """os.chmod or os.utime, but on the opened file. The kernel lock refuses both by path, because
+    Landlock does not look at them; a file that it lets this process open may be changed."""
+
+    def on_open_file(path, *args, dir_fd=None, follow_symlinks=True, **named):
+        if isinstance(path, int):
+            return change(path, *args, **named)
+        sys.audit(event, path)  # the basic lock judges it as a change, not only as a read
+        flags = os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC  # a pipe must not make it wait
+        spot = os.open(path, flags | (0 if follow_symlinks else os.O_NOFOLLOW), dir_fd=dir_fd)
+        try:
+            return change(spot, *args, **named)
+        finally:
+            os.close(spot)
+
+    return on_open_file
+
+
+def start(root: str, extra=(), megabytes: int = 2048) -> tuple[dict, Blocked]:
     """Put the lock on. Returns which parts are on, and the list of refused actions."""
     # Python would try to save compiled library files next to the libraries, which is refused.
     sys.dont_write_bytecode = True
+    folders = readable(extra)
+    state = {"files": 0, "calls": False}
+    if sys.platform == "linux":
+        libc = _c_library()
+        limit(megabytes)
+        state["files"] = lock_files(libc, root, folders)
+        state["calls"] = lock_calls(libc, os.uname().machine, state["files"])
+        os.chmod = _through_the_open_file("os.chmod", os.chmod)
+        os.utime = _through_the_open_file("os.utime", os.utime)
     blocked = Blocked(root)
-    watch = Watch(root, readable(extra), blocked)
+    watch = Watch(root, folders, blocked)
     close_second_python(watch)
     sys.addaudithook(watch)
-    return {"files": 0, "calls": False}, blocked
+    return state, blocked
