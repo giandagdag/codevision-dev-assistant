@@ -276,6 +276,8 @@ class FailureReport(_Shape):
     running_test: str = ""
     # Planned files to send to the Generator again (decision D-J).
     files_to_fix: list[str] = Field(default_factory=list)
+    # Fix G39 C5: what the test sandbox refused. A report saved before G39 has none.
+    blocked: list[str] = Field(default_factory=list)
 
 
 # --- saved rows ---

@@ -47,7 +47,8 @@ ADD_CASE_TYPE = "da-add-case-go"  # the button
 ADD_CASE_FIELD_TYPE = "da-add-case-field"  # the criterion picker and the text box
 ADD_CASE_LABEL = "Add a test case"
 
-ARCH_PASSED_TEXT = "Passed, {count} architecture warning(s)"
+BLOCKED_LINE = "Blocked by the test sandbox: {action}"
+ARCH_PASSED_TEXT ="Passed, {count} architecture warning(s)"
 TESTS_NOT_RUN = "Not run: the code checks (Layer A) failed first. See the Build tab."
 TESTS_NOTE = "These tests run on the CodeVision server. They are not copied to your folder."
 TURN_TITLE = "Your turn"
@@ -291,12 +292,22 @@ def _layer_boxes(view: BuildView) -> dmc.SimpleGrid:
     return dmc.SimpleGrid(
         [
             _layer_box("Does it run?", *_layer_a_state(last.layer_a if last else None)),
-            _layer_box("Does it behave?", *_layer_b_state(last.layer_b if last else None)),
+            _layer_b_box(last.layer_b if last else None),
             _layer_c_box(view),
         ],
         cols=3,
         id=LAYERS_ID,
     )
+
+
+def _layer_b_box(result: LayerBResult | None) -> dmc.Paper:
+    """G39 C4: what the test sandbox refused stands under the result, also on a passed round (a
+    module that is not in the plan may hide a refusal)."""
+    box = _layer_box("Does it behave?", *_layer_b_state(result))
+    for action in result.blocked if result else []:
+        line = BLOCKED_LINE.format(action=action)
+        box.children.append(dmc.Text(line, size="xs", style={"overflowWrap": "anywhere"}))
+    return box
 
 
 def _layer_c_box(view: BuildView) -> dmc.Paper:

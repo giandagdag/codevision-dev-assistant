@@ -9,6 +9,7 @@ from pathlib import Path
 
 from agents.da_check_words import FROZEN_TEST_TEXT, MISSING_LIBRARY_TEXT, NOT_PROVEN_TEXT
 from agents.da_evidence_helper import hide_secret
+from agents.da_sandbox_guard import BLOCKED_WORDS
 from pydantic_classes.da_build_models import ErrorFrame, LayerBResult, LoadError
 
 _MISSING = re.compile(r"No module named '([^']+)'")
@@ -21,6 +22,10 @@ SYSTEM_FAULTS = ("missing_library", "frozen_test")  # the Developer Assistant / 
 # row: unittest re-raises KeyboardInterrupt, so it is listed for the spec's wording only.
 EXITS = ("SystemExit", "KeyboardInterrupt")
 EXIT_WORDS = "Code stopped the program (sys.exit or command-line parsing)"
+# Fix G39 C6: the first words of a memory stop. The sandbox adds the limit.
+MEMORY_WORDS = "Stopped: the tests used more than"
+# These messages are whole sentences for a person, so no screen puts an exception name around them.
+OWN_SENTENCES = (BLOCKED_WORDS, MEMORY_WORDS)
 _FILE_LINE = re.compile(r'File "([^"]+)", line (\d+)')
 
 
@@ -133,8 +138,9 @@ def clean_result(result: LayerBResult) -> None:
 
 
 def reason_lines(result: LayerBResult | None) -> list[str]:
-    """The reason a run is not clean, as plain lines: a load error with the end of its trace,
-    and every Not proven row with its message. Empty when there is nothing to explain."""
+    """The reason a run is not clean, as plain lines: a load error with the end of its trace, a
+    memory stop (said once), and every Not proven row with its message. Empty when there is
+    nothing to explain."""
     if result is None:
         return []
     lines: list[str] = []
@@ -142,6 +148,7 @@ def reason_lines(result: LayerBResult | None) -> list[str]:
     if error is not None:
         lines.append(load_error_line(error))
         lines += error.traceback_tail
+    lines += [item.message for item in result.tests if item.message.startswith(MEMORY_WORDS)][:1]
     for item in result.tests:
         if item.result == "not_proven":
             lines.append(f"{item.name}: {item.message or 'Not proven: no result recorded'}")

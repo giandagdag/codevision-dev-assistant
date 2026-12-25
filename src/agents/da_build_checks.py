@@ -21,7 +21,14 @@ from agents.da_agent_tests import fake_call_problems
 from agents.da_agent_yaml import is_yaml_path, yaml_file_problems
 from agents.da_approach_checks import matches_any, normalise_path
 from agents.da_installed_packages import allowed
-from agents.da_load_errors import EXITS, hide_sandbox, load_error_line, load_exit_frames
+from agents.da_load_errors import (
+    EXITS,
+    OWN_SENTENCES,
+    hide_sandbox,
+    load_error_line,
+    load_exit_frames,
+)
+from agents.da_sandbox_guard import BLOCKED_WORDS
 from agents.da_understand_agent import strip_think_block
 from agents.da_workspace_checks import (
     apply_line_ending,
@@ -1046,6 +1053,7 @@ def build_failure_report(
         timed_out=bool(layer_b and layer_b.timed_out),
         running_test=layer_b.running_test if layer_b else "",
         files_to_fix=files_to_fix,
+        blocked=list(layer_b.blocked) if layer_b else [],
     )
 
 
@@ -1070,6 +1078,11 @@ def report_for_developer(report: FailureReport) -> str:
 ERROR_ADVICE = (
     "The test expected printed output but the code raised {type}. Catch it where the output is "
     "printed, or change the callee to return a value, as the error contract says."
+)
+# Fix G39 C5: also said when the code hid the refusal, because hiding it is no fix.
+BLOCKED_ADVICE = (
+    "Use tempfile for files. Pass in or replace anything that needs the network, another program "
+    "or a file outside the test folder."
 )
 
 
@@ -1115,7 +1128,8 @@ def _error_block(item: FailureItem, planned: list[str] | None) -> list[str]:
         f"  {item.exception_type}: {item.message}",
     ]
     lines += [f"  in {f.file} line {f.line}: {f.code}" for f in reversed(where)]
-    lines.append(f"  {ERROR_ADVICE.format(type=item.exception_type)}")
+    if not item.message.startswith(OWN_SENTENCES):  # G39: catching a refusal only hides it
+        lines.append(f"  {ERROR_ADVICE.format(type=item.exception_type)}")
     return lines
 
 
@@ -1130,6 +1144,8 @@ def report_for_generator(report: FailureReport, planned: list[str] | None = None
     """The developer's lines plus the cut traceback lines of each failed test. An Error with a
     recorded type also gets its own block (R3); `planned` picks the frames that are the plan's."""
     lines = [report_for_developer(report)]
+    if report.blocked:
+        lines.append(f"{BLOCKED_WORDS}{'; '.join(report.blocked)}. {BLOCKED_ADVICE}")
     for item in report.items:
         if item.result == "error" and item.exception_type and not item.note:
             lines += _error_block(item, planned)

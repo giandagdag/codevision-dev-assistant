@@ -23,6 +23,7 @@ from pathlib import Path
 from agents.da_build_checks import find_test_methods
 from agents.da_load_errors import (
     EXITS,
+    MEMORY_WORDS,
     exit_sentence,
     hide_sandbox,
     load_exit_frames,
@@ -51,7 +52,10 @@ EVIDENCE_NAME = "da_evidence.py"
 ALWAYS_SKIPPED = ("__pycache__", "*.pyc")
 NOT_PROVEN_MESSAGE = "Not proven: no result recorded"
 NOT_RUN_MESSAGE = "Did not run: the test file could not load"
-START_FAILED = "The sandbox could not start: "
+# C6: how Python, a C++ library and Linux say that there is no memory left.
+MEMORY_SIGNS = ("MemoryError", "bad_alloc", "Cannot allocate memory")
+TAIL_BYTES = 2000
+START_FAILED ="The sandbox could not start: "
 # How much of a file from the test folder is read. The tested code can write any file there.
 RESULTS_LIMIT_BYTES = 20 * 1024 * 1024
 SMALL_LIMIT_BYTES = 64 * 1024
@@ -179,16 +183,19 @@ def sandbox_environment(root: Path) -> dict[str, str]:
 
 class _Capture:
     """Reads the process output on its own thread and keeps only the first 200 KB, so a test that
-    prints without end can neither fill memory nor block on a full pipe."""
+    prints without end can neither fill memory nor block on a full pipe. The last words are kept
+    apart: they say why a process died."""
 
     def __init__(self, stream):
         self.data = bytearray()
+        self.tail = b""
         self.cut = False
         self._thread = threading.Thread(target=self._drain, args=(stream,), daemon=True)
         self._thread.start()
 
     def _drain(self, stream) -> None:
         while chunk := stream.read(65536):
+            self.tail = (self.tail + chunk)[-TAIL_BYTES:]
             room = OUTPUT_LIMIT_BYTES - len(self.data)
             if room > 0:
                 self.data += chunk[:room]
@@ -243,11 +250,25 @@ def _run(
     problem = _lock_problem(root, output, timed_out)
     if problem:
         raise SandboxStartError(problem)
+    memory = f"{MEMORY_WORDS} {megabytes} MB of memory"
+    last_words = capture.tail.decode("utf-8", errors="replace")
     result = _read_results(
-        root, output, capture.cut, timed_out, timeout_seconds, process.returncode, expected
-    )
+        root, output, capture.cut, timed_out, timeout_seconds, process.returncode, expected,
+        memory if any(sign in last_words for sign in MEMORY_SIGNS) else "",
+    )  # fmt: skip
+    _name_memory_errors(result, memory)
     result.blocked = _read_blocked(root)
     return result
+
+
+def _name_memory_errors(result: LayerBResult, sentence: str) -> None:
+    """C6: Python's MemoryError has no text of its own, and numpy's (another name) talks of
+    arrays. Both say the sentence instead."""
+    for item in result.tests:
+        if item.result == "error" and item.exception_type.endswith("MemoryError"):
+            item.message = sentence
+    if result.load_error is not None and result.load_error.error_type.endswith("MemoryError"):
+        result.load_error.message = sentence
 
 
 def _lock_problem(root: Path, output: str, timed_out: bool) -> str:
@@ -312,7 +333,10 @@ def _read_results(
     timeout_seconds: int,
     returncode,
     expected: list[str],
+    memory: str = "",
 ) -> LayerBResult:
+    """`memory` is the sentence for a memory stop, given when the last words of the process speak
+    of memory. It counts only when the process died before every test had a result."""
     tests, stand_ins = _read_outcomes(root / "results.json")
     running = _read_text(root / "running.txt")
     if timed_out:
@@ -331,6 +355,8 @@ def _read_results(
             strict=True,
         )
     error = ""
+    finished = {item.name for item in tests}
+    missing = [name for name in expected if name not in finished]
     # Fix NP: a stand-in row means the file (or its set-up) could not load. The first one is the
     # reason; only the methods with no real result of their own did not run.
     load_error = stand_ins[0] if stand_ins else None
@@ -348,6 +374,19 @@ def _read_results(
             TestOutcome(result="not_run", name=name, **({"message": NOT_RUN_MESSAGE} | extra))
             for name in expected
             if name not in reported
+        ]
+    elif memory and returncode not in (0, None) and (missing or not tests):
+        # Like the time limit: the test that was running failed, the ones after it did not run.
+        stopped = running if running in missing else "(test run)"
+        tests.append(
+            TestOutcome(
+                name=stopped, result="error", message=memory, exception_type="MemoryError"
+            )
+        )
+        tests += [
+            TestOutcome(name=name, result="not_run", message=memory)
+            for name in missing
+            if name != stopped
         ]
     elif not tests and returncode not in (0, None):
         tests = [

@@ -6,7 +6,7 @@ text here goes through hide_sandbox again, so an older or unclean row is safe to
 
 from pathlib import PurePosixPath
 
-from agents.da_load_errors import EXITS, exit_sentence, hide_sandbox
+from agents.da_load_errors import EXITS, OWN_SENTENCES, exit_sentence, hide_sandbox
 from pydantic_classes.da_build_models import Contract, ErrorFrame
 
 OLD_ERROR_TEXT = "Error (type not recorded: built before 9 Dec)"
@@ -53,6 +53,8 @@ def what_happened(exception_type: str, message: str) -> str:
     """The Build tab line: 'ValueError: INVALID INPUT (raised, not printed)'."""
     if exception_type in EXITS:
         return exit_sentence()
+    if message.startswith(OWN_SENTENCES):  # G39: the sandbox stopped it, the code raised nothing
+        return hide_sandbox(message)
     if not exception_type:
         return OLD_ERROR_TEXT + (f": {message}" if message else "")
     return hide_sandbox(f"{exception_type}: {message} (raised, not printed)")
