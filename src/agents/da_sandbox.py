@@ -4,9 +4,20 @@ Like SBMJOB into a separate batch subsystem: the job has its own QTEMP (a tempor
 vanishes when it ends), no access to the interactive session's secrets, and the system ends it if
 it runs too long.
 
-HONEST LIMITS (also in the plan): a separate process with a time limit and an empty environment
-is not a full jail. It does not block the network at operating-system level and does not cap
-memory. Layer A's import and call rules plus "no keys in the environment" are the guard.
+Fix G39: before the first line of the tested code runs, the process gives up its authority
+(da_sandbox_guard.py): its own folder and Python's libraries, no network, no other program, limited
+memory. Admin, Repository and index, "Test sandbox lock" says what this server really has.
+
+HONEST LIMITS (also in the README):
+- Windows has the basic lock only (Python's own hook, and the memory limit). It stops mistakes and
+  simple tricks, not a determined attacker. A Linux server without Landlock or seccomp is the same.
+- The tested code shares a process with the test runner, so hostile code could fake its own result.
+  It still cannot reach the server.
+- A CodeVision module that opens a log file or a connection while it loads is refused too.
+- Left open by the full lock: whether a file outside exists, its name, size and extra attributes
+  (never its content), and the permissions and times of Python's library files when they belong to
+  the user of the app.
+- The number of files in the test folder is not limited, only the size of each (100 MB, Linux).
 """
 
 import ast

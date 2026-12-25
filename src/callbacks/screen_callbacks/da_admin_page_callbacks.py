@@ -113,6 +113,7 @@ from agents.da_group_cards import (
 from agents.da_rule_draft import draft_report_state, draft_rulebook, read_draft
 from agents.da_rule_impact_job import check_stall, pdf_download_data, reports_by_version
 from agents.da_safety_release import ReleaseError, keep_stopped, release
+from agents.da_sandbox_try import SANDBOX_LOCK, sandbox_lock_state
 from agents.da_version_summary import summary_lines, summary_pdf
 from callbacks.screen_callbacks.da_admin_draft_callbacks import (
     DRAFT_ACTIONS,
@@ -346,7 +347,12 @@ from layouts.da_admin_queue_ids import (
     VIEW_QUEUE,
     queue_button_id,
 )
-from layouts.da_admin_repo_tab import PYTHON_LINE_ID, setting_text
+from layouts.da_admin_repo_tab import (
+    PYTHON_LINE_ID,
+    SANDBOX_LOCK_ID,
+    sandbox_lock_colour,
+    setting_text,
+)
 from layouts.da_admin_review_view import bulk_bar, empty_list
 from layouts.da_capability_map_view import MAP_PATH
 from layouts.da_inbox_page import INBOX_PATH
@@ -1393,6 +1399,15 @@ def python_line_action(settings: Settings) -> str:
         return setting_text(TESTS_RUN_WITH, tests_run_with(settings))
 
 
+def sandbox_lock_action(settings: Settings) -> tuple[str, str]:
+    """The "Test sandbox lock" line and its colour, after a real try (Fix G39 C1). Admin only."""
+    if not admin_or_refuse(settings, "sandbox_lock_action"):
+        raise PreventUpdate
+    with tab_log(TAB_REPO), part("settings"):
+        state = sandbox_lock_state(settings)
+    return setting_text(SANDBOX_LOCK, state), sandbox_lock_colour(state)
+
+
 def _register_installed(app) -> None:
     from layouts.da_admin_coding_tab import (
         INSTALLED_AGAIN_BTN,
@@ -1415,6 +1430,14 @@ def _register_installed(app) -> None:
     @app.callback(Output(PYTHON_LINE_ID, "children"), Input(PYTHON_LINE_ID, "id"))
     def fill_python_line(_id):  # the line has this id only while the version is not known
         return python_line_action(get_admin_settings())
+
+    @app.callback(
+        Output(SANDBOX_LOCK_ID, "children"),
+        Output(SANDBOX_LOCK_ID, "c"),
+        Input(SANDBOX_LOCK_ID, "id"),
+    )
+    def fill_sandbox_lock(_id):  # runs when the card appears; a known answer comes at once
+        return sandbox_lock_action(get_admin_settings())
 
 
 def sonar_refresh_action(settings: Settings, clicks):
