@@ -1,0 +1,173 @@
+# Fix G39 plan: the test sandbox lock
+
+Spec: `specs/fix-g-39.md` (v1.0, approved 25 Dec). Branch `phase-g-fix-39`, cut from `origin/main` at f915e34 (G38 is merged, PR #223). PR goes into `main`.
+Nine steps, commit subjects "G39 step N". A builder run does at most three steps. Z1 to Z5 of G13 Part 0 apply. No new library. No step changes `ops/`, `.claude/` or
+`.env.example`. Nothing about the work server goes into code, tests, PR or issues.
+
+## Checks at branch start
+
+**Z1, green before the start.** The untouched branch (1373141, only the spec differs from `main`) passed the whole CI on Linux: run 51810295408, success. On the laptop the last full batches ran on 1ded459, whose
+source and tests are the same as this branch (`git diff --stat 1ded459 HEAD` shows two files in `specs/` only): 6640 passed, 2 skipped, 2 xpassed, 0 failed.
+
+**Z4, after every step.** The full batches on the laptop (Windows), ruff and the smoke check, and the CI run of the push (Linux, the whole suite). The counts go into Results before the next step starts. The laptop has no Linux, so
+**CI is the only place where the full lock can be tried**. Its result is read with `ops/ci_failures.py phase-g-fix-39`. The attack tests are red on purpose (red first) after step 2: on the laptop until step 3 and on Linux until step 4. Every other test must be green.
+
+**Panel check against the code.** Every listed item exists:
+- Server settings card: `da_admin_repo_tab.py:129-144`, "Tests run with" from `da_admin_overview.py:324-332`, filled later by `fill_python_line` (`da_admin_page_callbacks.py:1415`). Also there and not listed, so they stay: the other twelve lines.
+- Build tab: `da_build_panel.py`: Layer A box and problem lines `:310, :373`, Layer B box `:320`, reason block `:329`, "Tests run with" `:109`, progress `:266`, files `:413`.
+- Tests tab and PDF: a failed test's message, `da_build_panel.py:203, :402`, `da_test_report_pdf.py`.
+Nothing listed is missing.
+
+**All sandbox runs go through `run_tests`:** `da_build_loop.py:896` (required results), `:961` (code tests), `:994` (trace of a bug), `:1242` (requirement tests), `:1774` (expected to change), `da_refine_bug.py:385` (bug test), `da_safety_net_flow.py:117`
+(safety net). None needs a change: the arguments and the answer of `run_tests` stay the same.
+
+## Choices this plan makes where the spec leaves room
+
+1. **What the kernel lock refuses beyond the prototype.** The prototype list misses ways to do what the spec forbids. Added: `tgkill` to another process, `rt_sigqueueinfo`, `rt_tgsigqueueinfo` (signals); `prlimit64` and `sched_setaffinity` on
+   another process, `setpriority`, `sched_setparam`, `sched_setscheduler`, `sched_setattr`, `ioprio_set`, `migrate_pages`, `move_pages`, `process_madvise` (change another process); `pidfd_open`, `pidfd_getfd`, `kcmp`, `perf_event_open`,
+   System V shared memory, semaphores and queues, `mq_open`, the key ring calls (look into another process); `bpf`, `userfaultfd`, `unshare`, `setns` (ways to more authority); the two other `io_uring` calls. `tgkill`, `prlimit64` and `sched_setaffinity`
+   stay allowed for the process itself, because Python and numpy use them.
+2. **No socket at all, not even a local one.** The prototype allows local (Unix) sockets, and through one a program can reach a service on the same server. asyncio does not need them: it uses `socketpair`. That call stays allowed for the
+   stream type only, because a pair of the datagram type can still send to another local socket.
+3. **Memory that the limit does not count.** Linux leaves out shared memory without a file (`mmap.mmap(-1, size)`, `memfd_create`, `memfd_secret`) and memory with the "grows down" flag, so 3 GB would still be possible. All are refused. The size of the stack of the process is fixed too.
+4. **`truncate` by path** is refused when the kernel's file lock is older than version 3, which does not cover it.
+5. **Permissions, owner and time stamps of files.** Landlock does not cover them, so a C call could make the database unreadable. The calls that take a path (`chmod`, `chown`, `utime`, extended attributes and their variants) are refused on Linux. Normal tests need `os.chmod` and `os.utime`
+   (`shutil.copy` uses them), so on Linux the guard lets those two open the file first and change it through the open file. Only files the lock lets it open can be changed that way. Two leftovers, asked in issue #225 (option A, accept, is built; no step waits, but the PR is not merged before the answer): the permissions and times of Python's own library
+   files when they belong to the same user, and that `os.stat` still tells the name and size of a file outside. Both go into the honest limits, the README and the PR body. A file that nobody may read (mode 000) cannot be changed back by a test.
+6. **Basic lock on Windows.** asyncio makes its inner line with `socket.socketpair()`, which on Windows makes a socket and connects on the own computer. That one function is let through, by its exact code. Making any other socket is refused, on every system, so asyncio's own Windows connection call never gets a socket to use.
+7. **More basic-lock holes that are cheap to close:** a second Python inside the process (its hooks start empty), SQLite addresses that start with `file:`, registry writes, and the Windows file calls below `open`. A thread that is inside the hook does not
+   switch the hook off for the other threads (the prototype had one switch for all).
+8. **What is remembered as blocked (C4).** Every refusal of the code under test, also in a thread. Not remembered: a refusal while a **library** is being loaded (`requests` tries a local socket when it loads and copes with the refusal). It is
+   refused all the same. Otherwise every program that uses `requests` would show a "Blocked" line. At most 20 lines, each action once.
+9. **A hidden block (`except Exception: pass`) fails the test (assumption 4, C4).** When a test ends well but an action was blocked while it ran, its result is "Failed" with "The test sandbox blocked: <action>". When a file that this run placed (a planned file or the test file) hides a block while it **loads**, the first
+   test of the run gets that result. When another CodeVision module does it, no test is failed for it, because the AI cannot change that module: only the line on the Build tab shows.
+10. **How the run tells the app.** The guard writes `lock.json` (which parts are on, or why it could not start) and `blocked.txt` in the test folder at the moment of the refusal, so a time limit or a crash loses nothing. No `lock.json`
+    and no time-out means that the tests never started: "The sandbox could not start: ...", which uses no fix round (A8).
+11. **The app reads the folder of a stranger.** The app is not locked, and today it opens `running.txt` and `results.json` without looking. Tested code can put a link to `.env` there, and the app would show its content as a test name. All four files are read by one helper, after the process has ended: no link,
+    only an ordinary file, at most 20 MB for the results and 64 KB for the others. Every blocked line is made one line, cut at 200 characters and goes through `hide_sandbox`, because the tested code can write any text into it. This is done where the file is read, so `clean_result` needs no change.
+12. **"Offered" (A8).** Landlock: the kernel answers the version question with 1 or more. Seccomp: the kernel knows the filter call and the machine is x86_64 or aarch64. Windows: `CreateJobObjectW` gives a job. After that, every failure stops the run.
+    A Windows that gives no job at all keeps today's way (taskkill) with today's log line, without the memory limit; the sleeping process is woken all the same. When there is a job but the process cannot join it, the process is ended.
+13. **A4 does not stop a run.** The spec says what it does: the lock counts as not working (red line in Admin) and the log names the kind of file. The runs that must stop are in A8. The files are looked at by place, also when they do not exist yet. Without settings (some tests) there is no check, and new settings are read with a default, as `test_python` does.
+    The folders of this app's own Python come from `readable()` in this process. Another Python is asked once and the answer is kept until the restart.
+14. **Windows memory (T10).** `.venv\Scripts\python.exe` starts a second Python. The runner is therefore started asleep, put in the job and then woken, so the second one is always inside. The limit is on the whole job.
+15. **C6.** The test that was running gets "Error" with "Stopped: the tests used more than <n> MB of memory", like a test that runs into the time limit. The tests after it get "Did not run" with the same words, not "Not proven". So the run counts as the
+    code's fault and the AI gets a fix round. A crash counts as a memory crash when its last output says so (`MemoryError`, `bad_alloc`, `Cannot allocate memory`). The sentence shows once in the reason block.
+16. **Only the three old tests of T9 change.** So: (a) the two thread settings of A9 are added where the process starts, not in `sandbox_environment`, because `test_the_environment_holds_only_what_python_needs` lists its keys; (b) the new Admin line is drawn by the card
+    itself and not added to `server_settings_view`, because `test_11_38_...` lists its names. One row is added to the table of `test_da_g29_admin_gates.py` for the new Admin call; its old rows stay.
+    `test_da_env_example.py` wants the exact settings of `.env.example`. The two new settings are optional, so they go in as comment lines (`# DA_SANDBOX_MEMORY_MB=2048`), as the other optional ones, and that test stays. The PR body gives the lines word for word.
+17. **The Admin line (C1)** always shows "Trying the lock..." first and fills itself. After the first try the answer is there at once. The first person who opens it starts one try, others wait for the same one.
+18. **The real try (C2) goes past Python's own hook.** On a server with the full lock the three actions are done by C calls, so only the kernel can refuse them, and the refusal must be the lock's own error (EACCES for the file, EPERM for the connection and the program), not "nobody listens there": the connection goes to a listener the app opens for the try. With the basic lock they are done
+    in Python. The try uses the inner start `_run`, not a new `run_tests` call, because `test_g3_1_every_run_tests_call_in_src_passes_settings` counts those. In the same way every attack of T1 runs twice on Linux: as a build would run it, and with the hook left out.
+19. **B1, which names are risky.** The names the rule check already refuses, plus: for `sys` the name `modules`, for `subprocess` its start functions, for `ctypes` its library loaders. These stand in a list of their own, so that a plain `subprocess.run()` is judged as today (by the blocked imports). `sys.modules.get(...)` counts as reading.
+    Writing (`sys.modules["x"] = stub`) stays allowed. `__builtins__` counts as `builtins`.
+20. **C5.** The failure report gets a `blocked` list too (empty by default), so the fix prompt has the line also when the code hid the error.
+21. **Tracebacks.** A blocked action ends in our own guard file. Its lines are left out of the trace that is saved, so the last line is the code's own line, as for every other error. The runner does this on the text lines, because unittest gives the trace of an import error as text only. A trace without the guard in it stays as it is.
+22. **`DA_SANDBOX_READ_DIRS`** is a list with commas, like `DA_ADMIN_IDS`. The check of A10 is at the end of `load_settings`, so the app stops with the plain setting message in every way it can be started. The list of private files lives in `agents/da_sandbox_lock.py`; `load_settings` imports it inside the function and only when the setting is not
+    empty, so there is no circle. A test starts a fresh Python that loads the settings first.
+23. **A working function the spec did not see: the required result of a command line** (G9, "`python tool.py` is run ... it prints ..."). The app's own check starts his script as a second Python (`da_required_results.py:172`), inside the sandbox. The lock refuses that (assumption 3), so every such criterion would fail. Today's tests run this check
+    outside the sandbox, so they do not show it. The check now runs the script in the same, locked process, with its own arguments, output and exit code. The answers stay the same. One difference: a script that never ends is stopped by the time limit of the run and no longer by a limit of its own of 60 seconds. This needs `da_required_results.py`.
+
+## Touch list (Z3)
+
+| Step | Files |
+|---|---|
+| 1 | `CLAUDE.md`, this plan, new `tests/test_da_g39_pins.py` |
+| 2 | new `tests/da_g39_attacks.py`, new `tests/test_da_g39_attacks.py` |
+| 3 | new `src/agents/da_sandbox_guard.py`, `da_sandbox_runner.py`, `da_sandbox.py`, `da_build_models.py` (the `blocked` field), `da_required_results.py` (choice 23), new `tests/test_da_g39_guard.py`, `tests/test_da_g39_attacks.py`, `tests/test_da_sandbox.py` and `tests/test_da_sandbox_python.py` (T9 only) |
+| 4 | `da_sandbox_guard.py`, `da_sandbox.py`, `tests/da_g39_attacks.py`, `tests/test_da_g39_attacks.py`, new `tests/test_da_g39_kernel_lock.py` |
+| 5 | `da_sandbox_job.py`, `da_sandbox.py`, `da_config.py`, new `src/agents/da_sandbox_lock.py`, new `tests/test_da_g39_memory.py`, new `tests/test_da_g39_settings.py` |
+| 6 | `da_build_checks.py`, new `tests/test_da_g39_rule_check.py` |
+| 7 | `da_build_models.py`, `da_build_checks.py`, `da_load_errors.py`, `da_build_panel.py`, `da_sandbox.py`, `da_sandbox_runner.py`, new `tests/test_da_g39_build_tab.py` |
+| 8 | `da_sandbox_lock.py`, `da_admin_repo_tab.py`, `da_admin_page_callbacks.py`, `da_sandbox.py` (words), `README.md`, new `tests/test_da_g39_admin_line.py`, `tests/test_da_g29_admin_gates.py` (one row) |
+| 9 | new `docs/g39-*.png`, `specs/parked-items.md` when needed |
+
+This plan changes in every step. **Not in any commit:** `docs/g16-card-*.png` and `docs/g36-full-list-1366.png` (browser tests rewrite them), `ops/work_queue.json` and the stray `specs/parked-items.md.add`.
+
+## Steps
+
+### Step 1. Pins of today's results
+1. `CLAUDE.md` Current phase: G39 in progress; G38 (PR #223) and G31 (PR #222) as the merged ones; G37 goes.
+2. `tests/test_da_g39_pins.py`, green on the untouched source: the whole answer of `run_tests` for a pass, a failure, an error, a skip, an import error, a set-up error, an exit at import, a time limit, no tests, and a crash; the code that must keep working (T3): temporary
+   files, SQLite in memory and in the test folder, `shutil.copy2` with its time stamp, `os.chmod`, threads, asyncio, time zones, printing, reading a file of the copied source; and one run of each kind that goes through `run_tests`: requirement, required-result (a function and a command line, choice 23) and safety-net tests. Code tests and bug tests already run in the real sandbox in `test_da_code_tests.py` and `test_da_refine_bug.py`.
+   A time zone by name needs the zone files of the system, so that one check runs on Linux only.
+
+Callers: none, no source change.
+
+### Step 2. The attack tests, failing first (T1, T2)
+1. `da_g39_attacks.py` holds the 13 attacks as test texts, each through `run_tests` with made-up files. Every attack test also checks the outside: the file is not changed, the listener got no connection, the helper process still lives. More attacks, same way: a link and a pipe in place of `running.txt` and `results.json`, a huge
+   `results.json` (choice 11), a UDP and a TCP connection made by asyncio.
+2. T1 runs on Linux only and never skips there. T2 runs on every system. Red first: the laptop run and the CI run go into Results.
+
+Callers: none, no source change.
+
+### Step 3. The basic lock on every system, and how the run reports (A1, A3, A7, A8, A9, the `blocked` field)
+1. `da_sandbox_guard.py`: `readable`, `watch`, `start`. `run_tests` copies it next to the runner. The runner starts it before `src` is on the import path, so no planned file can stand in for a library the guard needs. When `start` fails, the runner writes the reason and ends without loading a test.
+2. The one helper that reads the four files (choice 11), `LayerBResult.blocked`, a hidden block fails its test (choice 9), the trace without the guard (choice 21), the two thread settings.
+3. T9: the three old tests, and only those. The clean-up is tested on its own with a harmless process that starts a child outside the lock.
+4. The command-line check of the required results runs the script in the same process (choice 23).
+5. `tests/test_da_g39_guard.py`: T4 (the names come from `requirements.txt`), T7 (the field and the failed test), A8 with a changed copy of the guard, T12, asyncio on Windows, a library load that is refused and not remembered, a block while the test file loads, the `file:` addresses, two threads at once.
+
+Callers: `runner.main`: only the `__main__` line of the runner, no change. `_build_folder`: `da_sandbox.py:73`, no change. `_run`: `da_sandbox.py:74`, no change (same arguments). `_read_results`: `da_sandbox.py:204`, `test_da_g21_exit_scan.py:122` calls it with seven arguments, so a new one gets a default. `_read_outcomes`:
+`da_sandbox.py:245`, `test_da_sandbox.py:434`, `test_da_g15_record_error.py:46`, no change (one path in, the same answer out). `_read_text`: `da_sandbox.py:246` only, changes. `_tail`, `_frames` of the runner: `da_sandbox_runner.py:42, :46, :64, :79` and `test_da_g15_pinned.py`, `test_da_g15_record_error.py`, no change (a trace without the guard gives the same lines).
+`LayerBResult`: read from the database in `db_tbl_da_build.py:508, :517`, `da_admin_metrics.py:198`, `da_test_report_view.py:67, :68`, no change (default). `RUNNER_SOURCE`: `da_sandbox.py:121` only. `_cli_method`: `da_required_results.py:134`, no change (same arguments); its text runs in `test_da_required_results.py:95`, no change.
+
+Tests: G39-2, G39-3 (the words), T2, T3, T4, T7, T9, T12.
+
+### Step 4. The kernel lock on Linux (A2, A5, the Linux part of A6)
+1. `limit`, `lock_files`, `lock_calls` in the guard, started before the hook, and `os.chmod` and `os.utime` through the open file (choice 5). The kernel has one time stamp call for both forms, so it is refused only when a path is given. The file is opened without waiting, so a pipe cannot hang the run. The memory limit is passed as a number (2048 until step 5).
+2. T1 green, each attack with and without the hook. More attacks, straight C calls: `chmod` on a file outside, `tgkill`, a local datagram pair, 3 GB of shared memory and with the "grows down" flag.
+3. `tests/test_da_g39_kernel_lock.py`: T5 (the part of A3: the app folder inside a Python folder), T6 with kernel answers faked by a stand-in for the C library on every system, and on Linux whole runs with a changed copy of the guard. The system call numbers of x86_64 are compared with the header file of the CI machine when it has one,
+   and the `aarch64` row with `asm-generic/unistd.h`, which is the list that machine uses. Every library of T4 again with the full lock.
+
+Callers: `start` and `readable` of the guard: `da_sandbox_runner.py` and `test_da_g39_guard.py`, no change (new arguments get defaults).
+
+Tests: G39-1, G39-5, T1, T5, T6.
+
+### Step 5. Memory on Windows, the settings, the private files (A4, A6, A10)
+1. T10 red first: a test that takes 3 GB under a `.venv` Python on Windows. Then `KillOnCloseJob.start(pid, megabytes)` with the limit on the whole job, the start asleep and the wake-up (choices 12 and 14).
+2. `Settings.sandbox_memory_mb` (2048, 512 to 8192) and `Settings.sandbox_read_dirs`; `run_tests` hands both to the runner.
+3. `da_sandbox_lock.py`: `private_files(settings)` gives kind and place (database, `.env`, sign-in key, Admin list, logs, index); `exposed_kinds(settings, folders)`; the log line without a path; the start check of A10.
+
+Callers: `KillOnCloseJob.start`: `da_sandbox.py:215`, changes. `_start_job`: `da_sandbox.py:193` changes, `test_da_sandbox.py:465` no change (one argument, default). `_end_process_tree`: `da_sandbox.py:202`, `test_da_sandbox.py:466`, no change. `_run`: `da_sandbox.py:74`, changes. `Settings(...)`: `da_config.py:155` changes, `conftest.py:115` and the
+other test fixtures no change (defaults). `load_settings`: many, no change (same arguments and answer).
+
+Tests: T5 (A4 reports it), T10, no job and a job that cannot be joined (faked), the limits of the setting, a read folder that holds a private file, an empty setting, a plain start (choice 22).
+
+### Step 6. Part B: disguised commands
+1. T8 red first. Then B1 and B2 in `_risky_call_problems`, with `text` and `before` for B3 (empty by default).
+
+Callers: `_risky_call_problems`: `da_build_checks.py:295` (test file), `:570` (generated code, changes: gives the text and the text before), `da_code_tests.py:94`, `da_refine_agent.py:427`, `da_safety_net_checks.py:65`, no change (tests are new text). `_is_risky`: `da_build_checks.py:461, :468`, no change.
+
+Tests: T8, each module and each form, through an alias, B2, B3 with a line that was there and the same trick on a new line.
+
+### Step 7. Part C on the build side (C3 to C6)
+1. "Blocked by the test sandbox: <action>" under the Layer B box; the line in the fix prompt (C5); the memory words (C6, choice 15).
+
+Callers: `build_failure_report`: `da_build_loop.py:1007, :1283`, `test_da_build_checks.py:513, :537, :547`, `test_da_enhance_build_checks.py:186, :217`, `test_da_g3_installed.py:42`, no change (same arguments). `report_for_generator`: `da_build_loop.py:832, :1009`, the tests of G15, G21, G3 and `test_da_build_checks.py:524`,
+no change (nothing blocked gives the same text). `reason_lines`: `da_build_panel.py:333`, `da_build_flow.py:305`, `test_da_g21_exit_words.py:100, :120`, no change (more lines only for a memory stop). `clean_result`: `da_build_loop.py:1257`, `test_da_g15_record_error.py:48, :60`, no change (choice 11). `FailureReport`: made in `da_build_checks.py:938`, changes;
+read from the database, no change (default). `_layer_boxes`: `da_build_panel.py:113`, changes inside.
+
+Tests: T7 on the page, T11 with a build saved as text before G39, C3 on the Tests tab and in the PDF, C5 with and without a hidden error, C6 for a crash, for an ordinary memory error and at import. G39-3.
+
+### Step 8. Part C in Admin, and the words (C1, C2, C7)
+1. `lock_state(settings)` in `da_sandbox_lock.py`: the real try (choice 18) through the same start as every run, kept per Python until the restart. The four possible values of C1.
+2. The line in the card and its callback, which begins with `admin_or_refuse`. The honest limits in `da_sandbox.py` and the README, with section 7 of the spec, the leftovers of choice 5, and that the number of files in the test folder is not limited (each at most 100 MB).
+
+Callers: `_setting_line`: `da_admin_repo_tab.py:56`, no change. `repo_view`: `da_admin_page.py`, no change (same arguments). `fill_python_line` and `python_line_action`: no change.
+
+Tests: each value of C1 (T5, T6 on the page), one try for two people, no path in the text, the Developer is refused, the tab does not wait, in a browser at 1366 px without a console error. G39-4, G39-5.
+
+### Step 9. The finish
+Screenshots at 1366 px, parked items, full batches, ruff, smoke check, code review (every line, with the Z5 question), PR. The PR body names the two `.env.example` lines that Claude chat or Gian adds, the leftovers of choice 5 with the answer of issue #225, and one thing for work-test line 3: when an existing CodeVision module is blocked while it loads,
+the build pauses with the words for a test file that cannot run, followed by "The test sandbox blocked: <action>". When a planned file imports that module, it counts as the code's fault and uses fix rounds.
+
+Callers: none, no source change.
+
+## Results
+- **Z1:** see above.
+- **Plan review round 1: CHANGES NEEDED, 3 Must fix, 9 Should fix, 5 FYI.** All taken. Must fix: the app reads the files of the run without following a link (choice 11); permissions, owner and times by path are refused and the two leftovers are asked in issue #225 (choice 5); a hidden block fails its test, as assumption 4 says (choice 9). Should fix: the attacks and the Admin try
+  also run past the hook (choice 18), `socketpair` for the stream type only (choice 2), "grows down" memory (choice 3), making a socket is refused (choice 6), blocked lines are cleaned (choice 11), the late import (choice 22), `.env.example` lines as comments (choice 16), the big step is three steps now (2 to 4), the guard in a trace that is text (choice 21).
+- **Plan review round 2: APPROVED, 0 Must fix, 4 Should fix, 5 FYI.** All taken in the text above: a hidden block while a planned file loads (choice 9), the error per action and the inner start (choice 18), issue #225 is answered before the merge (choice 5); the time stamp call and the pipe (step 4), the red laptop until step 3 (Z4), four values of C1 (step 8),
+  both outcomes for work-test line 3 (step 9).
+- **Found after the review, before any code:** the command-line check of G9 starts a program inside the sandbox (choice 23). It is pinned in step 1 through the real sandbox and rebuilt in step 3.
+- **Step 1 checks:** `tests/test_da_g39_pins.py`, 23 tests, green on the untouched source: 22 passed, 1 skipped on the laptop (the time zone by name, Linux only). `tests/ops` 735 passed. Ruff clean. No source line changed, so the laptop batches of Z1 still count; the whole suite with the new file runs in CI on Linux.
