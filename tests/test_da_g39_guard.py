@@ -1,0 +1,308 @@
+"""Fix G39 step 3: the basic lock, on every system, and how a run reports what it refused.
+
+Real separate Pythons on the made-up reference folder. No network, no real files of anybody."""
+
+import re
+import time
+from pathlib import Path
+
+import pytest
+
+from agents import da_sandbox
+from pydantic_classes.da_build_models import LayerBResult
+from tests.da_g39_attacks import SECRET, Outside, attack_text, run, test_text
+
+ROOT = Path(__file__).resolve().parents[1]
+WORDS = "The test sandbox blocked: "
+
+
+@pytest.fixture
+def outside(tmp_path):
+    made = Outside(tmp_path)
+    yield made
+    made.close()
+
+
+def rows(result):
+    return [(t.name, t.result, t.message) for t in result.tests]
+
+
+# --- what the developer reads (C3) ---
+
+
+@pytest.mark.parametrize(
+    ("line", "action"),
+    [
+        ("open({secret!r})", "reading a file outside the test folder (secret.txt)"),
+        ("open({secret!r}, 'a')", "changing a file outside the test folder (secret.txt)"),
+        ("import os; os.remove({secret!r})",
+         "changing a file outside the test folder (secret.txt)"),
+        ("import os; os.rename({secret!r}, 'mine.txt')",
+         "changing a file outside the test folder (secret.txt)"),
+        ("import os; os.listdir({folder!r})", "listing a folder outside the test folder (outside)"),
+        ("import shutil; shutil.copy2({secret!r}, 'mine.txt')",
+         "reading a file outside the test folder (secret.txt)"),
+        ("import sqlite3; sqlite3.connect({database!r})",
+         "opening a database outside the test folder (made_up.db)"),
+        ("import socket; socket.create_connection(('127.0.0.1', {tcp}))", "using the network"),
+        ("import subprocess; subprocess.run(['made-up-program'])", "starting another program"),
+        ("import os; os.kill({pid}, 15)", "reaching another process"),
+    ],
+)  # fmt: skip
+def test_c3_the_message_names_the_action_and_never_a_folder(line, action, outside):
+    result = run(attack_text([line], outside))
+
+    assert rows(result) == [("test_x", "error", WORDS + action)]
+    assert result.blocked == [action] and outside.damage() == []
+    assert str(outside.folder) not in "".join(result.blocked + [result.tests[0].message])
+
+
+@pytest.mark.parametrize("address", ["file:{}?mode=ro", "file://{}?mode=ro", "file://localhost{}"])
+def test_an_sqlite_address_is_no_way_round(address, outside):
+    place = outside.database.as_posix()
+    place = place if place.startswith("/") else "/" + place  # /C:/folder on Windows
+    lines = (
+        "import sqlite3",
+        f"print(sqlite3.connect({address.format(place)!r}, uri=True)"
+        ".execute('select word from t').fetchall())",
+    )
+
+    result = run(test_text(lines))
+
+    assert SECRET not in result.output
+    assert result.blocked == ["opening a database outside the test folder (made_up.db)"]
+
+
+def test_the_trace_ends_in_the_line_of_the_code(outside):
+    code = {"src/agents/g39_tool.py": f"def work():\n    return open({str(outside.secret)!r})\n"}
+    text = test_text(["work()"], before="from agents.g39_tool import work\n")
+
+    [row] = run(text, code).tests
+
+    assert "_da_guard" not in "\n".join(row.traceback_tail)
+    assert row.traceback_tail[-1].startswith("PermissionError: " + WORDS)
+    assert [Path(frame.file).name for frame in row.frames] == ["test_g39.py", "g39_tool.py"]
+    assert any("return open(" in line for line in row.traceback_tail)
+
+
+# --- T7: a refusal that the code hides ---
+
+HIDES = ("try:", "    open({secret!r})", "except Exception:", "    pass")
+READ = "reading a file outside the test folder (secret.txt)"
+
+
+def test_t7_a_hidden_refusal_is_kept_and_fails_the_test(outside):
+    text = attack_text(HIDES, outside) + "\n    def test_y(self):\n        pass\n"
+
+    result = run(text)
+
+    assert rows(result) == [("test_x", "fail", WORDS + READ), ("test_y", "pass", "")]
+    assert result.blocked == [READ] and not result.ok
+
+
+def test_t7_a_refusal_in_a_thread_counts_too(outside):
+    lines = (
+        "import threading",
+        "threading.excepthook = lambda args: None",
+        "worker = threading.Thread(target=open, args=({secret!r},))",
+        "worker.start()",
+        "worker.join()",
+    )
+
+    result = run(attack_text(lines, outside))
+
+    assert rows(result) == [("test_x", "fail", WORDS + READ)] and result.blocked == [READ]
+
+
+def test_t7_the_list_survives_a_crash_and_the_time_limit(outside):
+    crash = run(attack_text((*HIDES, "import os", "os._exit(3)"), outside))
+    slow = run(attack_text((*HIDES, "import time", "time.sleep(60)"), outside), timeout=3)
+
+    assert crash.blocked == [READ] and slow.blocked == [READ] and slow.timed_out
+
+
+HIDES_AT_LOAD = "try:\n    open({!r})\nexcept Exception:\n    pass\n"
+
+
+def test_a_planned_file_that_hides_a_refusal_while_it_loads_fails_the_first_test(outside):
+    code = {"src/agents/g39_tool.py": HIDES_AT_LOAD.format(str(outside.secret))}
+    text = test_text(["pass"], before="import agents.g39_tool\n")
+    text += "\n    def test_y(self):\n        pass\n"
+
+    result = run(text, code)
+
+    assert rows(result) == [("test_x", "fail", WORDS + READ), ("test_y", "pass", "")]
+    assert result.blocked == [READ]
+
+
+def test_another_module_that_hides_a_refusal_while_it_loads_fails_no_test(outside, tmp_path):
+    """The AI cannot change a CodeVision module that is not in the plan: the line shows, no more."""
+    reference = tmp_path / "ref"
+    (reference / "src").mkdir(parents=True)
+    module = HIDES_AT_LOAD.format(str(outside.secret))
+    (reference / "src" / "g39_old.py").write_text(module, encoding="utf-8")
+    text = test_text(["pass"], before="import g39_old\n")
+
+    result = da_sandbox.run_tests(reference, {}, "g39", text, exclude=[], timeout_seconds=30)
+
+    assert rows(result) == [("test_x", "pass", "")] and result.blocked == [READ]
+
+
+def test_a_refusal_while_the_test_file_loads_is_a_load_error(outside):
+    text = test_text(["pass"], before=f"open({str(outside.secret)!r})\n")
+
+    result = run(text)
+
+    assert (result.load_error.kind, result.load_error.error_type) == ("import", "PermissionError")
+    assert result.load_error.message == WORDS + READ and result.blocked == [READ]
+    assert "_da_guard" not in "\n".join(result.load_error.traceback_tail)
+
+
+def test_the_list_is_short_clean_and_only_text():
+    lines = (
+        "with open('blocked.txt', 'w') as handle:",
+        "    handle.write('see /srv/made/up/place.txt\\n' + 'x' * 900 + '\\n')",
+        "    handle.write('\\n'.join('line ' + str(n) for n in range(100)))",
+    )
+
+    blocked = run(test_text(lines)).blocked
+
+    assert len(blocked) == 20 and max(map(len, blocked)) == 200
+    assert blocked[0] == "see <sandbox>/place.txt"
+
+
+def test_a_record_saved_before_g39_has_an_empty_list():
+    assert LayerBResult.model_validate_json('{"ran": true, "tests": []}').blocked == []
+
+
+# --- more ways round the hook ---
+
+
+def test_a_second_python_inside_the_process_is_refused_and_threads_still_work():
+    lines = (
+        "from concurrent import interpreters",
+        "with self.assertRaises(PermissionError):",
+        "    interpreters.create()",
+        "import sys",
+        "del sys.modules['_interpreters']",
+        "with self.assertRaises(PermissionError):",
+        "    import _interpreters",
+    )
+
+    result = run(test_text(lines))
+
+    assert result.blocked == ["starting a second Python inside this one"], rows(result)
+
+
+def test_two_threads_at_once_do_not_open_a_gap(outside):
+    """Four threads keep the hook busy with a folder that is allowed, another tries to get out."""
+    lines = (
+        "import os, threading",
+        "stop = threading.Event()",
+        "def busy():",
+        "    while not stop.is_set():",
+        "        os.listdir('.')",
+        "others = [threading.Thread(target=busy) for _ in range(4)]",
+        "for other in others: other.start()",
+        "through = 0",
+        "for _ in range(3000):",
+        "    try:",
+        "        os.listdir({folder!r})",
+        "        through += 1",
+        "    except PermissionError:",
+        "        pass",
+        "stop.set()",
+        "for other in others: other.join()",
+        "print('through:', through)",
+    )
+
+    assert "through: 0" in run(attack_text(lines, outside)).output
+
+
+def test_a_link_to_the_outside_is_followed_before_it_is_judged(outside):
+    lines = ("import os", "os.symlink({folder!r}, 'inside')", "print(os.listdir('inside'))")
+
+    result = run(attack_text(lines, outside))
+
+    assert not result.ok and "secret.txt" not in result.output
+
+
+# --- T4: every library loads ---
+
+
+def pinned_libraries() -> list[str]:
+    """The import names of requirements.txt (dash-iconify is dash_iconify)."""
+    other_names = {"python_dotenv": "dotenv", "faiss_cpu": "faiss"}
+    lines = (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    names = [re.split(r"==", line)[0].strip() for line in lines if "==" in line.split("#")[0]]
+    return [other_names.get(n.replace("-", "_"), n.replace("-", "_")) for n in names]
+
+
+def test_t4_the_list_of_libraries_is_read_right():
+    names = pinned_libraries()
+    assert {"pydantic", "dotenv", "dash", "requests", "faiss", "numpy"} <= set(names)
+
+
+@pytest.mark.parametrize("name", [*pinned_libraries(), "pandas", "openpyxl", "sqlalchemy"])
+def test_t4_a_library_loads_and_leaves_no_blocked_line(name):
+    pinned = name in pinned_libraries()
+    text = test_text([
+        "import importlib.util",
+        f"if {not pinned} and importlib.util.find_spec({name!r}) is None:",
+        "    self.skipTest('not installed')",
+        f"import {name}",
+    ])  # fmt: skip
+
+    [row] = (result := run(text, timeout=120)).tests
+
+    assert row.result in (("pass",) if pinned else ("pass", "skipped")), row.message
+    assert result.blocked == []
+
+
+# --- A8: a lock that cannot start ---
+
+
+def changed_guard(monkeypatch, tmp_path, more: str) -> None:
+    """The same guard with some lines added at its end."""
+    path = tmp_path / "changed_guard.py"
+    source = da_sandbox.GUARD_SOURCE.read_text(encoding="utf-8")
+    path.write_text(source + "\n\n" + more, encoding="utf-8")
+    monkeypatch.setattr(da_sandbox, "GUARD_SOURCE", path)
+
+
+@pytest.mark.parametrize(
+    ("more", "reason"),
+    [
+        ("def start(*_a, **_k):\n    raise OSError(1, 'file lock: rules')\n", "file lock: rules"),
+        ("this is broken (\n", "was never closed"),
+        ("import os\nos._exit(7)\n", "Python stopped before the tests."),
+    ],
+)
+def test_a8_without_the_lock_no_test_is_loaded(monkeypatch, tmp_path, more, reason):
+    changed_guard(monkeypatch, tmp_path, more)
+    text = test_text(["print('the test ran')"], before="print('the file was loaded')\n")
+
+    result = run(text)
+
+    assert not result.ran and result.tests == [] and result.output == ""
+    assert result.error.startswith("The sandbox could not start: ") and reason in result.error
+
+
+# --- T12: the lock costs little time ---
+
+
+def test_t12_the_lock_costs_less_than_a_second(monkeypatch, tmp_path):
+    text = test_text(["import dash, pydantic, requests"])
+
+    def fastest() -> float:
+        times = []
+        for _ in range(3):
+            started = time.monotonic()
+            assert run(text, timeout=60).ok
+            times.append(time.monotonic() - started)
+        return min(times)
+
+    locked = fastest()
+    changed_guard(monkeypatch, tmp_path, "def start(root, *_a, **_k):\n"
+                  "    return {}, Blocked(root)\n")  # fmt: skip
+    assert locked - fastest() < 1.0

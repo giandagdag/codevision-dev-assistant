@@ -169,7 +169,8 @@ def test_missing_libraries_in_process_and_through_the_test_python(monkeypatch, f
 
 def test_the_runner_and_the_evidence_helper_stay_standard_library_only():
     """They now run in CodeVision's Python, which has none of our libraries."""
-    for name in ("da_sandbox_runner.py", "da_evidence_helper.py"):
+    own = {"_da_guard"}  # the copy of da_sandbox_guard.py next to the runner (Fix G39)
+    for name in ("da_sandbox_runner.py", "da_evidence_helper.py", "da_sandbox_guard.py"):
         tree = ast.parse((SRC / "agents" / name).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             tops = []
@@ -177,4 +178,4 @@ def test_the_runner_and_the_evidence_helper_stay_standard_library_only():
                 tops = [a.name.split(".")[0] for a in node.names]
             elif isinstance(node, ast.ImportFrom) and not node.level:
                 tops = [(node.module or "").split(".")[0]]
-            assert all(top in sys.stdlib_module_names for top in tops), (name, tops)
+            assert all(top in sys.stdlib_module_names | own for top in tops), (name, tops)

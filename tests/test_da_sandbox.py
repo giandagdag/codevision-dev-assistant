@@ -168,14 +168,14 @@ def test_a_new_file_can_be_imported_and_crlf_text_is_kept():
     assert run(text, code).ok
 
 
-def test_a_slow_test_is_ended_at_the_time_limit_and_named(tmp_path):
-    """Test 6-14. The test also starts a child process: the whole tree must end."""
-    pid_file = tmp_path / "child.pid"
+def test_a_slow_test_is_ended_at_the_time_limit_and_named():
+    """Test 6-14. The test also tries to start a child process, which is refused (Fix G39)."""
     text = body(
         "import subprocess, sys, time",
-        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])",
-        f"open({str(pid_file)!r}, 'w').write(str(child.pid))",
-        "time.sleep(60)",
+        "try:",
+        "    subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])",
+        "except PermissionError:",
+        "    time.sleep(60)",
     )
     started = time.monotonic()
 
@@ -186,9 +186,7 @@ def test_a_slow_test_is_ended_at_the_time_limit_and_named(tmp_path):
     assert result.running_test == "test_t1_ac1_x"
     assert [(t.name, t.result) for t in result.tests] == [("test_t1_ac1_x", "error")]
     assert "Timed out after 2 seconds" in result.tests[0].message
-    child = int(pid_file.read_text())
-    time.sleep(0.3)
-    assert not is_alive(child)  # the child process tree is gone too
+    assert result.blocked == ["starting another program"]  # the child never existed
 
 
 def test_tests_that_finished_before_the_time_limit_are_kept():
@@ -324,20 +322,42 @@ def test_a_process_that_dies_without_results_is_reported_as_an_error():
     assert result.tests[0].name == "(test run)"
 
 
-def test_a_child_left_running_by_a_test_that_ended_normally_is_still_ended(tmp_path):
+def test_a_child_left_running_by_a_test_that_ended_normally_is_still_ended():
     """Code review round 1: the whole process group is ended after every run, not only on a
-    timeout."""
-    pid_file = tmp_path / "child.pid"
+    timeout. Since Fix G39 a test cannot start a child at all; the clean-up is tested below."""
     text = body(
         "import subprocess, sys",
-        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])",
-        f"open({str(pid_file)!r}, 'w').write(str(child.pid))",
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])",
     )
 
-    result = run(text)
+    [only] = run(text).tests
 
-    assert result.ok and not result.timed_out  # the test itself passed and finished
-    child = int(pid_file.read_text())
+    assert only.result == "error"
+    assert only.message == "The test sandbox blocked: starting another program"
+
+
+@pytest.mark.parametrize("parent_waits", [True, False])
+def test_the_clean_up_ends_a_child_whether_its_parent_still_runs_or_not(parent_waits):
+    """The clean-up on its own (T9): a harmless process outside the lock leaves a child behind."""
+    script = (
+        "import subprocess, sys, time\n"
+        "time.sleep(0.5)\n"  # the job is made just after the start
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],\n"
+        "                         stdout=subprocess.DEVNULL)\n"
+        "print(child.pid, flush=True)\n"
+        f"time.sleep({60 if parent_waits else 0})\n"
+    )
+    options = {} if IS_WINDOWS else {"start_new_session": True}
+    process = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, **options)
+    job = da_sandbox._start_job(process)
+    child = int(process.stdout.readline())
+    if not parent_waits:
+        process.wait(timeout=10)
+    assert is_alive(child)
+
+    da_sandbox._end_process_tree(process, job)
+
+    process.stdout.close()
     time.sleep(0.3)
     assert not is_alive(child)
 

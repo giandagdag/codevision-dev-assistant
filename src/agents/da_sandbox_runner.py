@@ -8,6 +8,9 @@ It runs unittest discovery on tests/<id>/ only, and after EVERY test it rewrites
 running.txt before each test), so if the time limit ends the process, the server still knows which
 tests finished and which one was running. Like a job log that is written line by line, not at the
 end of the job.
+
+Fix G39: before it loads any test or code file it puts the lock on (`_da_guard.py`, a copy of
+da_sandbox_guard.py). When the lock cannot be put on, no test is loaded.
 """
 
 import json
@@ -18,24 +21,36 @@ import unittest
 
 TRACEBACK_LINES = 20
 FRAMES_KEPT = 6
+GUARD_FILE = "_da_guard.py"
+BLOCKED_WORDS = "The test sandbox blocked: "
 
 
 class RecordingResult(unittest.TestResult):
     """Remembers each finished test and saves the list after each one."""
 
-    def __init__(self, root: str):
+    def __init__(self, root: str, blocked=None, hidden: str = ""):
         super().__init__()
         self._root = root
         self.outcomes: list[dict] = []
+        self._blocked = blocked  # what the lock refused so far (None in a test without the lock)
+        self._before = 0
+        self._hidden = hidden  # refused and hidden while a placed file loaded: the first test's
 
     def startTest(self, test):
         super().startTest(test)
         _take_evidence()  # lines left by a sub-test row that was skipped must not leak on
+        self._before = self._blocked.count if self._blocked else 0
         _write(os.path.join(self._root, "running.txt"), _name(test))
 
     def addSuccess(self, test):
         super().addSuccess(test)
-        self._record(test, "pass", "", [])
+        action, self._hidden = self._hidden, ""
+        if self._blocked and self._blocked.count > self._before:
+            action = self._blocked.last
+        if action:  # the code hid the refusal (`except Exception: pass`): still a failed test
+            self._record(test, "fail", BLOCKED_WORDS + action, [])
+        else:
+            self._record(test, "pass", "", [])
 
     def addFailure(self, test, err):
         super().addFailure(test, err)
@@ -131,7 +146,21 @@ def _message(err) -> str:
 
 def _tail(err) -> list[str]:
     lines = "".join(traceback.format_exception(*err)).splitlines()
-    return lines[-TRACEBACK_LINES:]
+    return _without_guard(lines)[-TRACEBACK_LINES:]
+
+
+def _without_guard(lines: list[str]) -> list[str]:
+    """The trace without the lines of our own lock, so it ends in the line of the code. Works on
+    the text, because unittest gives the trace of a file that cannot load as text only."""
+    kept, inside = [], False
+    for line in lines:
+        if line.startswith('  File "'):
+            inside = GUARD_FILE in line
+        elif inside and not line.startswith("    "):  # a source line is indented 4 spaces
+            inside = False
+        if not inside:
+            kept.append(line)
+    return kept
 
 
 def _frames(err) -> list[dict]:
@@ -140,6 +169,7 @@ def _frames(err) -> list[dict]:
         {"file": item.filename, "line": item.lineno or 0, "code": (item.line or "")[:200]}
         for item in traceback.extract_tb(err[2])
         if os.sep + "unittest" + os.sep not in item.filename
+        and os.path.basename(item.filename) != GUARD_FILE
     ]
     return frames[-FRAMES_KEPT:]
 
@@ -152,16 +182,44 @@ def _write(path: str, text: str) -> None:
     os.replace(side, path)
 
 
+def _start_lock(root: str):
+    """Put the lock on and write down which parts are on. None = it could not start: the reason is
+    in lock.json, and the server reports a sandbox that did not start (A8)."""
+    path = os.path.join(root, "lock.json")
+    try:
+        import _da_guard
+
+        state, blocked = _da_guard.start(root)
+    except Exception as error:
+        reason = getattr(error, "strerror", None) or str(error) or type(error).__name__
+        _write(path, json.dumps({"error": f"the lock could not be put on ({reason})"}))
+        return None
+    _write(path, json.dumps(state))
+    return blocked
+
+
+def _hidden_while_loading(root: str, blocked) -> str:
+    """The first action that was refused and hidden while a file of this run was loading. A file of
+    CodeVision that is only copied along does not count: the AI cannot change it."""
+    with open(os.path.join(root, "_da_placed.json"), encoding="utf-8") as handle:
+        placed = {os.path.normcase(path).replace("\\", "/") for path in json.load(handle)}
+    return min((action for action, file in blocked.files if file in placed), default="")
+
+
 def main(root: str, test_id: str) -> int:
     # `python -I` leaves the working folder off sys.path, so add the two places imports come from:
     # src (modules import each other as they do when CodeVision starts from src) and the top
-    # folder (for the tests package).
-    sys.path.insert(0, os.path.join(root, "src"))
+    # folder (for the tests package, and for the lock). src comes after the lock is on: a planned
+    # file must never stand in for a library the lock needs.
     sys.path.insert(0, root)
+    blocked = _start_lock(root)
+    if blocked is None:
+        return 1
+    sys.path.insert(1, os.path.join(root, "src"))
     suite = unittest.TestLoader().discover(
         start_dir=os.path.join(root, "tests", test_id), pattern="test_*.py", top_level_dir=root
     )
-    result = RecordingResult(root)
+    result = RecordingResult(root, blocked, _hidden_while_loading(root, blocked))
     suite.run(result)
     # A folder with no tests at all still gets a results file, so "found nothing" is visible.
     _write(os.path.join(root, "results.json"), json.dumps({"tests": result.outcomes}))

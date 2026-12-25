@@ -14,13 +14,21 @@ import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
 from pathlib import Path
 
 from agents.da_build_checks import find_test_methods
-from agents.da_load_errors import EXITS, exit_sentence, load_exit_frames, load_exit_place
+from agents.da_load_errors import (
+    EXITS,
+    exit_sentence,
+    hide_sandbox,
+    load_exit_frames,
+    load_exit_place,
+)
+from agents.da_sandbox_guard import BLOCKED_NAME, MOST_LINES
 from agents.da_sandbox_python import test_python
 from agents.da_workspace_checks import path_problem
 from da_logging import get_logger
@@ -31,6 +39,10 @@ logger = get_logger(__name__)
 OUTPUT_LIMIT_BYTES = 200 * 1024
 RUNNER_SOURCE = Path(__file__).with_name("da_sandbox_runner.py")
 RUNNER_NAME = "_da_runner.py"
+GUARD_SOURCE = Path(__file__).with_name("da_sandbox_guard.py")  # the lock (Fix G39)
+GUARD_NAME = "_da_guard.py"
+LOCK_NAME = "lock.json"  # written by the runner: which parts of the lock are on, or why not
+PLACED_NAME = "_da_placed.json"  # which files this run laid over the copy
 EVIDENCE_SOURCE = Path(__file__).with_name("da_evidence_helper.py")
 EVIDENCE_NAME = "da_evidence.py"
 # Always skipped when copying, on top of the policy's `build_sandbox_exclude`.
@@ -38,6 +50,11 @@ ALWAYS_SKIPPED = ("__pycache__", "*.pyc")
 NOT_PROVEN_MESSAGE = "Not proven: no result recorded"
 NOT_RUN_MESSAGE = "Did not run: the test file could not load"
 START_FAILED ="The sandbox could not start: "
+# How much of a file from the test folder is read. The tested code can write any file there.
+RESULTS_LIMIT_BYTES = 20 * 1024 * 1024
+SMALL_LIMIT_BYTES = 64 * 1024
+# A9: numpy starts one thread per processor, and each one counts for the memory limit.
+ONE_THREAD = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
 
 
 class SandboxStartError(Exception):
@@ -117,8 +134,11 @@ def _build_folder(
     (root / "tests" / "__init__.py").write_text("")
     (tests / "__init__.py").write_text("")
     (tests / f"test_{test_id}.py").write_bytes(test_text.encode("utf-8"))
-    # 4. our small runner
+    # 4. our small runner, the lock it puts on first, and the names of the files laid on top
     shutil.copyfile(RUNNER_SOURCE, root / RUNNER_NAME)
+    shutil.copyfile(GUARD_SOURCE, root / GUARD_NAME)
+    placed = [*code_files, f"tests/{test_id}/test_{test_id}.py"]
+    (root / PLACED_NAME).write_text(json.dumps(placed), encoding="utf-8")
     # 5. the evidence helper the tests import as `da_evidence` (top folder is on the import path)
     shutil.copyfile(EVIDENCE_SOURCE, root / EVIDENCE_NAME)
 
@@ -181,7 +201,7 @@ def _run(
         process = subprocess.Popen(
             command,
             cwd=root,
-            env=sandbox_environment(root),
+            env=sandbox_environment(root) | ONE_THREAD,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -201,9 +221,33 @@ def _run(
         # leaves a background child must not leave it running on the shared server.
         _end_process_tree(process, job)
     output = capture.finish()
-    return _read_results(
+    problem = _lock_problem(root, output, timed_out)
+    if problem:
+        raise SandboxStartError(problem)
+    result = _read_results(
         root, output, capture.cut, timed_out, timeout_seconds, process.returncode, expected
     )
+    result.blocked = _read_blocked(root)
+    return result
+
+
+def _lock_problem(root: Path, output: str, timed_out: bool) -> str:
+    """Why the lock is not on, so no test was loaded (A8). "" when it is on."""
+    try:
+        lock = json.loads(_read_text(root / LOCK_NAME))
+        error = str(lock.get("error", ""))
+    except (ValueError, AttributeError, RecursionError):
+        # The runner writes this file before it loads a test, so without it nothing ran.
+        error = "" if timed_out else f"Python stopped before the tests. {output[-300:]}".strip()
+    return hide_sandbox(error)
+
+
+def _read_blocked(root: Path) -> list[str]:
+    """What the lock refused, each action once. The tested code can write here too, so every line
+    is cut and cleaned like any other text from the sandbox."""
+    lines = _read_text(root / BLOCKED_NAME).splitlines()
+    cleaned = [hide_sandbox(" ".join(line.split())[:200]) for line in lines]
+    return list(dict.fromkeys(line for line in cleaned if line))[:MOST_LINES]
 
 
 def _start_job(process: subprocess.Popen):
@@ -305,12 +349,10 @@ def _read_results(
 def _read_outcomes(path: Path) -> tuple[list[TestOutcome], list[LoadError]]:
     """Real test rows, and the stand-in rows (a file that could not load) apart from them.
     The runner's extra keys are taken off before validation: TestOutcome refuses unknown keys."""
-    if not path.is_file():
-        return [], []
     tests: list[TestOutcome] = []
     stand_ins: list[LoadError] = []
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(_read_text(path, RESULTS_LIMIT_BYTES))
         for item in data["tests"]:
             kind = item.pop("standin", "")
             error_type = item.pop("error_type", "")
@@ -326,13 +368,27 @@ def _read_outcomes(path: Path) -> tuple[list[TestOutcome], list[LoadError]]:
                 )
             else:
                 tests.append(row)
-    except ValueError, KeyError, TypeError, AttributeError:
+    except ValueError, KeyError, TypeError, AttributeError, RecursionError:
         return [], []
     return tests, stand_ins
 
 
-def _read_text(path: Path) -> str:
+def _read_text(path: Path, limit: int = SMALL_LIMIT_BYTES) -> str:
+    """A file from the test folder, "" when it is missing or not what it should be.
+
+    The app is not locked, and the tested code can put anything here: a link to the app's own
+    settings, a pipe that never answers, a file without end. So only an ordinary file that belongs
+    to this folder alone is read, and only when it is small enough."""
+    flags = os.O_RDONLY
+    for name in ("O_NOFOLLOW", "O_NONBLOCK", "O_BINARY"):  # not every system has all three
+        flags |= getattr(os, name, 0)
     try:
-        return path.read_text(encoding="utf-8").strip()
+        if path.is_symlink():  # Windows has no O_NOFOLLOW
+            return ""
+        with os.fdopen(os.open(path, flags), "rb") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1 or info.st_size > limit:
+                return ""
+            return handle.read(limit).decode("utf-8", errors="replace").strip()
     except OSError:
         return ""

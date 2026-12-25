@@ -160,29 +160,40 @@ def _script_path(name: str, code: dict[str, str]) -> str:
 
 
 def _cli_method(method: str, pair: RequiredResult, path: str) -> str:
-    """One test that runs the script with the literal arguments (60 s limit; the sandbox already
-    gives the clean environment and the Job Object). Output is compared with trailing spaces and
-    line ends stripped; "non-zero" means any non-zero exit code."""
+    """One test that runs the script with the literal arguments, as its own main program. It runs
+    inside the test's process, because the sandbox lets nobody start a second one (Fix G39); the
+    time limit of the run ends a script that never stops. Output is compared with trailing spaces
+    and line ends stripped; "non-zero" means any non-zero exit code."""
     return (
         f"    def {method}(self):\n"
-        "        import subprocess, sys\n"
+        "        import contextlib, io, os, runpy, sys, traceback\n"
         "        def flat(text):\n"
         "            return '\\n'.join(line.rstrip() for line in text.strip().splitlines())\n"
+        "        raw, code, before = io.BytesIO(), 0, (sys.argv, list(sys.path))\n"
+        "        printed = io.TextIOWrapper(raw, encoding='utf-8', write_through=True)\n"
+        f"        sys.argv = [{path!r}, *{list(pair.args)!r}]\n"
+        f"        sys.path.insert(0, os.path.abspath(os.path.dirname({path!r})))\n"
         "        try:\n"
-        f"            done = subprocess.run([sys.executable, {path!r}, *{list(pair.args)!r}],\n"
-        "                capture_output=True, text=True, timeout=60)\n"
-        "        except subprocess.TimeoutExpired:\n"
-        "            self.fail('did not finish within 60 seconds')\n"
-        "        except OSError as error:\n"
-        "            self.fail('could not start: ' + str(error))\n"
+        "            with contextlib.redirect_stdout(printed):\n"
+        f"                runpy.run_path({path!r}, run_name='__main__')\n"
+        "        except SystemExit as stop:\n"
+        "            code = stop.code or 0\n"
+        "            if not isinstance(code, int):\n"  # sys.exit('text') ends with code 1
+        "                code = 1\n"
+        "        except Exception:\n"
+        "            traceback.print_exc()\n"
+        "            code = 1\n"
+        "        finally:\n"
+        "            sys.argv, sys.path[:] = before\n"
+        "        out = flat(raw.getvalue().decode('utf-8', 'replace'))\n"
         "        seen = []\n"
-        f"        if {pair.has_value!r} and flat(done.stdout) != flat({pair.value or ''!r}):\n"
-        "            seen.append('printed ' + repr(flat(done.stdout)))\n"
+        f"        if {pair.has_value!r} and out != flat({pair.value or ''!r}):\n"
+        "            seen.append('printed ' + repr(out))\n"
         f"        want = {pair.exit_code!r}\n"
-        "        if want == 'non-zero' and done.returncode == 0:\n"
+        "        if want == 'non-zero' and code == 0:\n"
         "            seen.append('exited with code 0')\n"
-        "        elif want.isdigit() and done.returncode != int(want):\n"
-        "            seen.append('exited with code ' + str(done.returncode))\n"
+        "        elif want.isdigit() and code != int(want):\n"
+        "            seen.append('exited with code ' + str(int(code)))\n"
         "        if seen:\n"
         "            self.fail(' and '.join(seen))\n"
     )
