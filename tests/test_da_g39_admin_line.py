@@ -63,15 +63,21 @@ def test_a_lock_that_refuses_nothing_is_not_working(settings, monkeypatch, tmp_p
 
 
 @pytest.mark.parametrize(
-    ("event", "action"),
-    [("socket.__new__", "using the network"), ("subprocess.Popen", "starting a program")],
+    ("not_seen", "action"),
+    [
+        (("socket.",), "using the network"),
+        # Linux starts a program with os.posix_spawn, Windows with _winapi.CreateProcess.
+        (("subprocess.", "os.", "_winapi."), "starting a program"),
+    ],
 )
-def test_each_of_the_three_actions_must_be_refused(settings, monkeypatch, tmp_path, event, action):
+def test_each_of_the_three_actions_must_be_refused(
+    settings, monkeypatch, tmp_path, not_seen, action
+):
     """"Nobody answers there" and "no such program" are errors too, but they are no lock."""
     more = (
         "real = Watch.__call__\n"
-        f"Watch.__call__ = lambda me, event, args: event.startswith({event.split('.')[0]!r})"
-        " or event.startswith('_winapi') or real(me, event, args)\n"
+        f"Watch.__call__ = lambda me, event, args: event.startswith({not_seen!r})"
+        " or real(me, event, args)\n"
     )
     changed_guard(monkeypatch, tmp_path, NO_KERNEL_LOCK + more)
 
@@ -192,6 +198,7 @@ def test_c1_the_line_fills_by_itself_in_a_browser(make_live_page, admin_live):  
     )  # in the closed card
     page.get_by_role("button", name="Read only, set in .env").click()
     expect(page.locator(f"#{SANDBOX_LOCK_ID}")).to_be_visible()
+    page.wait_for_timeout(500)  # the card opens slowly; the line stands at its end
     page.locator(f"#{SANDBOX_LOCK_ID}").scroll_into_view_if_needed()
     page.screenshot(path=Path(__file__).parents[1] / "logs" / "g39-admin-line-1366.png")
     assert errors == []
