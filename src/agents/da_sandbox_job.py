@@ -13,8 +13,10 @@ from da_logging import get_logger
 logger = get_logger(__name__)
 
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
-KILL_ON_JOB_CLOSE = 0x2000
-PROCESS_SET_QUOTA, PROCESS_TERMINATE = 0x0100, 0x0001
+KILL_ON_JOB_CLOSE, LIMIT_JOB_MEMORY = 0x2000, 0x0200
+PROCESS_SET_QUOTA, PROCESS_TERMINATE, PROCESS_SUSPEND_RESUME = 0x0100, 0x0001, 0x0800
+# Popen flag: the process is made but does not run yet, so it is in the job before its first step.
+START_ASLEEP = 0x00000004
 
 
 class _Basic(ctypes.Structure):
@@ -55,39 +57,68 @@ def _kernel32():
     return kernel32
 
 
+def wake(pid: int) -> None:
+    """Let a process that was started asleep run. OSError when Windows refuses."""
+    kernel32 = _kernel32()
+    process = kernel32.OpenProcess(PROCESS_SUSPEND_RESUME, False, pid)
+    if not process:
+        raise OSError("the runner could not be reached")
+    try:
+        ntdll = ctypes.WinDLL("ntdll")
+        ntdll.NtResumeProcess.argtypes = [ctypes.c_void_p]
+        if ntdll.NtResumeProcess(process) != 0:
+            raise OSError("the runner could not be woken")
+    finally:
+        kernel32.CloseHandle(process)
+
+
 class KillOnCloseJob:
-    """`KillOnCloseJob.start(pid)` returns a job holding that process, or None if Windows refused
-    (the caller then falls back to taskkill). `close()` ends every process in the job."""
+    """`KillOnCloseJob.start(pid)` returns a job holding that process, or None when this Windows
+    gives no job (the caller then falls back to taskkill). `close()` ends every process in it.
+
+    Fix G39 (A6): `megabytes` is the most memory of all processes in the job together, because the
+    Python of a `.venv` starts a second Python and that one runs the tests. When there is a job but
+    the process cannot join it, that is an OSError: a run without its limit must not start."""
 
     def __init__(self, kernel32, handle):
         self._kernel32 = kernel32
         self._handle = handle
 
     @classmethod
-    def start(cls, pid: int) -> KillOnCloseJob | None:
-        try:
-            kernel32 = _kernel32()
-            handle = kernel32.CreateJobObjectW(None, None)
-            if not handle:
-                return None
-            job = cls(kernel32, handle)
-            info = _Extended()
-            info.Basic.LimitFlags = KILL_ON_JOB_CLOSE
-            ok = kernel32.SetInformationJobObject(
-                handle, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info),
-                ctypes.sizeof(info))
-            process = kernel32.OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, False, pid)
-            # The runner joins just after Popen. It cannot start a child that fast: it first has
-            # to start Python in isolated mode and import the test file.
-            if ok and process and kernel32.AssignProcessToJobObject(handle, process):
-                kernel32.CloseHandle(process)
-                return job
-            if process:
-                kernel32.CloseHandle(process)
+    def start(cls, pid: int, megabytes: int | None = None) -> KillOnCloseJob | None:
+        kernel32 = _kernel32()
+        handle = cls._make(kernel32)
+        if not handle:
+            logger.warning("Job Object not available: the tests run without a memory limit")
+            return None
+        job = cls(kernel32, handle)
+        if not (job._set_limits(megabytes) and job._join(pid)):
             job.close()
-        except OSError as error:
-            logger.warning("Job Object not available: %s", error)
-        return None
+            raise OSError("the memory limit could not be put on")
+        return job
+
+    @staticmethod
+    def _make(kernel32):
+        return kernel32.CreateJobObjectW(None, None)
+
+    def _set_limits(self, megabytes: int | None) -> bool:
+        info = _Extended()
+        info.Basic.LimitFlags = KILL_ON_JOB_CLOSE
+        if megabytes:
+            info.Basic.LimitFlags |= LIMIT_JOB_MEMORY
+            info.JobMemoryLimit = megabytes << 20
+        return bool(self._kernel32.SetInformationJobObject(
+            self._handle, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info),
+            ctypes.sizeof(info)))  # fmt: skip
+
+    def _join(self, pid: int) -> bool:
+        process = self._kernel32.OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, False, pid)
+        if not process:
+            return False
+        try:
+            return bool(self._kernel32.AssignProcessToJobObject(self._handle, process))
+        finally:
+            self._kernel32.CloseHandle(process)
 
     def close(self) -> None:
         if self._handle:

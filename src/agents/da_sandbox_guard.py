@@ -475,7 +475,7 @@ def _through_the_open_file(event: str, change):
     return on_open_file
 
 
-def start(root: str, extra=(), megabytes: int = 2048) -> tuple[dict, Blocked]:
+def start(root: str, extra, megabytes: int) -> tuple[dict, Blocked]:
     """Put the lock on. Returns which parts are on, and the list of refused actions."""
     # Python would try to save compiled library files next to the libraries, which is refused.
     sys.dont_write_bytecode = True

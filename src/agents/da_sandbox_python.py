@@ -30,7 +30,12 @@ _FIND_CODE = (
     "        return False\n"
     "print('\\n'.join(n for n in sys.argv[1:] if not found(n)))\n"
 )
+_FOLDERS_CODE = (
+    "import runpy, sys\n"
+    "print('\\n'.join(runpy.run_path(sys.argv[1])['readable']()))\n"
+)
 FAILURE_MEMORY_SECONDS = 30
+_folders: dict[tuple[str, float] | None, list[str]] = {}
 _versions: dict[tuple[str, float], tuple[int, ...]] = {}
 _failed: dict[tuple[str, float], float] = {}  # key -> time until a failed question is not asked
 _asking = threading.Lock()  # two people at the same moment start the other Python once (Fix G37 C4)
@@ -139,6 +144,18 @@ def _probe(path: str, args: list[str]) -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout if done.returncode == 0 else None
+
+
+def probe_folders(path: str, guard: Path) -> list[str]:
+    """The folders the test sandbox lets another Python read (Fix G39 A4), as its own copy of the
+    lock names them. Asked once per file; a failed question is asked again at the next run."""
+    key = _key(path)
+    if key not in _folders:
+        out = _probe(path, ["-c", _FOLDERS_CODE, str(guard)])
+        if out is None:
+            return []
+        _folders[key] = out.splitlines()
+    return _folders[key]
 
 
 def missing_libraries(python: TestPython, names: list[str]) -> set[str]:

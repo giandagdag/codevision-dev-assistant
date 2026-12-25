@@ -182,14 +182,14 @@ def _write(path: str, text: str) -> None:
     os.replace(side, path)
 
 
-def _start_lock(root: str):
+def _start_lock(root: str, megabytes: int, read_dirs: list[str]):
     """Put the lock on and write down which parts are on. None = it could not start: the reason is
     in lock.json, and the server reports a sandbox that did not start (A8)."""
     path = os.path.join(root, "lock.json")
     try:
         import _da_guard
 
-        state, blocked = _da_guard.start(root)
+        state, blocked = _da_guard.start(root, read_dirs, megabytes)
     except Exception as error:
         reason = getattr(error, "strerror", None) or str(error) or type(error).__name__
         _write(path, json.dumps({"error": f"the lock could not be put on ({reason})"}))
@@ -206,13 +206,13 @@ def _hidden_while_loading(root: str, blocked) -> str:
     return min((action for action, file in blocked.files if file in placed), default="")
 
 
-def main(root: str, test_id: str) -> int:
+def main(root: str, test_id: str, megabytes: str, *read_dirs: str) -> int:
     # `python -I` leaves the working folder off sys.path, so add the two places imports come from:
     # src (modules import each other as they do when CodeVision starts from src) and the top
     # folder (for the tests package, and for the lock). src comes after the lock is on: a planned
     # file must never stand in for a library the lock needs.
     sys.path.insert(0, root)
-    blocked = _start_lock(root)
+    blocked = _start_lock(root, int(megabytes), list(read_dirs))
     if blocked is None:
         return 1
     sys.path.insert(1, os.path.join(root, "src"))
@@ -227,4 +227,4 @@ def main(root: str, test_id: str) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1], sys.argv[2]))
+    sys.exit(main(*sys.argv[1:]))

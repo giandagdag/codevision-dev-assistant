@@ -29,8 +29,10 @@ from agents.da_load_errors import (
     load_exit_place,
 )
 from agents.da_sandbox_guard import BLOCKED_NAME, MOST_LINES
+from agents.da_sandbox_lock import exposed_to_tests
 from agents.da_sandbox_python import test_python
 from agents.da_workspace_checks import path_problem
+from configs.da_config import DEFAULT_SANDBOX_MEMORY_MB
 from da_logging import get_logger
 from pydantic_classes.da_build_models import LayerBResult, LoadError, TestOutcome
 
@@ -49,7 +51,7 @@ EVIDENCE_NAME = "da_evidence.py"
 ALWAYS_SKIPPED = ("__pycache__", "*.pyc")
 NOT_PROVEN_MESSAGE = "Not proven: no result recorded"
 NOT_RUN_MESSAGE = "Did not run: the test file could not load"
-START_FAILED ="The sandbox could not start: "
+START_FAILED = "The sandbox could not start: "
 # How much of a file from the test folder is read. The tested code can write any file there.
 RESULTS_LIMIT_BYTES = 20 * 1024 * 1024
 SMALL_LIMIT_BYTES = 64 * 1024
@@ -87,8 +89,14 @@ def run_tests(
     except OSError as error:
         return _could_not_start(f"the temporary folder could not be made ({error})")
     try:
+        if settings is not None:
+            exposed_to_tests(settings, python)  # A4: said in the log, the run goes on
         _build_folder(root, Path(reference_dir), code_files, test_id, test_text, exclude)
-        return _run(root, test_id, timeout_seconds, _expected_names(test_text), python.path)
+        return _run(
+            root, test_id, timeout_seconds, _expected_names(test_text), python.path,
+            getattr(settings, "sandbox_memory_mb", DEFAULT_SANDBOX_MEMORY_MB),
+            getattr(settings, "sandbox_read_dirs", ()),
+        )  # fmt: skip
     except SandboxStartError as error:
         return _could_not_start(str(error))
     except OSError as error:
@@ -193,10 +201,17 @@ class _Capture:
 
 
 def _run(
-    root: Path, test_id: str, timeout_seconds: int, expected: list[str], python: str
-) -> LayerBResult:
-    command = [python, "-I", str(root / RUNNER_NAME), str(root), test_id]
-    options = {"start_new_session": True} if os.name != "nt" else {}
+    root: Path, test_id: str, timeout_seconds: int, expected: list[str], python: str,
+    megabytes: int = DEFAULT_SANDBOX_MEMORY_MB, read_dirs: tuple[str, ...] = (),
+) -> LayerBResult:  # fmt: skip
+    command = [python, "-I", str(root / RUNNER_NAME), str(root), test_id, str(megabytes)]
+    command += read_dirs
+    if os.name == "nt":
+        from agents.da_sandbox_job import START_ASLEEP
+
+        options = {"creationflags": START_ASLEEP}  # _start_job wakes it
+    else:
+        options = {"start_new_session": True}
     try:
         process = subprocess.Popen(
             command,
@@ -210,7 +225,11 @@ def _run(
     except OSError as error:
         raise SandboxStartError(f"Python could not be started ({error})") from error
     capture = _Capture(process.stdout)
-    job = _start_job(process)
+    try:
+        job = _start_job(process, megabytes)
+    except OSError as error:
+        _end_process_tree(process)  # it is still asleep
+        raise SandboxStartError(str(error)) from error
     timed_out = False
     try:
         process.wait(timeout=timeout_seconds)
@@ -250,13 +269,21 @@ def _read_blocked(root: Path) -> list[str]:
     return list(dict.fromkeys(line for line in cleaned if line))[:MOST_LINES]
 
 
-def _start_job(process: subprocess.Popen):
-    """Windows: put the runner in a kill-on-close Job Object. None elsewhere, or if refused."""
+def _start_job(process: subprocess.Popen, megabytes: int | None = None):
+    """Windows: put the runner in a kill-on-close Job Object with the memory limit, then wake it.
+    None elsewhere, or when this Windows gives no job. OSError when it could not join or wake."""
     if os.name != "nt":
         return None
-    from agents.da_sandbox_job import KillOnCloseJob
+    from agents import da_sandbox_job
 
-    return KillOnCloseJob.start(process.pid)
+    job = da_sandbox_job.KillOnCloseJob.start(process.pid, megabytes)
+    try:
+        da_sandbox_job.wake(process.pid)
+    except OSError:
+        if job is not None:
+            job.close()
+        raise
+    return job
 
 
 def _end_process_tree(process: subprocess.Popen, job=None) -> None:

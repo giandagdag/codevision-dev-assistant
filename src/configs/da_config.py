@@ -43,6 +43,9 @@ DEFAULT_ADMIN_SOURCE = "env"
 ALLOWED_SENIOR_SOURCES = ("env", "codevision")
 DEFAULT_SENIOR_SOURCE = "env"
 
+# The test sandbox (Fix G39).
+DEFAULT_SANDBOX_MEMORY_MB = 2048
+
 
 class ConfigError(Exception):
     """A setup problem the developer can fix. The message says how."""
@@ -117,6 +120,9 @@ class Settings:
     session_idle_minutes: int = 30
     cookie_secure: bool = False
     secret_key: str = field(default="", repr=False)
+    # Fix G39: the most memory of one test run, and extra folders the tests may read (read only).
+    sandbox_memory_mb: int = DEFAULT_SANDBOX_MEMORY_MB
+    sandbox_read_dirs: tuple[str, ...] = ()
 
 
 # Fix G29 (Z-3): people sign in now, so these are no longer read by the app.
@@ -152,7 +158,7 @@ def load_settings(
             # The name only, never the value.
             get_logger("da_config").warning("%s is no longer used: people sign in now.", name)
 
-    return Settings(
+    settings = Settings(
         llm_provider=provider,
         claude_generator_model=read("DA_CLAUDE_GENERATOR_MODEL"),
         claude_reviewer_model=read("DA_CLAUDE_REVIEWER_MODEL"),
@@ -215,7 +221,31 @@ def load_settings(
         ),
         cookie_secure=read("DA_COOKIE_SECURE", "false").lower() == "true",
         secret_key=read("DA_SECRET_KEY"),
-    )
+        sandbox_memory_mb=_parse_whole_number(
+            "DA_SANDBOX_MEMORY_MB", read("DA_SANDBOX_MEMORY_MB"), DEFAULT_SANDBOX_MEMORY_MB,
+            512, 8192,
+        ),
+        sandbox_read_dirs=tuple(
+            str(_parse_folder(item))
+            for item in read("DA_SANDBOX_READ_DIRS").split(",") if item.strip()
+        ),
+    )  # fmt: skip
+    if settings.sandbox_read_dirs:
+        _refuse_private_folders(settings)
+    return settings
+
+
+def _refuse_private_folders(settings: Settings) -> None:
+    """Fix G39 A10: AI-written code may read these folders, so none may hold a private file."""
+    from agents.da_sandbox_lock import exposed_kinds  # late: that file needs this one
+
+    for folder in settings.sandbox_read_dirs:
+        kinds = exposed_kinds(settings, [folder])
+        if kinds:
+            raise ConfigError(
+                f"DA_SANDBOX_READ_DIRS has a folder that holds {', '.join(kinds)}. The tests of "
+                "AI-written code may read these folders. Choose a smaller folder in your .env file."
+            )
 
 
 def _parse_senior_source(raw: str) -> str:
