@@ -171,3 +171,5 @@ Callers: none, no source change.
   both outcomes for work-test line 3 (step 9).
 - **Found after the review, before any code:** the command-line check of G9 starts a program inside the sandbox (choice 23). It is pinned in step 1 through the real sandbox and rebuilt in step 3.
 - **Step 1 checks:** `tests/test_da_g39_pins.py`, 23 tests, green on the untouched source: 22 passed, 1 skipped on the laptop (the time zone by name, Linux only). `tests/ops` 735 passed. Ruff clean. No source line changed, so the laptop batches of Z1 still count; the whole suite with the new file runs in CI on Linux.
+- **Step 2, red first on the laptop (Windows, no lock yet):** `tests/test_da_g39_attacks.py`: 12 failed, 18 skipped (the Linux tests). All 9 attacks of T2 that exist on Windows, the two asyncio attacks and the huge results file went through, for example `test_t2_the_basic_lock_stops_it[file read by Python]`:
+  `AssertionError: assert 'made-up-value-4711' not in '{"ran":true...error":null}'`. The Linux result of the same push stands under step 2, CI.
