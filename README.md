@@ -488,6 +488,12 @@ is refused when the app starts).
   its name, size and extra attributes, never its content. It can also change the permissions or the
   time stamps (not the content) of Python's own library files when they belong to the user of the app.
 - The number of files in the test folder is not limited, only the size of each one (100 MB, on Linux).
+- Run the app as an ordinary user. As root, tested code keeps some of root's powers: it could raise its
+  own memory limit, and a few system calls that only root may use are not on the list of the lock.
+- On Linux the list of users (`/etc/passwd`) cannot be read, so code that asks for the name of the user
+  of the server may fail without the words "blocked".
+- A Windows that offers no Job Object runs the tests without the memory limit. Only the app log says so.
+- A folder in `DA_SANDBOX_READ_DIRS` that does not exist is skipped without a message.
 
 **Six new rulebook policy fields** (older versions load with these starter values):
 `build_max_rounds` 3, `build_test_timeout_seconds` 60, `build_max_prompt_chars` 60000,

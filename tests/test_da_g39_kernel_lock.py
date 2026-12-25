@@ -231,7 +231,7 @@ def test_t6_a_filter_that_is_offered_and_fails_stops_the_run(failing):
 
 # --- whole runs on Linux ---
 
-SHOW_LOCK = ("print(open('lock.json').read())",)
+SHOW_LOCK = ("print(open('_da_lock.json').read())",)
 REAL = "real = _c_library()\n\n\nclass Changed:\n    prctl = real.prctl\n\n"
 NO_LANDLOCK = (
     REAL + "    def syscall(self, number, *args):\n"

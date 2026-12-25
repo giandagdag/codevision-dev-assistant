@@ -55,7 +55,9 @@ RUNNER_SOURCE = Path(__file__).with_name("da_sandbox_runner.py")
 RUNNER_NAME = "_da_runner.py"
 GUARD_SOURCE = Path(__file__).with_name("da_sandbox_guard.py")  # the lock (Fix G39)
 GUARD_NAME = "_da_guard.py"
-LOCK_NAME = "lock.json"  # written by the runner: which parts of the lock are on, or why not
+# Written by the runner: which parts of the lock are on, or why not. The names of G39 start with
+# _da_, because the tested code works in the same folder and may have a lock.json of its own.
+LOCK_NAME = "_da_lock.json"
 PLACED_NAME = "_da_placed.json"  # which files this run laid over the copy
 EVIDENCE_SOURCE = Path(__file__).with_name("da_evidence_helper.py")
 EVIDENCE_NAME = "da_evidence.py"
@@ -66,7 +68,7 @@ NOT_RUN_MESSAGE = "Did not run: the test file could not load"
 # C6: how Python, a C++ library and Linux say that there is no memory left.
 MEMORY_SIGNS = ("MemoryError", "bad_alloc", "Cannot allocate memory")
 TAIL_BYTES = 2000
-START_FAILED ="The sandbox could not start: "
+START_FAILED = "The sandbox could not start: "
 # How much of a file from the test folder is read. The tested code can write any file there.
 RESULTS_LIMIT_BYTES = 20 * 1024 * 1024
 SMALL_LIMIT_BYTES = 64 * 1024

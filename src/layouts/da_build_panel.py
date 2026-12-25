@@ -48,7 +48,7 @@ ADD_CASE_FIELD_TYPE = "da-add-case-field"  # the criterion picker and the text b
 ADD_CASE_LABEL = "Add a test case"
 
 BLOCKED_LINE = "Blocked by the test sandbox: {action}"
-ARCH_PASSED_TEXT ="Passed, {count} architecture warning(s)"
+ARCH_PASSED_TEXT = "Passed, {count} architecture warning(s)"
 TESTS_NOT_RUN = "Not run: the code checks (Layer A) failed first. See the Build tab."
 TESTS_NOTE = "These tests run on the CodeVision server. They are not copied to your folder."
 TURN_TITLE = "Your turn"

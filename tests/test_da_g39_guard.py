@@ -107,6 +107,30 @@ def test_t7_a_hidden_refusal_is_kept_and_fails_the_test(outside):
     assert result.blocked == [READ] and not result.ok
 
 
+@pytest.mark.parametrize(
+    ("place", "wanted"),
+    [("setUpClass", ["fail", "pass"]), ("tearDownClass", ["pass", "fail"])],
+)
+def test_t7_a_refusal_hidden_around_the_tests_of_a_class_fails_the_nearest_test(
+    place, wanted, outside
+):
+    lines = "\n".join("        " + line for line in HIDES).format(secret=str(outside.secret))
+    text = test_text(["pass"]) + "\n    def test_y(self):\n        pass\n"
+    text += f"\n    @classmethod\n    def {place}(cls):\n{lines}\n"
+
+    result = run(text)
+
+    assert [t.result for t in result.tests] == wanted and result.blocked == [READ]
+    assert not result.ok and WORDS + READ in [t.message for t in result.tests]
+
+
+def test_t7_a_refusal_after_a_failed_sub_test_is_not_the_next_tests_fault(outside):
+    lines = ("with self.subTest(1):", "    self.fail('own')", *HIDES)
+    text = attack_text(lines, outside) + "\n    def test_y(self):\n        pass\n"
+
+    assert [t.result for t in run(text).tests] == ["fail", "pass"]
+
+
 def test_t7_a_refusal_in_a_thread_counts_too(outside):
     lines = (
         "import threading",
@@ -167,7 +191,7 @@ def test_a_refusal_while_the_test_file_loads_is_a_load_error(outside):
 
 def test_the_list_is_short_clean_and_only_text():
     lines = (
-        "with open('blocked.txt', 'w') as handle:",
+        "with open('_da_blocked.txt', 'w') as handle:",
         "    handle.write('see /srv/made/up/place.txt\\n' + 'x' * 900 + '\\n')",
         "    handle.write('\\n'.join('line ' + str(n) for n in range(100)))",
     )

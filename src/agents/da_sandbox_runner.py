@@ -33,24 +33,42 @@ class RecordingResult(unittest.TestResult):
         self._root = root
         self.outcomes: list[dict] = []
         self._blocked = blocked  # what the lock refused so far (None in a test without the lock)
-        self._before = 0
         self._hidden = hidden  # refused and hidden while a placed file loaded: the first test's
+        self._forget_refusals()
 
     def startTest(self, test):
         super().startTest(test)
         _take_evidence()  # lines left by a sub-test row that was skipped must not leak on
-        self._before = self._blocked.count if self._blocked else 0
         _write(os.path.join(self._root, "running.txt"), _name(test))
 
-    def addSuccess(self, test):
-        super().addSuccess(test)
+    def stopTest(self, test):
+        super().stopTest(test)
+        self._forget_refusals()  # they were this test's. A later one may be of the next set-up.
+
+    def _forget_refusals(self) -> None:
+        self._before = self._blocked.count if self._blocked else 0
+
+    def _hidden_refusal(self) -> str:
+        """What was refused since the last test and hidden by the code (`except Exception: pass`),
+        also in the set-up of a class. "" when there is nothing."""
         action, self._hidden = self._hidden, ""
         if self._blocked and self._blocked.count > self._before:
             action = self._blocked.last
-        if action:  # the code hid the refusal (`except Exception: pass`): still a failed test
+        return action
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        action = self._hidden_refusal()
+        if action:  # still a failed test
             self._record(test, "fail", BLOCKED_WORDS + action, [])
         else:
             self._record(test, "pass", "", [])
+
+    def close(self) -> None:
+        """After the last test: a refusal hidden in the last tear-down fails the last test."""
+        action = self._hidden_refusal()
+        if action and self.outcomes and self.outcomes[-1]["result"] == "pass":
+            self.outcomes[-1] |= {"result": "fail", "message": BLOCKED_WORDS + action}
 
     def addFailure(self, test, err):
         super().addFailure(test, err)
@@ -184,8 +202,8 @@ def _write(path: str, text: str) -> None:
 
 def _start_lock(root: str, megabytes: int, read_dirs: list[str]):
     """Put the lock on and write down which parts are on. None = it could not start: the reason is
-    in lock.json, and the server reports a sandbox that did not start (A8)."""
-    path = os.path.join(root, "lock.json")
+    in _da_lock.json, and the server reports a sandbox that did not start (A8)."""
+    path = os.path.join(root, "_da_lock.json")
     try:
         import _da_guard
 
@@ -221,6 +239,7 @@ def main(root: str, test_id: str, megabytes: str, *read_dirs: str) -> int:
     )
     result = RecordingResult(root, blocked, _hidden_while_loading(root, blocked))
     suite.run(result)
+    result.close()
     # A folder with no tests at all still gets a results file, so "found nothing" is visible.
     _write(os.path.join(root, "results.json"), json.dumps({"tests": result.outcomes}))
     return 0

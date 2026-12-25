@@ -49,14 +49,18 @@ def _clean(path) -> str:
     return os.path.normcase(os.path.realpath(path))
 
 
-def exposed_to_tests(settings, python: TestPython) -> list[str]:
-    """A4: the private files that a test run with this Python could read. Empty is good. Said in
-    the app log too; it does not stop the run."""
+def exposed_to_tests(settings, python: TestPython) -> list[str] | None:
+    """A4: the private files that a test run with this Python could read. Empty is good, None means
+    that nobody could check it. Said in the app log too; it does not stop the run."""
     extra = getattr(settings, "sandbox_read_dirs", ())
     if python.source == "own":
         folders = readable(extra)
     else:
-        folders = [*probe_folders(python.path, GUARD_SOURCE), *extra]
+        folders = probe_folders(python.path, GUARD_SOURCE)
+        if folders is None:
+            logger.warning("The folders that the test Python may read could not be checked.")
+            return None
+        folders = [*folders, *extra]
     kinds = exposed_kinds(settings, folders)
     if kinds:
         logger.warning(

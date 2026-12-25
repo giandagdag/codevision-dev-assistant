@@ -162,11 +162,25 @@ WORKS = {
 }
 
 
+WORKS["a file outside that does not exist"] = (  # found in code review: a common test
+    "import os",
+    "missing = os.path.join(os.path.dirname(os.getcwd()), 'no_such_folder', 'x.csv')",
+    "with self.assertRaises(FileNotFoundError):",
+    "    open(missing)",
+    "with self.assertRaises(FileNotFoundError):",
+    "    os.listdir(missing)",
+)
+WORKS["files of the program with common names"] = (
+    "for name in ('lock.json', 'blocked.txt'):",
+    "    open(name, 'w').write('[17]')",
+)
+
+
 @pytest.mark.parametrize("name", WORKS)
 def test_t3_code_that_works_today(name):
     result = sandbox(one_test(*WORKS[name]))
 
-    assert result.ok, rows(result)
+    assert result.ok and result.blocked == [], rows(result)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no zone files of its own")
@@ -227,6 +241,32 @@ def test_a_command_line_that_raises_ends_with_code_1():
     [row] = sandbox(text, code).tests
 
     assert (row.result, row.message) == ("fail", "exited with code 1")
+
+
+@pytest.mark.parametrize(
+    ("path", "message"),
+    [
+        ("src/tool.py", ""),  # `python src/tool.py` finds what stands next to it
+        ("src/tools/tool.py", "printed '' and exited with code 1"),  # and nothing else
+    ],
+)
+def test_a_command_line_finds_only_the_modules_next_to_it(path, message):
+    """The other pair loads the module first, so it is known to the process already."""
+    code = {
+        path: "from agents import upload_validator\nprint(upload_validator.__name__)\n",
+        "src/agents/upload_validator.py": "def check(text):\n    return text\n",
+    }
+    pairs = [
+        required.RequiredResult("AC-1", "function", "check", ("a",), True, "a"),
+        command_line((), "agents.upload_validator", "0"),
+        required.RequiredResult("AC-1", "function", "check", ("b",), True, "b"),
+    ]
+    text, _found = required.check_file(pairs, code)
+
+    first, script, last = sandbox(text, code).tests
+
+    assert (first.result, last.result) == ("pass", "pass")
+    assert (script.result, script.message) == ("fail" if message else "pass", message)
 
 
 def test_a_required_result_of_a_function():

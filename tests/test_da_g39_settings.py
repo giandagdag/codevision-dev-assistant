@@ -183,13 +183,14 @@ def test_a4_another_python_is_asked_once_for_its_own_folders(make_settings, tmp_
     assert asked == [sys.executable]
 
 
-def test_a4_a_python_that_cannot_answer_is_asked_again(make_settings, monkeypatch, tmp_path):
+def test_a4_a_python_that_cannot_answer_is_not_called_safe(make_settings, monkeypatch, heard):
     monkeypatch.setattr(da_sandbox_python, "_folders", {})
     monkeypatch.setattr(da_sandbox_python, "_probe", lambda path, args: None)
     other = da_sandbox_python.TestPython(sys.executable, "codevision", (3, 14, 0))
 
-    assert da_sandbox_lock.exposed_to_tests(make_settings(), other) == []
-    assert da_sandbox_python._folders == {}
+    assert da_sandbox_lock.exposed_to_tests(make_settings(), other) is None
+    assert heard == ["The folders that the test Python may read could not be checked."]
+    assert da_sandbox_python._folders == {}  # so it is asked again
 
 
 def test_without_settings_or_with_old_ones_the_run_uses_the_defaults(monkeypatch):

@@ -22,7 +22,7 @@ import sys
 from urllib.parse import unquote
 
 GUARD_NAME = os.path.basename(__file__)
-BLOCKED_NAME = "blocked.txt"
+BLOCKED_NAME = "_da_blocked.txt"
 BLOCKED_WORDS = "The test sandbox blocked: "
 MOST_LINES = 20
 
@@ -109,6 +109,17 @@ class Blocked:
 
 def _clean(path) -> str:
     return os.path.normcase(os.path.realpath(path))
+
+
+def _is_missing(path) -> bool:
+    """Only when the system itself says so. Any other error counts as "it is there"."""
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except (OSError, ValueError):
+        return False
+    return False
 
 
 def _sqlite_path(name):
@@ -208,6 +219,8 @@ class Watch:
             spot == folder or spot.startswith(folder.rstrip(os.sep) + os.sep) for folder in allowed
         ):
             return ""
+        if what in (_READ, _LIST) and _is_missing(path):
+            return ""  # the system says "no such file" by itself, which many programs handle
         name = " ".join(os.path.basename(spot).split())[:100]  # its name only, never its folder
         return f"{what} outside the test folder ({name})"
 

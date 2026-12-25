@@ -14,6 +14,7 @@ from agents.da_sandbox import SandboxStartError
 from agents.da_sandbox_try import BASIC, BASIC_WINDOWS, FULL, TRYING, sandbox_lock_state
 from callbacks.screen_callbacks import da_admin_page_callbacks as page_cb
 from layouts.da_admin_repo_tab import SANDBOX_LOCK_ID, sandbox_lock_colour
+from pydantic_classes.da_build_models import LayerBResult
 from tests.da_admin_live import (  # noqa: F401  (admin_live is a fixture)
     admin_live,
     body_of,
@@ -125,6 +126,33 @@ def test_a_reason_never_shows_a_path(settings, monkeypatch, tmp_path):
 
 
 # --- one try, kept until the restart ---
+
+
+def slow_run(*_args):
+    return LayerBResult(timed_out=True), {}
+
+
+def full_disk(*_args):
+    raise OSError(28, "No space left on device")
+
+
+@pytest.mark.parametrize(
+    ("name", "change", "reason"),
+    [
+        ("_run_the_try", slow_run, "the try did not finish"),
+        ("_run_the_try", full_disk, "[Errno 28] No space left on device"),
+        ("exposed_to_tests", lambda *_args: None, "the folders that the tests may read could not"
+                                                  " be checked"),
+    ],
+)  # fmt: skip
+def test_a_try_without_an_answer_says_so_and_is_not_kept(
+    settings, monkeypatch, name, change, reason
+):
+    with monkeypatch.context() as broken:
+        broken.setattr(da_sandbox_try, name, change)
+        assert sandbox_lock_state(settings) == f"Not working: {reason}"
+
+    assert sandbox_lock_state(settings) == HERE
 
 
 def test_c2_two_people_start_one_try_and_it_is_kept(settings, monkeypatch):

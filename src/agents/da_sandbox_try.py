@@ -73,6 +73,10 @@ _states: dict[str, str] = {}  # the path of a Python -> the answer, kept until t
 _trying = threading.Lock()  # two Admins at the same moment start one try
 
 
+class NoAnswer(Exception):
+    """The try says nothing about the lock, good or bad. The next look at the page tries again."""
+
+
 def sandbox_lock_state(settings) -> str:
     """One of the four values of the Admin line. Never a path."""
     python = test_python(settings)
@@ -80,25 +84,30 @@ def sandbox_lock_state(settings) -> str:
         return NOT_WORKING + python.error  # not kept: a missing file may be there in a minute
     with _trying:
         if python.path not in _states:
-            _states[python.path] = _try(settings, python)
-    return _states[python.path]
+            try:
+                _states[python.path] = _try(settings, python)
+            except (NoAnswer, OSError) as error:  # a slow or full server: not kept either
+                return NOT_WORKING + hide_sandbox(str(error))
+        return _states[python.path]
 
 
 def _try(settings, python: TestPython) -> str:
     try:
         with tempfile.TemporaryDirectory(prefix="da_sandbox_", ignore_cleanup_errors=True) as base:
             result, lock = _run_the_try(settings, python, Path(base))
-    except (SandboxStartError, OSError) as error:
+    except SandboxStartError as error:
         return NOT_WORKING + hide_sandbox(str(error))
     full = bool(lock.get("files") and lock.get("calls"))
-    rows = {item.name.removeprefix("test_"): item for item in result.tests}
+    rows = {item.name: item for item in result.tests}
+    if not {f"test_{name}" for name in ACTIONS} | {f"test_c_{name}" for name in ACTIONS} <= {*rows}:
+        raise NoAnswer("the try did not finish")
     for name, action in ACTIONS.items():
-        refused = name in rows and rows[name].message.startswith(BLOCKED_WORDS)
-        if full:
-            refused = refused and f"c_{name}" in rows and rows[f"c_{name}"].result == "pass"
-        if not refused:
+        refused = rows[f"test_{name}"].message.startswith(BLOCKED_WORDS)
+        if not refused or (full and rows[f"test_c_{name}"].result != "pass"):
             return f"{NOT_WORKING}{action} was not refused"
     exposed = exposed_to_tests(settings, python)  # A4
+    if exposed is None:
+        raise NoAnswer("the folders that the tests may read could not be checked")
     if exposed:
         return f"{NOT_WORKING}the tests could read {', '.join(exposed)}"
     if full:

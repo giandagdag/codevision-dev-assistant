@@ -149,7 +149,9 @@ def check_file(
             f"        if got != {pair.value!r}:\n"
             '            self.fail("returned " + repr(got))\n'
         )
-    text = "import unittest\n\n\nclass RequiredResults(unittest.TestCase):\n" + "\n".join(methods)
+    scripts = any(pair.kind == "cli" for pair, _path in found.values())
+    text = "import unittest\n" + (RUN_SCRIPT if scripts else "")
+    text += "\n\nclass RequiredResults(unittest.TestCase):\n" + "\n".join(methods)
     return (text if found else ""), found
 
 
@@ -159,6 +161,53 @@ def _script_path(name: str, code: dict[str, str]) -> str:
     return next((p for p in code if p == wanted or p.endswith("/" + wanted)), "")
 
 
+# Goes into the test file. `python tool.py` finds only the modules next to tool.py, and it starts
+# with none of them loaded. So the folders of the sandbox leave the import path while the script
+# runs, and the modules that came from them are put aside.
+RUN_SCRIPT = """
+
+def run_script(path, args):
+    import contextlib, io, os, runpy, sys, traceback
+    here = os.path.realpath(os.getcwd())
+    folders = {here, os.path.join(here, 'src')}
+    own = [p for p in sys.path if os.path.realpath(p or '.') in folders]
+    inside = tuple({os.path.join(p or here, '') for p in [*own, here, os.getcwd()]})
+
+    def from_the_sandbox():
+        found = {}
+        for name, module in list(sys.modules.items()):
+            facts = getattr(module, '__dict__', {})
+            places = [facts.get('__file__'), *(facts.get('__path__') or ())]
+            if name != '__main__' and any(str(p).startswith(inside) for p in places if p):
+                found[name] = module
+        return found
+
+    raw, code, argv, search = io.BytesIO(), 0, sys.argv, list(sys.path)
+    printed = io.TextIOWrapper(raw, encoding='utf-8', write_through=True)
+    aside = from_the_sandbox()
+    for name in aside:
+        del sys.modules[name]
+    sys.argv = [path, *args]
+    sys.path[:] = [os.path.abspath(os.path.dirname(path)), *(p for p in search if p not in own)]
+    try:
+        with contextlib.redirect_stdout(printed):
+            runpy.run_path(path, run_name='__main__')
+    except SystemExit as stop:
+        code = stop.code or 0
+        if not isinstance(code, int):  # sys.exit('text') ends with code 1
+            code = 1
+    except Exception:
+        traceback.print_exc()
+        code = 1
+    finally:
+        for name in from_the_sandbox():
+            del sys.modules[name]
+        sys.modules.update(aside)
+        sys.argv, sys.path[:] = argv, search
+    return raw.getvalue().decode('utf-8', 'replace'), code
+"""
+
+
 def _cli_method(method: str, pair: RequiredResult, path: str) -> str:
     """One test that runs the script with the literal arguments, as its own main program. It runs
     inside the test's process, because the sandbox lets nobody start a second one (Fix G39); the
@@ -166,26 +215,10 @@ def _cli_method(method: str, pair: RequiredResult, path: str) -> str:
     and line ends stripped; "non-zero" means any non-zero exit code."""
     return (
         f"    def {method}(self):\n"
-        "        import contextlib, io, os, runpy, sys, traceback\n"
         "        def flat(text):\n"
         "            return '\\n'.join(line.rstrip() for line in text.strip().splitlines())\n"
-        "        raw, code, before = io.BytesIO(), 0, (sys.argv, list(sys.path))\n"
-        "        printed = io.TextIOWrapper(raw, encoding='utf-8', write_through=True)\n"
-        f"        sys.argv = [{path!r}, *{list(pair.args)!r}]\n"
-        f"        sys.path.insert(0, os.path.abspath(os.path.dirname({path!r})))\n"
-        "        try:\n"
-        "            with contextlib.redirect_stdout(printed):\n"
-        f"                runpy.run_path({path!r}, run_name='__main__')\n"
-        "        except SystemExit as stop:\n"
-        "            code = stop.code or 0\n"
-        "            if not isinstance(code, int):\n"  # sys.exit('text') ends with code 1
-        "                code = 1\n"
-        "        except Exception:\n"
-        "            traceback.print_exc()\n"
-        "            code = 1\n"
-        "        finally:\n"
-        "            sys.argv, sys.path[:] = before\n"
-        "        out = flat(raw.getvalue().decode('utf-8', 'replace'))\n"
+        f"        printed, code = run_script({path!r}, {list(pair.args)!r})\n"
+        "        out = flat(printed)\n"
         "        seen = []\n"
         f"        if {pair.has_value!r} and out != flat({pair.value or ''!r}):\n"
         "            seen.append('printed ' + repr(out))\n"

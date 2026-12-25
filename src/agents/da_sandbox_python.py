@@ -146,14 +146,15 @@ def _probe(path: str, args: list[str]) -> str | None:
     return done.stdout if done.returncode == 0 else None
 
 
-def probe_folders(path: str, guard: Path) -> list[str]:
+def probe_folders(path: str, guard: Path) -> list[str] | None:
     """The folders the test sandbox lets another Python read (Fix G39 A4), as its own copy of the
-    lock names them. Asked once per file; a failed question is asked again at the next run."""
+    lock names them. Asked once per file; None when it did not answer, and the next run asks
+    again."""
     key = _key(path)
     if key not in _folders:
         out = _probe(path, ["-c", _FOLDERS_CODE, str(guard)])
         if out is None:
-            return []
+            return None
         _folders[key] = out.splitlines()
     return _folders[key]
 
