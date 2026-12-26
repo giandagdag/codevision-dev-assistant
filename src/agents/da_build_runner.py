@@ -92,6 +92,12 @@ def active_count() -> int:
         return len(_active)
 
 
+def anything_going() -> bool:
+    """Fix G41 B5: does a build or a safety net run, or wait for its turn? Only looks."""
+    with _condition:
+        return bool(_active or _waiting)
+
+
 def _work(settings: Settings, key: Key, client_factory) -> None:
     request_id = key[0]
     try:

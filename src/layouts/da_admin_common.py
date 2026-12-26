@@ -20,6 +20,7 @@ TAB_CAPABILITY = "capability"
 TAB_UI = "ui"
 TAB_CODING = "coding"
 TAB_BUILD = "build"
+TAB_SCORECARD = "scorecard"  # Fix G41 D: before Version history
 TAB_HISTORY = "history"
 TAB_USERS = "users"  # fix G29 A-1: the last tab; its address key is "users"
 
@@ -32,6 +33,7 @@ ADMIN_TABS: tuple[tuple[str, str, str], ...] = (
     (TAB_UI, "UI standards", "11b"),
     (TAB_CODING, "Coding standards", "11b"),
     (TAB_BUILD, "Build and test", "11a"),
+    (TAB_SCORECARD, "AI scorecard", "G41"),
     (TAB_HISTORY, "Version history", "11a"),
     (TAB_USERS, "Users", "G29"),
 )

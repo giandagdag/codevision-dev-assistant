@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from agents.da_code_index import DEFAULT_INDEX_DIR, PIECES_NAME
+from agents.da_scorecard_space import current_space
 
 RUNS_NAME = "da_code_index_runs.json"
 KEPT_RUNS = 10
@@ -54,6 +55,9 @@ def _ago(age: timedelta) -> str:
 
 
 def index_dir() -> Path:
+    space = current_space()
+    if space is not None:  # Fix G41 B2: a scorecard run never sees the real index
+        return space.index_dir
     return Path(os.environ.get("DA_CODE_INDEX_DIR") or DEFAULT_INDEX_DIR)
 
 

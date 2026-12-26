@@ -94,6 +94,7 @@ from layouts.da_admin_common import (  # noqa: F401 (some are re-exported for th
     TAB_HISTORY,
     TAB_OVERVIEW,
     TAB_REPO,
+    TAB_SCORECARD,
     TAB_UI,
     TAB_USERS,
     TEXT_COLUMN,
@@ -153,6 +154,7 @@ from layouts.da_admin_repo_tab import (  # noqa: F401 (callbacks and tests impor
     _repo_list,
     repo_view,
 )
+from layouts.da_admin_scorecard_tab import scorecard_shell
 from layouts.da_admin_ui_standards import brand_panel, convention_rows
 from layouts.da_admin_users_tab import users_shell
 from layouts.da_no_access import no_access_card
@@ -214,7 +216,7 @@ def admin_page(
     tab: str = TAB_OVERVIEW,
     only: str | None = None,
 ) -> html.Div:
-    """The console: 9 tabs, Overview first.
+    """The console: 10 tabs, Overview first.
     `overview` and `report` (Phase 11c) fill the Overview tab; without them it says so.
     `tab` is the tab the address asked for (Fix G5 N5). With `only`, just that tab is built and the
     others say "Opening..." until their first click (Fix G37 B2); without it every tab is built."""
@@ -326,6 +328,8 @@ def _tab_content_body(
         return html.Div(history_view(rows), id=body_id(TAB_HISTORY))
     if tab == TAB_USERS:
         return html.Div(users_shell(), id=body_id(TAB_USERS))
+    if tab == TAB_SCORECARD:
+        return html.Div(scorecard_shell(), id=body_id(TAB_SCORECARD))
     phase = next(built for name, _, built in ADMIN_TABS if name == tab)
     return dmc.Text(f"Comes in {phase}.", c=da_styles.MUTED)
 

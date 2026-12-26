@@ -2,6 +2,7 @@
 
 import warnings
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
 from time import sleep
 from typing import Any, Literal, Protocol
@@ -9,6 +10,7 @@ from typing import Any, Literal, Protocol
 import requests
 import urllib3
 
+from agents.da_models_seen import FOR_CODE, CallWatch
 from configs.da_config import DEFAULT_CLAUDE_MAX_TOKENS, ConfigError, Settings, load_settings
 from da_logging import get_logger
 
@@ -56,6 +58,30 @@ class LLMReply:
     had_thinking: bool = False
     # Fix G40 D1: the answer stopped at its length limit, so `text` is only the first part of it.
     cut: bool = False
+    # Fix G41 C5: the model name in Claude's own answer; `model` stays the name we asked for.
+    reported: str = ""
+
+
+def _watched(complete):
+    """Fix G41: tell the client's watch (da_models_seen) about each answer and each failed call.
+    The reply and the error go on unchanged. A client without a watch works as before."""
+
+    @wraps(complete)
+    def run(self, prompt: str, system: str | None = None) -> LLMReply:
+        watch = getattr(self, "watch", None)
+        if watch is None:
+            return complete(self, prompt, system)
+        watch.before()
+        try:
+            reply = complete(self, prompt, system)
+        except LLMClientError as error:
+            no_text = getattr(error, "no_text", False)
+            watch.failed(reached=no_text or isinstance(error, ContextTooLargeError))
+            raise
+        watch.answered(reply)
+        return reply
+
+    return run
 
 
 class LLMClient(Protocol):
@@ -91,6 +117,7 @@ class ClaudeLLMClient:
         """The limit that is really sent: never more than the library accepts for this model."""
         return min(self._max_tokens, self._highest)
 
+    @_watched
     def complete(self, prompt: str, system: str | None = None) -> LLMReply:
         # The keyword arguments for messages.create, built up so "system" is only sent when given.
         request: dict[str, Any] = {
@@ -110,6 +137,7 @@ class ClaudeLLMClient:
         # A reply can hold several parts; keep only the text parts.
         text = "".join(block.text for block in response.content if block.type == "text")
         usage = getattr(response, "usage", None)
+        reported = getattr(response, "model", "")
         return LLMReply(
             text=text,
             provider="claude",
@@ -119,6 +147,7 @@ class ClaudeLLMClient:
                 "completion_tokens": getattr(usage, "output_tokens", None),
             },
             cut=getattr(response, "stop_reason", None) == "max_tokens",
+            reported=reported if isinstance(reported, str) else "",
         )
 
 
@@ -165,6 +194,7 @@ class OnPremLLMClient:
         """The limit that is sent; None when none is set."""
         return self._max_tokens
 
+    @_watched
     def complete(self, prompt: str, system: str | None = None) -> LLMReply:
         body = _build_body(
             self.model, prompt, system, self._max_tokens, self._sampling, self._thinking
@@ -352,7 +382,9 @@ def _read_reply(
             usage.get("total_tokens"),
             body[:EMPTY_REPLY_LOG_LIMIT],
         )
-        raise LLMClientError(_empty_reply_message(reason, message, bool(choice)))
+        error = LLMClientError(_empty_reply_message(reason, message, bool(choice)))
+        error.no_text = True  # the server was reached (G41 B6); the class and its name stay
+        raise error
     usage = data.get("usage")
     reason = choice.get("finish_reason")
     return LLMReply(
@@ -461,6 +493,8 @@ def get_llm_client(
     else:
         # load_settings already blocks this; kept so a hand-built Settings cannot slip through.
         raise ConfigError(f"DA_LLM_PROVIDER '{provider}' is not supported.")
+    if provider != "fake":
+        client.watch = CallWatch(role + (FOR_CODE if build else ""), settings.db_path)
 
     logger.info("Using %s provider, model %s, for role %s", provider, client.model, role)
     return client

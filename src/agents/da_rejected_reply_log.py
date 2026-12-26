@@ -8,6 +8,7 @@ stop the conversation, so a write problem is only a warning.
 from datetime import UTC, datetime
 from pathlib import Path
 
+from agents.da_scorecard_space import current_space
 from configs.da_config import PROJECT_ROOT
 from da_logging import get_logger
 from db_table_functions.db_tbl_da_requests import SINGAPORE_TIME
@@ -42,7 +43,8 @@ def write_rejected_reply(
         f"Raw reply ({len(raw_text)} characters{cut_note}):\n{shown_text}\n"
         "=== end ===\n"
     )
-    path = log_file or LOG_FILE
+    space = current_space()  # Fix G41 B2: a scorecard run has its own log
+    path = log_file or (space.reply_log if space else LOG_FILE)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as handle:

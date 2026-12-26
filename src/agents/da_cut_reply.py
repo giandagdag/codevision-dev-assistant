@@ -23,6 +23,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from agents.da_llm_client import ContextTooLargeError, LLMClient, LLMClientError, LLMReply
+from agents.da_scorecard_space import note_unusable
 from da_logging import get_logger
 
 logger = get_logger(__name__)
@@ -115,6 +116,8 @@ class Tries:
         if self.was_cut:
             self.cuts += 1
             self.client = longer(self.client)
+        elif not usable:
+            note_unusable()  # counted only during a scorecard run (G41 C2)
         return usable
 
     def _log(self, reply: LLMReply) -> None:

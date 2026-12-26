@@ -10,8 +10,9 @@ import os
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+from agents.da_admin_index import index_dir as current_index_dir
 from agents.da_admin_timing import part
-from agents.da_code_index import DEFAULT_INDEX_DIR, PIECES_NAME
+from agents.da_code_index import PIECES_NAME
 from pydantic_classes.da_rulebook_models import Capability
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -28,9 +29,7 @@ def scope_folder(folder_scope: str) -> Path:
 @part("module list")
 def module_paths(folder_scope: str = "", index_dir: Path | None = None) -> list[str]:
     """Sorted file paths: from the built index, else the .py files under the folder scope."""
-    pieces_file = (index_dir or Path(os.environ.get("DA_CODE_INDEX_DIR") or DEFAULT_INDEX_DIR)) / (
-        PIECES_NAME
-    )
+    pieces_file = (index_dir or current_index_dir()) / PIECES_NAME
     try:
         return _index_paths(pieces_file)
     except OSError, ValueError, KeyError, TypeError:

@@ -694,6 +694,41 @@ a word):
 - At home at most 21,333 tokens are sent (8,192 for a few old models), because the library accepts no more
   in one piece.
 
+## AI scorecard, the quick check (G41)
+
+Admin console, tab **AI scorecard**. It shows whether the assistant got better or worse after a change of
+the AI model or its settings. It is like running the same regression test cases again after a system
+upgrade, and comparing the results with the last run.
+
+- **Run the quick check** sends 20 made-up requests through the same steps as a real request, 3 times each,
+  with the real AI. Fixed answers stand in for the developer. The score is the number of tries that passed,
+  out of 60. With the fake AI the button is off.
+- **The verdict** compares with the last complete run of the same test set. "Worse": a risky or trick request
+  (16 to 19) failed a try, or the score is 6 or more points lower. "Better": 6 or more points higher, and 16
+  to 19 all passed.
+- **Developers go first.** The run waits before each request while a developer's request or build uses the
+  AI. Stop keeps the results so far. After a restart of the app the run shows as "Interrupted".
+- **Kept apart.** A run uses its own temporary database, index and log. Nothing appears in the requests, the
+  Inbox, the health numbers or the catalog. It uses the starter rules that come with the app, not the live
+  rules, so a changed rule never looks like a worse model.
+- **Check by hand.** Key points are found with word lists. When a wording is not found, open the row, read
+  the requirement, and set Pass or Not pass with a note.
+- **The model changed.** The app remembers the model name that the AI server reports. When it differs from
+  the last complete scorecard, the Overview tab says so, also when the name in our settings is the same.
+- The results are files in the `scorecard` folder next to the database. The last 20 runs are kept. Git
+  ignores the folder. **Download as PDF** gives the run that the table shows.
+
+**Honest limits.**
+- 20 requests are a sample. A good score does not prove that every request goes well.
+- An AI does not answer the same way each time, so fewer than 6 points up or down is not counted as a change.
+- How long a run takes at work is not known yet. Start the first one when few people use the AI.
+- It measures the generator model only, up to the agreed requirement (number 20 up to Discover). Building and
+  testing code comes with the full check (Fix G42).
+- A request that already started is finished before the run pauses for a developer. An AI request of a
+  developer that takes longer than 10 minutes no longer counts as busy.
+- Number 19, the pasted order, may fail at first: the prompts do not yet say that pasted text is
+  information and not an order.
+
 ## How Phase 11a works
 
 Phase 11a is the first part of the **Admin console** (the `/admin` page, menu entry **Admin**).

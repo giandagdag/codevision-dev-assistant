@@ -92,6 +92,19 @@ def set_end_line(directory: Path | None, text: str) -> None:
     _write(directory, status)
 
 
+def set_fields(directory: Path | None, **fields) -> None:
+    """Fix G41: what only the AI scorecard shows (`item`: the request it is on, `paused`)."""
+    _write(directory, read_status(directory) | fields)
+
+
+def shift_clock(directory: Path | None, pause: timedelta) -> None:
+    """Fix G41 B5: leave a pause out of the measured speed, so it does not change "time left"."""
+    status = read_status(directory)
+    if status.get("step_started"):
+        moved = datetime.fromisoformat(status["step_started"]) + pause
+        _write(directory, status | {"step_started": _stamp(moved)})
+
+
 def last_heartbeat(directory: Path | None, started: datetime) -> datetime:
     """When the job last showed life. Falls back to its start when there is no status file."""
     status = read_status(directory)
@@ -157,7 +170,24 @@ def step_title(status: dict) -> str:
         return "Architecture report"
     if status.get("mode") == "recheck":
         return "Re-checking programs"
+    if status.get("mode") == SCORECARD_MODE:
+        return "AI scorecard"
     return BAR_STEP_NAMES.get(int(status.get("step") or 1), "")
+
+
+SCORECARD_MODE = "scorecard"
+PAUSED = "Paused: a developer is using the AI"
+
+
+def _scorecard_line(status: dict, now: datetime | None) -> str:
+    """Fix G41 D3: "12 of 60 done. Now: number 13, Make the parser better (try 1 of 3)", and after
+    20 also "About 40 min left"."""
+    done = f"{status.get('done', 0)} of {status.get('total', 0)} done"
+    if status.get("paused"):
+        return f"{PAUSED}. {done}"
+    line = f"{done}. Now: {status['item']}" if status.get("item") else done
+    left = time_left(status, now)
+    return line if left is None else f"{line}. About {_duration_text(left)} left"
 
 
 STAGE_WORDS = {"exact": "exact scan", "ai": "AI check"}
@@ -211,6 +241,8 @@ def progress_line(status: dict, now: datetime | None = None) -> str:
     step = int(status.get("step") or 1)
     if status.get("mode") == "impact":  # P1: "Checking rule impact: 120 of 480 modules"
         return _impact_line(status, now)
+    if status.get("mode") == SCORECARD_MODE:
+        return _scorecard_line(status, now)
     if status.get("mode") == "arch":  # Upgrade I A4
         done, total = int(status.get("done") or 0), int(status.get("total") or 0)
         return f"Architecture report: {done:,} of {total:,} modules"
