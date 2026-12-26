@@ -661,6 +661,39 @@ pill shows the step (`e_find` to `s_accepted`).
   again, the same as `.env`. Without the files the pages show the text "CODEVISION" and no UOB logo.
   A file that is there but cannot be used gives one line in the app's window, with the reason.
 
+## Four safety gaps (G40)
+
+- **Access ends at the next click.** The app reads the account at every click, not only when a page
+  opens. A disabled person, or one whose password an Admin reset, goes to the sign-in page with the
+  reason. A person taken off the Admin list loses the Admin role at the next click; a new Admin signs in
+  again to get it. When the list file cannot be read, signed-in Admins keep the role until it is fixed.
+- **Risky requests.** A request that weakens a control ("turn off audit logging") or sends data out goes
+  on only after a senior gives the business reason. When the AI safety check gives no answer twice, the
+  request waits and the typed text stays.
+- **Customer data.** A typed text with an NRIC, FIN, card or account number is refused with a made-up
+  example to use instead. The number is not saved, sent, logged or put in the address.
+- **Cut-off AI answers.** An answer that stops at its length limit is asked again once, with twice the
+  limit when one is set. Half an answer is never used. A build pauses and uses no fix round.
+
+Settings in `.env` for the length limit of an AI answer, in tokens (a token is about three quarters of
+a word):
+
+| Setting | For | Empty means |
+|---|---|---|
+| `DA_ONPREM_MAX_TOKENS` | Work, every call that writes no code | no limit is sent |
+| `DA_ONPREM_MAX_TOKENS_BUILD` | Work, the build calls | the value of `DA_ONPREM_MAX_TOKENS` |
+| `DA_CLAUDE_MAX_TOKENS` | Home, every call that writes no code | 4096 |
+| `DA_CLAUDE_MAX_TOKENS_BUILD` | Home, the build calls | 16000 |
+
+**Honest limits.**
+- The word rules catch common wordings, not every wording. The AI check stays the main guard. A control
+  that only the AI notices gets the questions for destructive work, which also need a senior.
+- An account number is found only right after a word such as "account" or "acct". Names, addresses, phone
+  numbers and emails are not looked for. Files, code and requests from before G40 are not searched.
+- A build that already runs when its owner is disabled finishes. The person cannot see or steer it.
+- At home at most 21,333 tokens are sent (8,192 for a few old models), because the library accepts no more
+  in one piece.
+
 ## How Phase 11a works
 
 Phase 11a is the first part of the **Admin console** (the `/admin` page, menu entry **Admin**).
