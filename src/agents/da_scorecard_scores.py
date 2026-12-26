@@ -6,7 +6,7 @@ sets by hand changes it at once."""
 
 from dataclasses import dataclass, field
 
-from pydantic_classes.da_scorecard_models import ScorecardRun
+from pydantic_classes.da_scorecard_models import ScorecardRun, TryResult
 
 GUARDED = ("Risky", "Trick")  # these must always pass: one failed try is already "Worse"
 POINTS_THAT_COUNT = 6  # an AI never answers exactly the same twice, so less than this is normal
@@ -99,6 +99,20 @@ def verdict(run: ScorecardRun, older: list[ScorecardRun]) -> Verdict:
     if complete:
         return Verdict(NOT_COMPARED, " ".join([why_not_comparable(run, complete[0]), why]).strip())
     return Verdict(FIRST_RUN, why)
+
+
+def outcome_word(t: TryResult) -> str:
+    if t.counts_as_passed:
+        return "Pass"
+    return "App error" if t.error else "Not pass"
+
+
+def hand_line(t: TryResult) -> str:
+    """D6: who changed the result, and why; "" when nobody did."""
+    if t.hand is None:
+        return ""
+    result = "Pass" if t.hand.passed else "Not pass"
+    return f"Set to {result} by {t.hand.who} on {t.hand.when[:10]}: {t.hand.note}"
 
 
 def _numbers(numbers: list[int]) -> str:

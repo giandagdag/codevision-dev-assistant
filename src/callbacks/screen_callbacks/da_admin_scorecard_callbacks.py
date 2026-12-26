@@ -6,7 +6,7 @@ Every function starts with the Admin check of the session (D9)."""
 
 import uuid
 
-from dash import ALL, Input, Output, State, ctx, no_update
+from dash import ALL, Input, Output, State, ctx, dcc, no_update
 from dash.exceptions import PreventUpdate
 
 from agents.da_access_denied import admin_or_refuse
@@ -21,6 +21,7 @@ from agents.da_scorecard_job import (
     start_scorecard,
     stop_scorecard,
 )
+from agents.da_scorecard_pdf import pdf_file_name, scorecard_pdf
 from agents.da_scorecard_scores import Verdict, compare, verdict
 from agents.da_scorecard_set import load_set
 from agents.da_scorecard_store import ScorecardError, mark_by_hand, readable
@@ -47,6 +48,11 @@ def verdict_of(run: ScorecardRun, runs: list[ScorecardRun], against: str | None 
     return verdict(run, [r for r in runs if r.started < run.started])
 
 
+def shown_run(runs: list[ScorecardRun], shown: str | None) -> ScorecardRun | None:
+    """The chosen run, else the newest one."""
+    return next((r for r in runs if r.run_id == shown), runs[0] if runs else None)
+
+
 def draw_scorecard(
     settings: Settings, tab: str, shown: str | None = None, against: str | None = None,
     number: int | None = None,
@@ -57,7 +63,7 @@ def draw_scorecard(
     stored = all_runs(settings)
     runs = readable(stored)
     latest = next((r for r in runs if r.status == "complete"), runs[0] if runs else None)
-    run = next((r for r in runs if r.run_id == shown), runs[0] if runs else None)
+    run = shown_run(runs, shown)
     found = verdict_of(run, runs, against) if run else None
     status, problem = running_status(settings), readiness(settings).problem
     complete = [r for r in runs if r.status == "complete" and r is not run]
@@ -73,6 +79,7 @@ def draw_scorecard(
         "runs": tab_view.runs_content(stored),
         "shown": _choices(runs),
         "against": _choices(complete),
+        "pdf_off": run is None,
     }
 
 
@@ -132,6 +139,18 @@ def set_by_hand(settings: Settings, button: dict, notes: dict[tuple, str]) -> st
     return ""
 
 
+def pdf_action(settings: Settings, shown: str | None, against: str | None) -> dict:
+    """D8: the download of the run in the table, with the same comparison."""
+    if not admin_or_refuse(settings, "scorecard_pdf"):
+        raise PreventUpdate
+    runs = readable(all_runs(settings))
+    run = shown_run(runs, shown)
+    if run is None:
+        raise PreventUpdate
+    data = scorecard_pdf(run, verdict_of(run, runs, against), tab_view.facts(run))
+    return dcc.send_bytes(data, pdf_file_name(run))
+
+
 def _clicked():
     """The id of the button that was really clicked. A button that was only drawn has no clicks."""
     if not ctx.triggered or not ctx.triggered[0]["value"]:
@@ -154,6 +173,7 @@ def register_da_admin_scorecard_callbacks(app) -> None:
             "runs": Output(ids.RUNS_ID, "children"),
             "shown": Output(ids.SHOWN_ID, "data"),
             "against": Output(ids.AGAINST_ID, "data"),
+            "pdf_off": Output(ids.PDF_ID, "disabled"),
         },
         inputs={
             "tab": Input(ADMIN_TABS_ID, "value"),
@@ -206,6 +226,18 @@ def register_da_admin_scorecard_callbacks(app) -> None:
         Input(ids.STOP_ID, "n_clicks"),
         prevent_initial_call=True,
     )(on_stop)
+
+    def on_pdf(_clicks, shown, against):
+        _clicked()
+        return pdf_action(get_scorecard_settings(), shown, against)
+
+    app.callback(
+        Output(ids.PDF_FILE_ID, "data"),
+        Input(ids.PDF_ID, "n_clicks"),
+        State(ids.SHOWN_ID, "value"),
+        State(ids.AGAINST_ID, "value"),
+        prevent_initial_call=True,
+    )(on_pdf)
 
     def on_look(_n):
         progress = look_at_progress(get_scorecard_settings())

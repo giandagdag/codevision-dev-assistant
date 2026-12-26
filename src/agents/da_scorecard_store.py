@@ -75,7 +75,10 @@ def readable(runs: list[StoredRun]) -> list[ScorecardRun]:
 
 
 def newest_complete(folder: Path) -> ScorecardRun | None:
-    return next((r for r in readable(list_runs(folder)) if r.status == "complete"), None)
+    """Reads no further than it needs, because the Admin Overview asks this each time it draws."""
+    with _guard:
+        runs = (_read(folder, name) for name in _names(folder))
+        return next((run for run in runs if run is not None and run.status == "complete"), None)
 
 
 def mark_by_hand(

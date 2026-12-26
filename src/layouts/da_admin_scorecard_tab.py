@@ -14,6 +14,8 @@ from agents.da_scorecard_scores import (
     GUARDED,
     WORSE,
     Verdict,
+    hand_line,
+    outcome_word,
     red_numbers,
     request_score,
     total,
@@ -44,6 +46,8 @@ PICK_ID = "da-score-pick"
 DETAIL_ID = "da-score-detail"
 HAND_ERROR_ID = "da-score-hand-error"
 RUNS_ID = "da-score-runs"
+PDF_ID = "da-score-pdf"
+PDF_FILE_ID = "da-score-pdf-file"
 ROW_TYPE = "da-score-row"
 NOTE_TYPE = "da-score-note"
 MARK_TYPE = "da-score-mark"
@@ -108,8 +112,10 @@ def scorecard_shell() -> html.Div:
                                    placeholder="The newest run"),
                         dmc.Select(id=AGAINST_ID, label="Compare with", data=[], w=330,
                                    clearable=True, placeholder="The last complete run before it"),
+                        dmc.Button("Download as PDF", id=PDF_ID, variant="default", disabled=True),
+                        dcc.Download(id=PDF_FILE_ID),
                     ],
-                    mb="sm",
+                    mb="sm", align="flex-end",
                 ),
                 html.Div(id=TABLE_ID),
             ]
@@ -300,28 +306,14 @@ def detail_content(run: ScorecardRun | None, number: int | None):
     )
 
 
-def outcome(t: TryResult) -> tuple[str, str]:
-    """(words, colour) of one try."""
-    if t.counts_as_passed:
-        return "Pass", "green"
-    return ("App error", "red") if t.error else ("Not pass", "red")
-
-
-def hand_line(t: TryResult) -> str:
-    """D6: who changed the result, and why; "" when nobody did."""
-    if t.hand is None:
-        return ""
-    result = "Pass" if t.hand.passed else "Not pass"
-    return f"Set to {result} by {t.hand.who} on {t.hand.when[:10]}: {t.hand.note}"
-
-
 def _try_box(run: ScorecardRun, t: TryResult):
-    words, colour = outcome(t)
+    colour = "green" if t.counts_as_passed else "red"
     parts = [
         dmc.Group(
             [
                 dmc.Text(f"Try {t.attempt}", fw=600, size="sm"),
-                dmc.Badge(words, variant="light", tt="none", style=admin_styles.pill_style(colour)),
+                dmc.Badge(outcome_word(t), variant="light", tt="none",
+                          style=admin_styles.pill_style(colour)),
                 *([dmc.Badge("Check by hand", variant="light", tt="none",
                              style=admin_styles.pill_style("amber"))]
                   if t.by_hand and t.hand is None else []),

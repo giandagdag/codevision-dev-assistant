@@ -103,6 +103,7 @@ def calls(s):
         "scorecard.start_run": lambda: scorecard.start_run(s),
         "scorecard.stop_run": lambda: scorecard.stop_run(s),
         "scorecard.look_at_progress": lambda: scorecard.look_at_progress(s),
+        "scorecard.pdf_action": lambda: scorecard.pdf_action(s, None, None),
         "scorecard.set_by_hand": lambda: scorecard.set_by_hand(
             s, {"run": "run-20261227-020000", "number": 1, "attempt": 1, "passed": 1}, {}
         ),

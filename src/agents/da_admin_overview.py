@@ -27,8 +27,10 @@ from agents.da_admin_starter import starter_at_work
 from agents.da_admin_suggestions import suggestions
 from agents.da_admin_tag_cards import ai_cards
 from agents.da_llm_client import sampling_for
+from agents.da_models_seen import models_seen, scorecard_dir
 from agents.da_safety_release import TITLE, StoppedRequest, list_stopped
 from agents.da_sandbox_python import python_if_known, test_python
+from agents.da_scorecard_store import newest_complete
 from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_build import ensure_build_tables
 from db_table_functions.db_tbl_da_escalation import list_escalations
@@ -55,6 +57,7 @@ NEVER_CHANGED = "not changed since v1"
 MISSING_BACKUP_FILTER = "missing_backup"
 REVIEW_QUEUE_FILTER = "review_queue"  # the jump button opens the Review queue view (Fix G4 L7)
 AREA_USERS = "Users"  # fix G29 A-10: the label of the Users tab
+AREA_SCORECARD = "AI scorecard"  # fix G41 C7: the label of its tab
 PENDING_FILTER = "pending"  # opens the Users tab on the Pending chip once the address can say so
 
 
@@ -99,6 +102,7 @@ def build_overview(settings, now: datetime | None = None) -> Overview | None:
     )
     # Appended here, not in attention_items: that function's exact-list tests stay as they are
     overview.attention.extend(account_items(settings, active.rulebook.policy))
+    overview.attention.extend(scorecard_items(settings))
     return overview
 
 
@@ -122,6 +126,26 @@ def account_items(settings, policy) -> list[AttentionItem]:
         noun = "capability needs" if need == 1 else "capabilities need"
         items.append(AttentionItem(AREA_CATALOG, LEVEL_INFO, f"{need} {noun} an Admin senior."))
     return items
+
+
+def scorecard_items(settings) -> list[AttentionItem]:
+    """G41 C7: the AI server names another model than in the newest complete scorecard. Only roles
+    that were measured there count. No complete scorecard yet: no line."""
+    folder = scorecard_dir(settings.db_path)
+    measured = newest_complete(folder)
+    if measured is None:
+        return []
+    seen = models_seen(folder)
+    changes = {  # two roles with the same change are one line
+        (old, seen[role]): None
+        for role, old in sorted(measured.models.items())
+        if seen.get(role, old) != old
+    }
+    return [
+        AttentionItem(AREA_SCORECARD, LEVEL_INFO,
+                      f"The AI model changed since the last scorecard: {old} to {new}.")
+        for old, new in changes
+    ]  # fmt: skip
 
 
 def open_escalations(settings) -> list[EscalationRow]:
