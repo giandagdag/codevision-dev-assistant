@@ -591,9 +591,10 @@ WRITING_ACTIONS = {
 }  # fmt: skip
 
 
-def _refused_form(settings, tab, form, note, base_version, active, inputs):
+def _refused_form(settings, tab, action, form, note, base_version, active, inputs):
     """The form again, in edit mode with everything typed, when new text holds customer data. The
-    uploaded map is a file, so it is not looked at (C9)."""
+    uploaded map is a file, so it is not looked at (C9). A click in the patterns side panel opens
+    that panel again, with the new pattern in its box."""
     base = get_version(settings.db_path, base_version or active.version_number) or active
     saved = [base.rulebook]
     if draft := open_draft_for(settings, tab):
@@ -603,10 +604,16 @@ def _refused_form(settings, tab, form, note, base_version, active, inputs):
     problem = new_text_problem([typed, note, new_pattern], *saved)
     if problem is None:
         return None
+    extra = {}
+    if action["type"] == PAT_TYPE:
+        extra["panel"] = {
+            "kind": "patterns", "index": action["index"], "typed": new_pattern,
+            "error": new_text_problem([new_pattern], *saved) or "",
+        }  # fmt: skip
     content = _content(
         settings, tab, base, editable=True, draft=form,
         notice=[message_notice(problem, color="red")],
-        active=base.version_number == active.version_number,
+        active=base.version_number == active.version_number, **extra,
     )  # fmt: skip
     return keep_typed(content, "adm-field", {NOTE_ID_NAME: note})
 
@@ -641,7 +648,8 @@ def run_action(
     active = get_active_version(settings.db_path)
     kind = action["type"]
     if action.get("action") in WRITING_ACTIONS.get(kind, ()):
-        if refused := _refused_form(settings, tab, form, note, base_version, active, inputs):
+        refused = _refused_form(settings, tab, action, form, note, base_version, active, inputs)
+        if refused is not None:
             return refused, True
     if kind == PAT_TYPE:
         inputs = inputs or {}

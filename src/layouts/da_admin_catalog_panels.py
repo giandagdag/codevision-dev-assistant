@@ -44,8 +44,12 @@ def hint_text(pattern: str, paths: list[str]) -> str:
     return f"matches {n} module{'' if n == 1 else 's'}: {shown}" + (" ..." if n > 5 else "")
 
 
-def patterns_panel(tab: str, index: int, name: str, patterns_text: str, paths: list[str]):
-    """Side panel for one capability: a row per pattern, then the Add pattern field and Save."""
+def patterns_panel(
+    tab: str, index: int, name: str, patterns_text: str, paths: list[str],
+    typed: str = "", error: str = "",
+):  # fmt: skip
+    """Side panel for one capability: a row per pattern, then the Add pattern field and Save.
+    `typed` and `error` fill that field again after a refusal (Fix G40 C7)."""
     rows = [
         # A grid, not a flowing group: Remove sits at the same left in every row (G5 L2, L4).
         html.Div(
@@ -77,6 +81,8 @@ def patterns_panel(tab: str, index: int, name: str, patterns_text: str, paths: l
             description=PATTERN_HELP,
             size="xs",
             mt="sm",
+            **({"value": typed} if typed else {}),
+            **({"error": error} if error else {}),
         ),
         dmc.Text("", id=HINT_ID, size="xs", c=da_styles.MUTED),
         dmc.Group(

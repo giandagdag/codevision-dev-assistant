@@ -4,7 +4,6 @@ Every number here is made up: the NRICs all use 1234567, the cards are the publi
 the card companies.
 """
 
-import inspect
 import logging
 import time
 from types import SimpleNamespace
@@ -31,12 +30,18 @@ from agents.da_customer_data import (
     find_customer_data,
 )
 from agents.da_understand_checks import developer_message_problem
-from tests.da_play import ANSWERS, start, to_checkpoint
+from agents.da_understand_rules import ASK_EXCEPTION_PREFIX, NOT_NEEDED_PREFIX
+from tests import test_da_understand_flow as understand_tests
+from tests.da_play import ANSWERS, start, to_checkpoint, to_decision
 from tests.da_refine_play import lane_reply, rev
-from tests.da_stub_client import StubClient
+from tests.da_stub_client import StubClient, stub_reply
+from tests.test_da_advice_buttons import _advised
 from tests.test_da_b1_conflict import conflicting  # noqa: F401  (a fixture)
 from tests.test_da_refine_bug import Reproducer
 from tests.test_da_refine_edit import not_passing, written_request
+from tests.test_da_rule_exceptions import _at_conflict
+from tests.test_da_understand_edit_assumption import checkpoint_with_two_assumptions
+from tests.test_da_understand_gaps import _refused
 
 NUMBERS = {
     "an NRIC or FIN": "S1234567D",
@@ -187,15 +192,60 @@ def test_each_form_box_and_the_chat_box_refuse_a_number(settings, caplog, kind, 
     _nowhere(settings, caplog, number)
 
 
-@pytest.mark.parametrize(
-    "function",
-    [
-        flow._submit_custom_decision, flow.keep_advice, flow.set_no_negative_reason,
-        flow.ask_for_exception, flow.gap_not_needed, flow.edit_assumption, answers.popup_next,
-    ],
-)  # fmt: skip
-def test_every_other_text_of_understand_goes_through_the_same_door(function):
-    assert "_accept_developer_text(text)" in inspect.getsource(function)
+def _no_negative_case(settings):
+    """A request without a failure case, so the page asks for a reason."""
+    empty = {"client": StubClient(*[stub_reply()] * 9)}
+    view = understand_tests.start(settings, **empty)
+    for _ in range(4):
+        view = understand_tests.answer(settings, view, **empty)
+    return flow.skip_optional(settings, view.request.request_id, view.revision)
+
+
+# box: (how the request gets to it, the call that takes the text in)
+OTHER_BOXES = {
+    "own decision": (to_decision, lambda s, i, text, r: flow.submit_answer(s, i, text, r)),
+    "keep advice": (
+        _advised, lambda s, i, text, r: flow.keep_advice(s, i, "Keep markdown", text, r)
+    ),
+    "no negative case": (
+        _no_negative_case, lambda s, i, text, r: flow.set_no_negative_reason(s, i, text, r)
+    ),
+    "exception": (
+        lambda s: _at_conflict(s)[0],
+        lambda s, i, text, r: flow.ask_for_exception(s, i, f"{ASK_EXCEPTION_PREFIX}1", text, r),
+    ),
+    "not needed": (
+        lambda s: _refused(s)[0],
+        lambda s, i, text, r: flow.gap_not_needed(s, i, f"{NOT_NEEDED_PREFIX}1", text, r),
+    ),
+    "edit assumption": (
+        checkpoint_with_two_assumptions,
+        lambda s, i, text, r: flow.edit_assumption(
+            s, i, f"{flow.EDIT_ASSUMPTION_PREFIX}1", text, r
+        ),
+    ),
+    "question popup": (
+        lambda s: _refused(s)[0], lambda s, i, text, r: answers.popup_next(s, i, "", text, r)
+    ),
+}  # fmt: skip
+
+
+@KINDS
+@pytest.mark.parametrize("box", OTHER_BOXES)
+def test_every_other_box_of_understand_refuses_a_number(settings, caplog, box, kind, number):
+    caplog.set_level(logging.DEBUG)
+    get_there, send = OTHER_BOXES[box]
+    view = get_there(settings)
+    request_id = view.request.request_id
+
+    with pytest.raises(flow.UnderstandError, match=kind):
+        send(settings, request_id, f"The clerk needs {number} here", view.revision)
+
+    after = flow.get_understand_view(settings, request_id)
+    assert after.revision == view.revision and after.messages == view.messages
+    _nowhere(settings, caplog, number)
+    # The same step takes the text without the number, so the refusal was about the number only.
+    send(settings, request_id, "The clerk needs this one here", view.revision)
 
 
 @KINDS

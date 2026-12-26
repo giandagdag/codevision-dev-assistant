@@ -25,6 +25,7 @@ from db_table_functions.db_tbl_da_rulebook import (
     save_new_version,
 )
 from layouts import da_admin_page as page
+from layouts.da_admin_catalog_panels import NEW_PATTERN_ID
 from layouts.da_admin_queue_ids import Q_ADV_ACCEPT, Q_ADV_DISMISS
 from layouts.da_developer_assistant_page import TEXT_ID
 from tests.da_admin_live import expect
@@ -184,9 +185,10 @@ def test_a_change_note_with_a_number_is_refused(settings, kind, number):
     assert len(list_versions(settings.db_path)) == 1
 
 
-def test_a_new_pattern_with_a_number_is_refused(settings, published_rulebook):
+@pytest.mark.parametrize("button", ["save", "force"])
+def test_a_new_pattern_with_a_number_is_refused(settings, published_rulebook, button):
     form = {page.CATALOG_TABLE: capability_rows(published_rulebook.rulebook.policy)}
-    action = {"type": admin_cb.PAT_TYPE, "tab": page.TAB_CAPABILITY, "action": "force", "index": 0,
+    action = {"type": admin_cb.PAT_TYPE, "tab": page.TAB_CAPABILITY, "action": button, "index": 1,
               "pat": ""}  # fmt: skip
 
     content, editing = admin_cb.run_action(
@@ -195,6 +197,28 @@ def test_a_new_pattern_with_a_number_is_refused(settings, published_rulebook):
 
     assert editing is True and "an NRIC or FIN" in all_text(content)
     assert len(list_versions(settings.db_path)) == 1
+    # The side panel of the same capability is still open, with the text and the reason in its box.
+    name = form[page.CATALOG_TABLE][1]["name"]
+    (panel,) = [i for i in walk(content) if getattr(i, "title", None) == f"Patterns: {name}"]
+    (box,) = [i for i in walk(panel) if getattr(i, "id", None) == NEW_PATTERN_ID]
+    assert box.value == "src/S1234567D/*" and "an NRIC or FIN" in box.error
+    assert value_of(content, "adm-field", "note") == "Why"
+
+
+def test_a_number_elsewhere_in_the_form_keeps_the_new_pattern_too(settings, published_rulebook):
+    rows = capability_rows(published_rulebook.rulebook.policy)
+    rows[0]["description"] = "For S1234567D"
+    action = {"type": admin_cb.PAT_TYPE, "tab": page.TAB_CAPABILITY, "action": "force", "index": 0,
+              "pat": ""}  # fmt: skip
+
+    content, _ = admin_cb.run_action(
+        settings, page.TAB_CAPABILITY, action, {page.CATALOG_TABLE: rows}, "Why", 1,
+        {"newpat": "src/new/*"},
+    )  # fmt: skip
+
+    (box,) = [i for i in walk(content) if getattr(i, "id", None) == NEW_PATTERN_ID]
+    assert box.value == "src/new/*" and not getattr(box, "error", None)  # not this box
+    assert "an NRIC or FIN" in all_text(content)
 
 
 def test_an_old_number_in_a_saved_rule_does_not_block_another_change(settings):

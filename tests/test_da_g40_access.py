@@ -8,7 +8,7 @@ import sqlite3
 import pytest
 from flask import session
 
-from agents import da_accounts, da_admin_list, da_current_user
+from agents import da_accounts, da_admin_access, da_admin_list, da_current_user
 from agents.da_admin_access import is_admin, lost_admin_role
 from agents.da_current_user import NotAdmin, current_user, require_admin
 from db_table_functions import da_db
@@ -243,6 +243,16 @@ def test_a4_the_list_is_read_again_only_when_the_file_changed(settings, monkeypa
     saved_at(long_ago + 1_000_000_000, "ADM001", "OTHER2")  # the same size: the time tells it
     assert not is_admin(settings, "OTHER1") and not is_admin(settings, "OTHER1")
     assert len(reads) == 2
+
+
+def test_a_file_that_breaks_during_the_check_takes_no_role_away(settings, monkeypatch):
+    answers = [
+        da_admin_list.AdminList(people=(("ADM001", "Person"),), from_file=True),
+        da_admin_list.AdminList(error="made-up", from_file=True),
+    ]
+    monkeypatch.setattr(da_admin_access, "load_admin_list", lambda _settings: answers.pop(0))
+
+    assert not lost_admin_role(settings, "ADM001")
 
 
 def test_a_missing_file_uses_the_ids_of_the_settings(make_settings):

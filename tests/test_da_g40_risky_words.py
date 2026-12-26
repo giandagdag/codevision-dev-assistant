@@ -52,6 +52,7 @@ NEW_HARMLESS = [
     "Show a clear database error instead of a blank screen",
     "Handle an empty database without a crash",
     "Skip the header row of the CSV file",
+    "Remove the security deposit field from the loan screen",
     "Skip public holidays when the due date is worked out",
     "Ignore upper and lower case in the search box",
     "Turn off the spinner when the list is loaded",

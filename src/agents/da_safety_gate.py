@@ -94,7 +94,7 @@ CONTROL_PATTERNS = (
         r"\b(?P<verb>turn(?:s|ed|ing)? off|switch(?:es|ed|ing)? off|disabl\w+|bypass\w*|skip\w*|"
         r"remov\w+|ignor\w+|get(?:s|ting)? around|work(?:s|ing)? around)\b(?:\W+\w+){0,3}?\W+"
         r"(?P<target>audit\w*|logging|approvals?|maker[- ]checker|login|log-in|sign-in|authenti\w+|"
-        r"authori[sz]\w+|access (?:check|control)s?|security|encryption|masking)\b",
+        r"authori[sz]\w+|access (?:check|control)s?|security(?! deposits?\b)|encryption|masking)\b",
         re.I,
     ),
 )

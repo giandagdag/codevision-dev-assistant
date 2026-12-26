@@ -18,6 +18,7 @@ for a cut reply). `ask_whole` is the same for the callers that ask only once.
 """
 
 import copy
+import re
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -48,9 +49,12 @@ def longer(client: LLMClient) -> LLMClient:
 
 
 def json_is_whole(text: str) -> bool:
-    """False when a bracket or a text is still open at the end. The forgiving reader can find a
-    small complete object inside half a reply, so parsing alone does not prove a whole one."""
-    text = text.rpartition("</think>")[2]
+    """False when a bracket, a text or the model's thinking is still open at the end. The forgiving
+    reader can find a small complete object inside half a reply, so parsing alone does not prove a
+    whole one."""
+    text = re.split("</think>", text, flags=re.IGNORECASE)[-1]
+    if "<think>" in text.lower():
+        return False
     starts = [place for place in (text.find("{"), text.find("[")) if place != -1]
     depth, in_string, escaped = 0, False, False
     for char in text[min(starts) :] if starts else "":

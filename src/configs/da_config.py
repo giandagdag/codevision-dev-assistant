@@ -28,7 +28,7 @@ DEFAULT_ONPREM_TIMEOUT_SECONDS = 120
 DEFAULT_CLAUDE_MAX_TOKENS = 4096
 DEFAULT_CLAUDE_MAX_TOKENS_BUILD = 16000
 
-# Discover (Phase 3, spec 3.10)."codevision" is a placeholder until the work adapter exists.
+# Discover (Phase 3, spec 3.10). "codevision" is a placeholder until the work adapter exists.
 ALLOWED_SEARCH_PROVIDERS = ("fake", "codevision")
 DEFAULT_SEARCH_PROVIDER = "fake"
 DEFAULT_SEARCH_TOP_K = 5
