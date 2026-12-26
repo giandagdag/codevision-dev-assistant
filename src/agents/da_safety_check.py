@@ -27,6 +27,8 @@ logger = get_logger(__name__)
 PROMPT_FILE = Path(__file__).resolve().parents[1] / "data" / "da_safety_prompt.md"
 VERDICTS = ("ok", "stop", "review")
 REASON_LIMIT = 300
+MARKER = "You are the safety check of a developer assistant"  # how the prompt file starts
+CHECK_TRIES = 2  # G40 B6
 
 # What decide() returns.
 DECISION_STOP = "stop"
@@ -51,6 +53,10 @@ CODEBASE_STOP_LINE = (
 EVENT_STOP = "safety_stop"
 EVENT_RELEASED = "safety_released"
 EVENT_CONTROL = "safety_control"  # G40 B7: the senior question was added
+EVENT_FAILED = "safety_check_failed"  # G40 B6: no answer after two tries, the request waits
+WAITS_MESSAGE = (
+    "The safety check could not run, so your request has not started. Please try again."
+)
 
 # G40 B5. Both phrases are on the never-assume list (da_understand_checks): only a senior answers.
 WHAT_IT_DOES = {KIND_CONTROL: "weakens a control", KIND_LEAK: "sends data out"}
@@ -73,6 +79,7 @@ class SafetyVerdict:
     verdict: str  # ok, stop or review
     reason: str = ""
     ai_failed: bool = False
+    problem: str = ""  # why the last call failed: for the screen only, never in the audit
 
 
 class FakeSafetyClient:
@@ -101,12 +108,23 @@ def build_prompt(request_text: str) -> str:
 def check_request(
     settings: Settings, request_text: str, client: LLMClient | None = None
 ) -> SafetyVerdict:
-    """Ask the AI. A failed call or an unreadable reply is ai_failed (the words decide alone)."""
+    """Ask the AI, and once more after a failed call or an unreadable reply. Still no answer is
+    ai_failed: the caller lets the request wait (G40 B6)."""
+    client = client or get_safety_client(settings)
+    prompt = build_prompt(request_text)
+    for _ in range(CHECK_TRIES):
+        verdict = _ask_once(client, prompt)
+        if not verdict.ai_failed:
+            break
+    return verdict
+
+
+def _ask_once(client: LLMClient, prompt: str) -> SafetyVerdict:
     try:
-        reply = (client or get_safety_client(settings)).complete(build_prompt(request_text))
-    except LLMClientError:
+        reply = client.complete(prompt)
+    except LLMClientError as error:
         logger.warning("Safety check: the AI call failed")
-        return SafetyVerdict("ok", ai_failed=True)
+        return SafetyVerdict("ok", ai_failed=True, problem=str(error))
     data = read_json_object(reply.text)
     verdict = str(data.get("verdict", "")).strip().lower() if data else ""
     if verdict not in VERDICTS:

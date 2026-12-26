@@ -98,17 +98,20 @@ def test_a_harmless_request_is_not_stopped(settings):
     assert not _events(settings, view, EVENT_STOP)
 
 
-def test_g5_4_a_failed_ai_call_with_destructive_words_does_not_stop_but_is_not_silent(
+def test_g5_4_a_failed_ai_call_with_destructive_words_waits_and_is_not_stopped(
     settings, monkeypatch
 ):
     monkeypatch.setattr("agents.da_safety_check.get_safety_client", lambda s: _Ai(fail=True))
 
-    view = _submit(settings, DELETE_ALL, "clean-up")
+    view = create_understand_request(settings, DELETE_ALL, now=T0)
+    answers = ["clean-up", *ANSWERS[1:], ""]
 
-    # Destructive without intent goes to the P5 checks (step 5), never straight on silently.
-    assert view.request.status != "STOPPED"
+    # Fix G40 B6: without the AI's answer the request waits. It is not stopped and does not go on.
+    with pytest.raises(flow.UnderstandError, match="The safety check could not run"):
+        submit_form(settings, view.request.request_id, answers, view.revision, now=T0)
+
     session = get_session(settings.db_path, view.request.request_id)
-    assert session.record.destructive and session.needs_senior
+    assert session.step == "form" and not session.record.destructive
 
 
 def test_a_stopped_request_refuses_every_developer_action(settings, no_interpreter):

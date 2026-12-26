@@ -56,8 +56,10 @@ from agents.da_safety_check import (
     DECISION_P5,
     DECISION_STOP,
     EVENT_CONTROL,
+    EVENT_FAILED,
     EVENT_RELEASED,
     EVENT_STOP,
+    WAITS_MESSAGE,
     SafetyVerdict,
     check_request,
     decide,
@@ -454,13 +456,21 @@ def _safety_result(
     """Run the word check and the AI check and return the decision (stop, needs_p5, needs_senior
     or go) with what both found. On a stop, save the chat line, the audit event and the STOPPED
     status first. A request Admin has released is never stopped again, but destructive work still
-    goes through the P5 items, and a control or a leak still needs a senior (G40 B8)."""
+    goes through the P5 items, and a control or a leak still needs a senior (G40 B8).
+
+    When the AI gave no answer and the words alone do not stop the request, the request waits
+    (G40 B6): UnderstandError, and nothing is saved but one audit event."""
     request_id = session.request_id
     events = list_audit_events(settings.db_path, request_id)
     released = any(event.event_type == EVENT_RELEASED for event in events)
     gate = safety_scan(checked_text)
     verdict = check_request(settings, checked_text)
     decision = decide(gate, verdict)
+    if verdict.ai_failed and (released or decision != DECISION_STOP):
+        details = {"kind": gate.kind, "words": list(gate.words)}
+        with _write_transaction(settings.db_path) as conn:
+            insert_audit_event(conn, request_id, "system", EVENT_FAILED, details, now)
+        raise UnderstandError(f"{WAITS_MESSAGE} {verdict.problem}".strip())
     if released and decision == DECISION_STOP:
         decision = decide_without_stop(gate, verdict)
     if decision != DECISION_STOP:
