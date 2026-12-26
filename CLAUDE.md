@@ -55,9 +55,9 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-- Fix G38 (an agent as one item, in the catalog and in Enhance): in progress, branch `phase-g-fix-38`.
+- Fix G39 (the test sandbox lock): in progress, branch `phase-g-fix-39`.
+- Fix G38 (an agent as one item, in the catalog and in Enhance): merged, PR #223.
 - Fix G31 (which agents read each other's results): merged, PR #222.
-- Fix G37 (Admin opens fast, one tab at a time): merged, PR #221.
 "Review my code" (10b in the spec) comes later.
 Phases 10 (Handoff, Escalations inbox) and 11 (Admin console) are in `specs/redesign-2026-10-31.md`.
 

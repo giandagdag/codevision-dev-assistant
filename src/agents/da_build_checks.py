@@ -21,7 +21,14 @@ from agents.da_agent_tests import fake_call_problems
 from agents.da_agent_yaml import is_yaml_path, yaml_file_problems
 from agents.da_approach_checks import matches_any, normalise_path
 from agents.da_installed_packages import allowed
-from agents.da_load_errors import EXITS, hide_sandbox, load_error_line, load_exit_frames
+from agents.da_load_errors import (
+    EXITS,
+    OWN_SENTENCES,
+    hide_sandbox,
+    load_error_line,
+    load_exit_frames,
+)
+from agents.da_sandbox_guard import BLOCKED_WORDS
 from agents.da_understand_agent import strip_think_block
 from agents.da_workspace_checks import (
     apply_line_ending,
@@ -452,7 +459,111 @@ RISKY_MODULE_CALLS = {
 }
 
 
-def _risky_call_problems(tree: ast.AST, subject: str) -> list[str]:
+# Fix G39 B1: names that are only refused when a disguise asks for them. A plain subprocess.run() is
+# judged by the blocked imports, as before.
+DISGUISED_NAMES = {
+    "sys": ("modules",),
+    "subprocess": (
+        "run", "Popen", "call", "check_call", "check_output", "getoutput", "getstatusoutput",
+    ),
+    "ctypes": (
+        "CDLL", "PyDLL", "WinDLL", "OleDLL", "LibraryLoader", "cdll", "pydll", "windll", "oledll",
+    ),
+}  # fmt: skip
+WATCHED_MODULES = {"os", "builtins", "importlib", *DISGUISED_NAMES}
+MODULE_LIST_READS = ("get", "items", "values", "__getitem__")  # sys.modules.get(...)
+
+
+class _Disguises:
+    """Fix G39 B1: the ways to reach a risky function without writing its name plainly."""
+
+    def __init__(self, tree: ast.AST, aliases: dict[str, str]):
+        self._aliases = {**aliases, "__builtins__": "builtins"}
+        self._module_lists = {  # from sys import modules
+            alias.asname or alias.name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.module == "sys"
+            for alias in node.names
+            if alias.name == "modules"
+        }
+
+    def found(self, node: ast.AST) -> str:
+        """The disguise in this piece of code, in words. "" when there is none."""
+        if isinstance(node, ast.Call):
+            return self._call(node)
+        if isinstance(node, ast.Attribute):
+            module = self._module(node.value)
+            if module and node.attr == "__dict__":
+                return f"{module}.__dict__"
+            through_builtins = isinstance(node.value, ast.Name) and node.value.id == "__builtins__"
+            return f"builtins.{node.attr}" if through_builtins and _is_risky(node.attr) else ""
+        if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load):
+            if self._is_module_list(node.value):
+                return "reading sys.modules"
+            if isinstance(node.value, ast.Name) and node.value.id == "__builtins__":
+                return "__builtins__[...]"
+        return ""
+
+    def _module(self, node: ast.AST) -> str:
+        """The watched module that this name stands for, "" for anything else."""
+        name = self._aliases.get(node.id, node.id) if isinstance(node, ast.Name) else ""
+        return name if name in WATCHED_MODULES else ""
+
+    def _is_module_list(self, node: ast.AST) -> bool:
+        if isinstance(node, ast.Attribute):
+            return node.attr == "modules" and self._module(node.value) == "sys"
+        return isinstance(node, ast.Name) and node.id in self._module_lists
+
+    def _call(self, node: ast.Call) -> str:
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr in MODULE_LIST_READS:
+            return "reading sys.modules" if self._is_module_list(func.value) else ""
+        called = _called_name(node, self._aliases).removeprefix("builtins.")
+        module = self._module(node.args[0]) if node.args else ""
+        if not module or called not in ("getattr", "vars"):
+            return ""
+        if called == "vars":
+            return f"vars({module})"
+        return self._getattr(module, node.args[1:])
+
+    @staticmethod
+    def _getattr(module: str, rest: list[ast.expr]) -> str:
+        if not rest:
+            return ""
+        name = rest[0].value if isinstance(rest[0], ast.Constant) else None
+        if not isinstance(name, str):
+            return f"getattr({module}, ...) with a name that is not a plain text"
+        risky = (
+            name == "__dict__"
+            or name in DISGUISED_NAMES.get(module, ())
+            or _is_risky(f"{module}.{name}")
+        )
+        return f"getattr({module}, {name!r})" if risky else ""
+
+
+def _disguise_problems(
+    tree: ast.AST, aliases: dict[str, str], subject: str, text: str, before: str
+) -> list[str]:
+    """One line per disguise. A line the file already had (`before`) is the developer's own and is
+    skipped, like in the exit check (B3)."""
+    source = text.splitlines()
+    old_lines = {line.strip() for line in before.splitlines()}
+    disguises = _Disguises(tree, aliases)
+    problems = []
+    for node in ast.walk(tree):
+        what = disguises.found(node)
+        if not what:
+            continue
+        code = source[node.lineno - 1].strip() if node.lineno <= len(source) else ""
+        if code not in old_lines:
+            problems.append(f"Line {node.lineno}: {what} is not allowed in {subject}.")
+    return list(dict.fromkeys(problems))
+
+
+def _risky_call_problems(
+    tree: ast.AST, subject: str, text: str = "", before: str = ""
+) -> list[str]:
+    """`text` and `before` (the file now, and before this run) are only for the disguises."""
     problems = []
     aliases = _import_aliases(tree)
     for node in ast.walk(tree):
@@ -467,7 +578,7 @@ def _risky_call_problems(tree: ast.AST, subject: str) -> list[str]:
                 for alias in node.names
                 if _is_risky(f"{node.module}.{alias.name}")
             ]
-    return problems
+    return problems + _disguise_problems(tree, aliases, subject, text, before)
 
 
 def _is_risky(name: str) -> bool:
@@ -567,10 +678,11 @@ def _check_one_file(path: str, text: str, context: LayerAContext) -> list[LayerA
     except SyntaxError as error:
         return [problem("A1", f"Syntax error on line {error.lineno}: {error.msg}.")]
     found = [("A4", message) for message in _code_import_problems(tree, context)]
-    found += [("A5", message) for message in _risky_call_problems(tree, "generated code")]
+    before = context.start_texts.get(path, "")
+    risky = _risky_call_problems(tree, "generated code", text, before)
+    found += [("A5", message) for message in risky]
     found += [("A6", message) for message in _contract_problems(path, tree, context.contract)]
     if context.scan_exits:
-        before = context.start_texts.get(path, "")
         found += [("A10", message) for message in _exit_call_problems(tree, text, before)]
     if _is_workflow_file(path, context):
         found += [("A11", message) for message in shape_problems(tree, context.policy)]
@@ -941,6 +1053,7 @@ def build_failure_report(
         timed_out=bool(layer_b and layer_b.timed_out),
         running_test=layer_b.running_test if layer_b else "",
         files_to_fix=files_to_fix,
+        blocked=list(layer_b.blocked) if layer_b else [],
     )
 
 
@@ -965,6 +1078,11 @@ def report_for_developer(report: FailureReport) -> str:
 ERROR_ADVICE = (
     "The test expected printed output but the code raised {type}. Catch it where the output is "
     "printed, or change the callee to return a value, as the error contract says."
+)
+# Fix G39 C5: also said when the code hid the refusal, because hiding it is no fix.
+BLOCKED_ADVICE = (
+    "Use tempfile for files. Pass in or replace anything that needs the network, another program "
+    "or a file outside the test folder."
 )
 
 
@@ -1010,7 +1128,8 @@ def _error_block(item: FailureItem, planned: list[str] | None) -> list[str]:
         f"  {item.exception_type}: {item.message}",
     ]
     lines += [f"  in {f.file} line {f.line}: {f.code}" for f in reversed(where)]
-    lines.append(f"  {ERROR_ADVICE.format(type=item.exception_type)}")
+    if not item.message.startswith(OWN_SENTENCES):  # G39: catching a refusal only hides it
+        lines.append(f"  {ERROR_ADVICE.format(type=item.exception_type)}")
     return lines
 
 
@@ -1025,6 +1144,8 @@ def report_for_generator(report: FailureReport, planned: list[str] | None = None
     """The developer's lines plus the cut traceback lines of each failed test. An Error with a
     recorded type also gets its own block (R3); `planned` picks the frames that are the plan's."""
     lines = [report_for_developer(report)]
+    if report.blocked:
+        lines.append(f"{BLOCKED_WORDS}{'; '.join(report.blocked)}. {BLOCKED_ADVICE}")
     for item in report.items:
         if item.result == "error" and item.exception_type and not item.note:
             lines += _error_block(item, planned)

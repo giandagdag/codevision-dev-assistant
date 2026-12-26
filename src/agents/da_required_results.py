@@ -124,7 +124,7 @@ def check_file(
 ) -> tuple[str, dict[str, tuple[RequiredResult, str]]]:
     """Fix G9 B3: a small unittest file that runs each function pair once, and a map of test
     method -> (pair, code path). A failure message says what the code really did. A command-line
-    pair runs the script as a child process of this test (F3)."""
+    pair runs the script as a program of its own (F3), see _cli_method."""
     methods, found = [], {}
     for number, pair in enumerate(pairs):
         if pair.kind == "cli":
@@ -149,7 +149,9 @@ def check_file(
             f"        if got != {pair.value!r}:\n"
             '            self.fail("returned " + repr(got))\n'
         )
-    text = "import unittest\n\n\nclass RequiredResults(unittest.TestCase):\n" + "\n".join(methods)
+    scripts = any(pair.kind == "cli" for pair, _path in found.values())
+    text = "import unittest\n" + (RUN_SCRIPT if scripts else "")
+    text += "\n\nclass RequiredResults(unittest.TestCase):\n" + "\n".join(methods)
     return (text if found else ""), found
 
 
@@ -159,30 +161,120 @@ def _script_path(name: str, code: dict[str, str]) -> str:
     return next((p for p in code if p == wanted or p.endswith("/" + wanted)), "")
 
 
+# Goes into the test file. `python tool.py` finds only the modules next to tool.py, and it starts
+# with none of them loaded. So the folders of the sandbox leave the import path while the script
+# runs, and the modules that came from them are put aside. The other things that a process of its
+# own would give each run (output, log, folder, environment, last steps) are put back after it.
+RUN_SCRIPT = """
+
+def run_script(path, args):
+    import atexit, contextlib, io, logging, os, runpy, sys, threading, traceback
+    here = os.path.realpath(os.getcwd())
+    folders = {here, os.path.join(here, 'src')}
+    own = [p for p in sys.path if os.path.realpath(p or '.') in folders]
+    inside = tuple({os.path.join(p or here, '') for p in [*own, here, os.getcwd()]})
+
+    def from_the_sandbox():
+        found = {}
+        for name, module in list(sys.modules.items()):
+            facts = getattr(module, '__dict__', {})
+            places = [facts.get('__file__'), *(facts.get('__path__') or ())]
+            if name != '__main__' and any(str(p).startswith(inside) for p in places if p):
+                found[name] = module
+        return found
+
+    class Kept(io.BytesIO):  # what was printed stays, also when the script closes its own stream
+        def close(self):
+            pass
+
+    def run():
+        try:
+            runpy.run_path(path, run_name='__main__')
+        except SystemExit as stop:
+            code = stop.code or 0
+            return code if isinstance(code, int) else 1  # sys.exit('text') ends with code 1
+        except Exception:
+            traceback.print_exc()
+            return 1
+        return 0
+
+    def at_exit(work, *args, **named):
+        last_steps.append((work, args, named))
+        return work
+
+    def end():  # what Python does when a program ends: threads, last steps, the rest of the output
+        pools, queues = sys.modules.get('concurrent.futures.thread'), {}
+        if pools:  # its workers wait for work for ever, so Python tells them that this is the end
+            with pools._global_shutdown_lock:
+                pools._shutdown = True
+            queues = {t: q for t, q in list(pools._threads_queues.items()) if t not in threads}
+            for queue in queues.values():
+                queue.put(None)
+        for thread in threading.enumerate():
+            if thread not in threads and (thread in queues or not thread.daemon):
+                thread.join()
+        while last_steps:
+            work, args, named = last_steps.pop()
+            try:
+                work(*args, **named)
+            except Exception:
+                traceback.print_exc()
+        try:
+            sys.stdout.flush()
+        except (AttributeError, OSError, ValueError):
+            pass  # the script closed it
+
+    raw, last_steps, threads = Kept(), [], threading.enumerate()
+    printed = io.TextIOWrapper(raw, encoding='utf-8', write_through=True)
+    root, loggers = logging.root, logging.root.manager
+    before = (sys.argv, sys.__stdout__, atexit.register, os.getcwd(), dict(os.environ),
+              list(sys.path), root.handlers, root.level, loggers.loggerDict, loggers.disable)
+    aside = from_the_sandbox()
+    for name in aside:
+        del sys.modules[name]
+    sys.argv, sys.__stdout__, atexit.register = [path, *args], printed, at_exit
+    sys.path[:] = [os.path.abspath(os.path.dirname(path)), *(p for p in sys.path if p not in own)]
+    root.handlers, loggers.loggerDict, loggers.disable = [], {}, 0
+    root.setLevel(logging.WARNING)
+    try:
+        with contextlib.redirect_stdout(printed):
+            code = run()
+            end()
+    finally:
+        if 'concurrent.futures.thread' in sys.modules:
+            sys.modules['concurrent.futures.thread']._shutdown = False  # the next run needs pools
+        for name in from_the_sandbox():
+            del sys.modules[name]
+        sys.modules.update(aside)
+        (sys.argv, sys.__stdout__, atexit.register, folder, environ,
+         sys.path[:], root.handlers, level, loggers.loggerDict, loggers.disable) = before
+        root.setLevel(level)
+        os.chdir(folder)
+        os.environ.clear()
+        os.environ.update(environ)
+    return raw.getvalue().decode('utf-8', 'replace'), code
+"""
+
+
 def _cli_method(method: str, pair: RequiredResult, path: str) -> str:
-    """One test that runs the script with the literal arguments (60 s limit; the sandbox already
-    gives the clean environment and the Job Object). Output is compared with trailing spaces and
-    line ends stripped; "non-zero" means any non-zero exit code."""
+    """One test that runs the script with the literal arguments, as its own main program. It runs
+    inside the test's process, because the sandbox lets nobody start a second one (Fix G39); the
+    time limit of the run ends a script that never stops. Output is compared with trailing spaces
+    and line ends stripped; "non-zero" means any non-zero exit code."""
     return (
         f"    def {method}(self):\n"
-        "        import subprocess, sys\n"
         "        def flat(text):\n"
         "            return '\\n'.join(line.rstrip() for line in text.strip().splitlines())\n"
-        "        try:\n"
-        f"            done = subprocess.run([sys.executable, {path!r}, *{list(pair.args)!r}],\n"
-        "                capture_output=True, text=True, timeout=60)\n"
-        "        except subprocess.TimeoutExpired:\n"
-        "            self.fail('did not finish within 60 seconds')\n"
-        "        except OSError as error:\n"
-        "            self.fail('could not start: ' + str(error))\n"
+        f"        printed, code = run_script({path!r}, {list(pair.args)!r})\n"
+        "        out = flat(printed)\n"
         "        seen = []\n"
-        f"        if {pair.has_value!r} and flat(done.stdout) != flat({pair.value or ''!r}):\n"
-        "            seen.append('printed ' + repr(flat(done.stdout)))\n"
+        f"        if {pair.has_value!r} and out != flat({pair.value or ''!r}):\n"
+        "            seen.append('printed ' + repr(out))\n"
         f"        want = {pair.exit_code!r}\n"
-        "        if want == 'non-zero' and done.returncode == 0:\n"
+        "        if want == 'non-zero' and code == 0:\n"
         "            seen.append('exited with code 0')\n"
-        "        elif want.isdigit() and done.returncode != int(want):\n"
-        "            seen.append('exited with code ' + str(done.returncode))\n"
+        "        elif want.isdigit() and code != int(want):\n"
+        "            seen.append('exited with code ' + str(int(code)))\n"
         "        if seen:\n"
         "            self.fail(' and '.join(seen))\n"
     )

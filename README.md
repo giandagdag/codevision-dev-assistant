@@ -462,9 +462,40 @@ you can leave and come back (**My recent requests**). If the server restarts mid
 is paused with "The server restarted during your build." and **Resume build** carries on without
 rewriting finished files. At most 2 builds run at once on one server; the others wait their turn.
 
-**Honest limits.** The sandbox is a separate process with a time limit and no secrets. It does
-**not** block the network at operating-system level and does **not** cap memory. Layer A's import
-and call rules are the guard. Question Q14 (d) asks the CodeVision team about more.
+**The lock (Fix G39).** Code under test can use its own test folder and read Python's libraries. It
+cannot read or change anything else, use the network, start a program or take more than 2 GB of
+memory. Tests use a stand-in for the AI, a database or a web call. A blocked action is a failed test
+with "The test sandbox blocked: ...". On Linux the system itself refuses (the full lock); on every
+system Python refuses too (the basic lock). **Admin, Repository and index, Server settings, "Test
+sandbox lock"** shows the result of a real try: "Full", "Basic: this server does not offer the full
+lock", "Basic: Windows" or "Not working: ..." with the reason. The answer is kept until the app
+restarts.
+
+Two optional settings in `.env`: `DA_SANDBOX_MEMORY_MB` (default 2048, from 512 to 8192) and
+`DA_SANDBOX_READ_DIRS` (extra folders, read only, with commas between them, for a library that needs
+one; a folder that holds the database, `.env`, the sign-in key, the Admin list, the logs or the index
+is refused when the app starts).
+
+**Honest limits.**
+- **Windows has the basic lock only.** It stops mistakes and simple tricks, not a determined attacker.
+  Do not keep real data or real keys next to a Windows copy that runs AI-written code. For example,
+  the basic lock checks the database a program opens, but not a file that an SQL statement names
+  (`attach database`, `vacuum into`). The full lock refuses that too.
+- The code under test shares a process with the test runner, so hostile code could fake its own test
+  result. It still cannot reach the server. The Tester's review and your own check stay needed.
+- A CodeVision module may do something while it loads that is now refused, such as opening a log file
+  or a connection.
+- The full lock depends on the server's Linux version. Only the line in Admin tells which one it has.
+- Even with the full lock, code under test can still ask whether a file outside its folder exists, and
+  its name, size and extra attributes, never its content. It can also change the permissions or the
+  time stamps (not the content) of Python's own library files when they belong to the user of the app.
+- The number of files in the test folder is not limited, only the size of each one (100 MB, on Linux).
+- Run the app as an ordinary user. As root, tested code keeps some of root's powers: it could raise its
+  own memory limit, and a few system calls that only root may use are not on the list of the lock.
+- On Linux the list of users (`/etc/passwd`) cannot be read, so code that asks for the name of the user
+  of the server may fail without the words "blocked".
+- A Windows that offers no Job Object runs the tests without the memory limit. Only the app log says so.
+- A folder in `DA_SANDBOX_READ_DIRS` that does not exist is skipped without a message.
 
 **Six new rulebook policy fields** (older versions load with these starter values):
 `build_max_rounds` 3, `build_test_timeout_seconds` 60, `build_max_prompt_chars` 60000,

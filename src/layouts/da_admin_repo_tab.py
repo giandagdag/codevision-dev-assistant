@@ -10,6 +10,7 @@ from agents.da_admin_labels import label as field_label
 from agents.da_admin_overview import READING_PYTHON
 from agents.da_admin_rebuild import running_since
 from agents.da_admin_starter import starter_at_work
+from agents.da_sandbox_try import BASIC, NOT_WORKING, SANDBOX_LOCK, TRYING
 from layouts.da_admin_build_tab import _number_field
 from layouts.da_admin_card import admin_card, card_grid
 from layouts.da_admin_common import (
@@ -54,6 +55,8 @@ def repo_view(
     """Read-only server settings, then the four editable fields. `server` is (name, shown value)."""
     policy = version.rulebook.policy
     settings_lines = [_setting_line(name, value) for name, value in (server or [])]
+    if server is not None:
+        settings_lines.append(_sandbox_lock_line())
     pattern = _draft(draft, REPO_PATTERN, policy.new_file_name_pattern)
     if editable:
         pattern_widget = dmc.TextInput(
@@ -174,6 +177,24 @@ def _setting_line(name: str, value: str):
     # Only a version that is not known yet gets the id: its callback fills the line (Fix G37 C3).
     extra = {"id": PYTHON_LINE_ID} if value == READING_PYTHON else {}
     return dmc.Text(setting_text(name, value), size="sm", **extra)
+
+
+SANDBOX_LOCK_ID = "adm-sandbox-lock"
+
+
+def _sandbox_lock_line():
+    """Fix G39 C1: always drawn without the answer; its callback fills it, so the tab never waits
+    for the try."""
+    return dmc.Text(setting_text(SANDBOX_LOCK, TRYING), size="sm", id=SANDBOX_LOCK_ID)
+
+
+def sandbox_lock_colour(state: str) -> str:
+    """Red: tests are not safe to run here. Orange: a server without the full lock. A Windows
+    laptop has the basic lock only, so there it is no warning. "inherit" is the plain colour of
+    the card: the page cannot draw a colour that a callback sets to None."""
+    if state.startswith(NOT_WORKING):
+        return "red"
+    return "orange" if state == BASIC else "inherit"
 
 
 NOT_USED_LINE = (

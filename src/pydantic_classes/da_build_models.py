@@ -213,6 +213,9 @@ class LayerBResult(_Shape):
     # Fix NP: set when the test file could not load; then `ok` is False and the frozen tests are
     # `not_run`.
     load_error: LoadError | None = None
+    # Fix G39 C4: what the test sandbox refused, in plain words and without a folder name. Kept
+    # also when the code hid the error. A record saved before G39 reads as an empty list.
+    blocked: list[str] = Field(default_factory=list)
 
     @property
     def ran_count(self) -> int:
@@ -273,6 +276,8 @@ class FailureReport(_Shape):
     running_test: str = ""
     # Planned files to send to the Generator again (decision D-J).
     files_to_fix: list[str] = Field(default_factory=list)
+    # Fix G39 C5: what the test sandbox refused. A report saved before G39 has none.
+    blocked: list[str] = Field(default_factory=list)
 
 
 # --- saved rows ---
