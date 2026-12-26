@@ -14,6 +14,7 @@ from pathlib import Path
 
 from agents.da_admin_meaning import UNASSIGNED, capability_of
 from agents.da_admin_tag_store import read_store, save_store
+from agents.da_cut_reply import CUT_NOTE, Tries
 from agents.da_reply_reader import read_json_object
 from agents.da_search_index import DATA_FOLDER, looks_secret
 from da_logging import get_logger
@@ -32,6 +33,7 @@ KEPT_RUNS = 10
 NO_JSON, BAD_CAPABILITY, BAD_CONFIDENCE = "no_json", "bad_capability", "bad_confidence"
 BAD_NEW_NAME, EMPTY_SUMMARY, CALL_FAILED = "bad_new_name", "empty_summary", "call_failed"
 RETRY_LINE = "Reply with the JSON object only."
+MAX_TRIES = 2  # one retry when the reply could not be read (R4)
 UNREADABLE_SUMMARY = "AI could not read this program"
 MANY_UNREADABLE_SHARE = 0.30
 MANY_UNREADABLE = "Many programs could not be read: check the AI model."
@@ -312,18 +314,19 @@ def _tag_one(
     except OSError:
         return None, CALL_FAILED
     prompt = build_prompt(path, text, capabilities)
-    checked, reason = None, CALL_FAILED
-    for attempt in (prompt, f"{prompt}\n{RETRY_LINE}"):
+    sent, tries = prompt, Tries(client, "tagger", MAX_TRIES)
+    while tries.again():
         try:
-            reply = client.complete(attempt)
+            reply = tries.complete(sent)
         except Exception as error:  # noqa: BLE001 - one bad module must not stop the run
             logger.warning("Tagger call failed for one module: %s", type(error).__name__)
             return None, CALL_FAILED  # a dead server is not helped by asking twice
         checked, reason = read_reply(reply.text, capabilities)
-        if checked is not None:
+        if tries.accept(reply, checked is not None):
             break
-    if checked is None:
-        return None, reason
+        sent = prompt + (CUT_NOTE if tries.was_cut else f"\n{RETRY_LINE}")
+    else:
+        return None, NO_JSON if tries.was_cut else reason
     matched = capability_of(path, capabilities) != UNASSIGNED
     new_name = "" if matched else checked["new_name"]  # a matched module needs no suggestion
     proposed = "" if checked["capability"] in ("none", NEW) else checked["capability"]

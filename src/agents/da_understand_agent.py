@@ -12,6 +12,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from agents.da_cut_reply import CUT_NOTE, CUT_PROBLEM, Tries
 from agents.da_llm_client import LLMClient, LLMReply, get_llm_client
 from agents.da_problem_kinds import problem_kinds
 from agents.da_rejected_reply_log import write_rejected_reply
@@ -154,10 +155,12 @@ def interpret(
         question, answer, record, charter, rulebook_version, decided, queued, rules_text
     )
     sent = prompt
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        llm_reply = client.complete(sent)
+    tries = Tries(client, "understand", MAX_ATTEMPTS)
+    while tries.again():
+        attempt = tries.number
+        llm_reply = tries.complete(sent)
         reply, problems = parse_reply(llm_reply.text, record, developer_text)
-        if reply is not None and not problems:
+        if tries.accept(llm_reply, reply is not None and not problems):
             return InterpretResult(
                 record=build_candidate(record, reply),
                 reply=reply,
@@ -165,6 +168,8 @@ def interpret(
                 model=llm_reply.model,
                 attempts=attempt,
             )
+        if tries.was_cut:
+            problems = [CUT_PROBLEM]
         logger.warning("Interpreter reply %s was not usable: %s", attempt, problem_kinds(problems))
         write_rejected_reply(
             record.request_id,
@@ -174,14 +179,15 @@ def interpret(
             problems,
             llm_reply.text,
         )
-        sent = prompt + _retry_note(problems)
+        sent = prompt + (CUT_NOTE if tries.was_cut else _retry_note(problems))
     return InterpretResult(
         record=None,
         reply=None,
         provider=llm_reply.provider,
         model=llm_reply.model,
-        attempts=MAX_ATTEMPTS,
+        attempts=tries.number,
         problems=problems,
+        message=tries.message if tries.was_cut else FAILED_MESSAGE,
     )
 
 

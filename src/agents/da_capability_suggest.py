@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 
 from agents.da_admin_tagger import (
     CONFIDENCE,
+    MAX_TRIES,
     NEW_DESCRIPTION_MAX,
     NEW_NAME_MIN,
     RETRY_LINE,
@@ -22,6 +23,7 @@ from agents.da_admin_tagger import (
     NEW_NAME_MAX as NAME_MAX,
 )
 from agents.da_code_clusters import Group, groups, path_weights
+from agents.da_cut_reply import CUT_NOTE, Tries
 from agents.da_reply_reader import read_json_object
 from agents.da_search_index import DATA_FOLDER
 from da_logging import get_logger
@@ -83,19 +85,21 @@ def name_group(
     if not sendable:
         return None
     prompt = build_group_prompt(sendable, summaries)
-    for attempt in (prompt, f"{prompt}\n{RETRY_LINE}"):
+    sent, tries = prompt, Tries(client, "group_name", MAX_TRIES)
+    while tries.again():
         try:
-            reply = client.complete(attempt)
+            reply = tries.complete(sent)
         except Exception as error:  # noqa: BLE001 - one bad group must not stop the job
             logger.warning("Group naming call failed: %s", type(error).__name__)
             return None
         checked = read_group_reply(reply.text, tuple(sendable))
-        if checked:
+        if tries.accept(reply, checked is not None):
             kept = tuple(p for p in group.programs if p not in checked["not_in_group"])
             return NamedGroup(
                 checked["name"], checked["description"], kept, checked["confidence"],
                 group.folders, group.inside, group.outside,
             )
+        sent = prompt + (CUT_NOTE if tries.was_cut else f"\n{RETRY_LINE}")
     return None
 
 
@@ -159,16 +163,18 @@ def ai_merge(named: list[NamedGroup], weights, client) -> list[NamedGroup]:
         return named
     prompt = _merge_prompt(named)
     merges: list[dict] = []
-    for attempt in (prompt, f"{prompt}\n{RETRY_LINE}"):
+    sent, tries = prompt, Tries(client, "group_merge", MAX_TRIES)
+    while tries.again():
         try:
-            reply = client.complete(attempt)
+            reply = tries.complete(sent)
         except Exception as error:  # noqa: BLE001 - suggestions still work without the merge call
             logger.warning("Group merge call failed: %s", type(error).__name__)
             return named
         data = read_json_object(reply.text)
-        if data is not None and isinstance(data.get("merges"), list):
+        if tries.accept(reply, data is not None and isinstance(data.get("merges"), list)):
             merges = read_merges(reply.text)
             break
+        sent = prompt + (CUT_NOTE if tries.was_cut else f"\n{RETRY_LINE}")
     for merge in merges:
         keys = {name_key(n) for n in merge["names"]}
         hit = [g for g in named if name_key(g.name) in keys]

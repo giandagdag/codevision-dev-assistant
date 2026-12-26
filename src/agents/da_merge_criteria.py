@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from agents.da_cut_reply import CUT_NOTE, CUT_PROBLEM, Tries
 from agents.da_llm_client import LLMClient, LLMClientError
 from agents.da_problem_kinds import problem_kinds
 from agents.da_rejected_reply_log import write_rejected_reply
@@ -67,19 +68,24 @@ def propose_merge(
     try:
         client = client or get_understand_client(settings, STEP)
         sent = prompt
-        for attempt in range(1, MAX_ATTEMPTS + 1):
-            reply = client.complete(sent)
+        tries = Tries(client, STEP, MAX_ATTEMPTS)
+        while tries.again():
+            attempt = tries.number
+            reply = tries.complete(sent)
             data = read_json_object(reply.text) or {}
-            if data.get("no_match") is True:
-                return MergeProposal(pick, "", NO_MATCH_MESSAGE)
-            problems = _problems(data, gap, offered, criteria)
-            if not problems:
+            no_match = data.get("no_match") is True
+            problems = [] if no_match else _problems(data, gap, offered, criteria)
+            if tries.accept(reply, not problems):
+                if no_match:
+                    return MergeProposal(pick, "", NO_MATCH_MESSAGE)
                 return MergeProposal(data["criterion"], data["text"].strip())
+            if tries.was_cut:
+                problems = [CUT_PROBLEM]
             logger.warning("Merge reply %s was not usable: %s", attempt, problem_kinds(problems))
             write_rejected_reply(
                 request_id, attempt, reply.provider, reply.model, problems, reply.text, step=STEP
             )
-            sent = prompt + _retry_note(problems)
+            sent = prompt + (CUT_NOTE if tries.was_cut else _retry_note(problems))
     except (ConfigError, LLMClientError):
         logger.warning("Merge: the AI call failed")
     return failed_merge(criteria, pick)
