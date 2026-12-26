@@ -47,7 +47,7 @@ Twelve steps, commit subjects "G40 step N". A builder run does at most three ste
 | Overview: note for Release or Keep stopped | `da_admin_page_callbacks.py:1466` | audit | **add** |
 | Capability catalog search (search by meaning) | `da_admin_page_callbacks.py:1539` | embedder (AI) | **add** |
 | Search boxes that only filter: Users, Review queue, Agents, Add modules, Installed list, map, build pickers | the callback of each | nothing: not saved, not sent, not in the address | not needed |
-| Home search | `da_home_search.py:25` | the address (`?q=`) and the console lines of the web server | **WAITING #228**: it reaches neither the AI, the Inbox nor a report, but C7 says the number is not written to the address. A (recommended): the page checks it before the search starts. B: a known limit in the PR |
+| Home search | `da_home_search.py:25` | the address (`?q=`) and the console lines of the web server | **add** (issue #228, option A): it reaches neither the AI, the Inbox nor a report, but C7 says the number is not written to the address, so the page checks it before the search starts |
 | Sign-in, passwords, setup code | `da_sign_in_pages.py` | nothing | not needed |
 | PR summary (Handoff) | `da_web_components.py:340` | read only, not a text box to type in | not needed |
 
@@ -106,7 +106,7 @@ Twelve steps, commit subjects "G40 step N". A builder run does at most three ste
 | 2 | `da_admin_list.py`, `da_admin_access.py`, `da_sign_in.py`, `da_accounts.py` (the comment at line 279), `da_current_user.py`, `da_access_denied.py`, `da_senior_access.py` (comments that would be wrong), new `tests/test_da_g40_access.py`, `tests/test_da_g29_session.py` (one test), `tests/test_da_g29_review_fixes.py` (one name) |
 | 3 | new `src/web/da_session_watch.js`, new `src/web/da_session_watch.py`, `da_home_web_server.py`, `da_admin_users_tab.py`, new `tests/test_da_g40_access_browser.py` |
 | 4 | new `src/agents/da_customer_data.py`, `da_understand_checks.py`, new `tests/test_da_g40_customer_data.py` |
-| 5 | `da_tester_flow.py`, `da_refine_rules.py`, `da_inbox_page_callbacks.py`, `da_users_actions.py`, `da_accounts.py`, `da_admin_page_callbacks.py`, `da_admin_draft_callbacks.py` when needed, new `tests/test_da_g40_text_boxes.py` |
+| 5 | `da_tester_flow.py`, `da_refine_rules.py`, `da_inbox_page_callbacks.py`, `da_users_actions.py`, `da_accounts.py`, `da_admin_page_callbacks.py`, `da_admin_draft_callbacks.py` when needed, `da_home_search.py` and a small page script (#228), new `tests/test_da_g40_text_boxes.py` |
 | 6 | `da_safety_gate.py`, `da_safety_check.py`, `da_safety_prompt.md`, `da_understand_flow.py`, `da_understand_checks.py` (never-assume list), new `tests/test_da_g40_risky_words.py`, new `tests/test_da_g40_senior_question.py` |
 | 7 | `da_safety_check.py`, `da_understand_flow.py`, `da_fake_onprem_server.py` (it has to answer the safety prompt), new `tests/test_da_g40_safety_waits.py`, `tests/test_da_safety_stop.py` (one test) |
 | 8 | `da_llm_client.py`, `da_config.py`, new `src/agents/da_cut_reply.py`, new `tests/test_da_g40_cut_client.py` |
@@ -153,7 +153,7 @@ Tests: every row of "yes" with each kind of number: refused, not in the database
 ### Step 5. Part C: the boxes without a check (C8)
 Red first, one test for each "add" row.
 1. Each "add" row at the place named in the list; choice 10 for the Admin forms.
-2. **WAITING #228**, needed before the PR opens. Option A: `da_home_search.py` (`search_box`, caller `da_developer_assistant_page_callbacks.py:772`, no change) and a small page script; a browser test shows that the address stays as it was and the text stays in the box. Option B: one line in the README and the PR.
+2. Home search (issue #228, option A): `da_home_search.py` (`search_box`, caller `da_developer_assistant_page_callbacks.py:772`, no change) and a small page script; a browser test shows that the address stays as it was and the text stays in the box.
 
 Callers: `_clean_reason`: `da_tester_flow.py:81, :118`, no change. `_own_answer`: `da_refine_rules.py:147`, no change. `run_senior_action`: `da_inbox_page_callbacks.py:403, :441`, no change (the same error). `run_user_action`: `da_inbox_page_callbacks.py:345`, `da_admin_users_callbacks.py`, no change (`ActionResult`). `check_request_fields`: `da_accounts.py:118, :301`, no change (the same dict).
 `run_action`: `da_admin_page_callbacks.py:1596, :2242`, no change. `run_queue_action`: `:2178`; `run_history_action`: `:1824`; `stopped_action`: `:1493`; `catalog_search`: `:1717`, no change.
@@ -228,4 +228,7 @@ Callers: none, no source change.
 - **Step 2, how it was built where it differs from the plan.** (1) Found by a test: a list file that is saved twice within the same tick of the file clock, with the same size, looks unchanged, and a removed Admin would keep the role for good. So the answer is kept only when the file is older than 2 seconds; before that it is read each time. (2) When a changed file cannot be opened, the role stays, as assumption 6 says.
 - **Step 2 checks:** all 13 test files of the sign-in (G29, G32, G34) with the two of G40: 180 passed, and the one failure was the finding above; after its repair the access, Admin list and Users tab files: 45 passed. Ruff clean, "Smoke check passed."
 - **Step 3, red first** (server of step 2, no page script): `tests/test_da_g40_access_browser.py`: 8 failed, 2 passed. For example T1: `Locator expected to have text 'This account is disabled. Ask an Admin.' ... element(s) not found`: the click did nothing and said nothing. After the change: 10 passed. The two that passed before are "Send still works when it takes the role away" and "an own password change leaves the other tabs working"; they must stay green.
+- **Steps 1 to 3, full batches on baa0aab (26 Dec, laptop):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed; `g[0-2]*` 820 passed; `g[!0-2]*` with `[h-q]*` 1584 passed, 71 skipped; `[r-s]*` 1109 passed; `[t-z]*` with `test_d[!a]*` 741 passed (the two other patterns of that batch match no file, and pytest then runs nothing, so they are left out). Total: 6985 passed, 72 skipped, 2 xpassed, 0 failed. Ruff clean, "Smoke check passed." They ran once for the three steps together.
+- **CI on Linux (baa0aab, run 51905172201): success, the whole suite.**
+- **Gian's answer on issue #228 (26 Dec): Option A.** The Home search box is checked in the page before the search starts. It is part of step 5 and no longer waits.
 - **Seen for step 7:** the pretend work server does not know the safety prompt, so the smoke check goes on only because an unreadable reply counts as "ok" today. Step 7 therefore also changes `src/web/da_fake_onprem_server.py`.
