@@ -27,11 +27,11 @@ def test_the_header_shows_version_date_who_and_no_history_button(published_ruleb
 
 def test_no_tab_repeats_the_version(make_settings, published_rulebook):
     settings = make_settings(admin_ids=(ADMIN,), developer_id=ADMIN)
-    assert len(TAB_KEYS) == 9  # G29: the Users tab is the ninth
+    assert len(TAB_KEYS) == 10  # G29: the Users tab; G41: the AI scorecard tab
     for key, tab in TAB_KEYS.items():  # G37: only the tab in the address is built
         page = admin_content(settings, ADMIN_PATH, f"?tab={key}")
         panels = {c.value: c for c in walk(page) if type(c).__name__ == "TabsPanel"}
-        assert len(panels) == 9
+        assert len(panels) == 10
         text = all_text(panels[tab])
         assert "Opening..." not in text and "Active rulebook" not in text, tab
 

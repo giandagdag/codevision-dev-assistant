@@ -18,6 +18,7 @@ TAB_PURPOSE = {
     "ui": "The brand look and the screen conventions that generated code must follow.",
     "coding": "The coding rules that review and generated code are checked against.",
     "build": "How generated code is built and tested before a developer sees it.",
+    "scorecard": "Whether the assistant got better or worse after a change of the AI model.",
     "history": "Every published rulebook version: who, when, and why.",
     "users": "Approve new accounts and manage who can sign in.",
 }

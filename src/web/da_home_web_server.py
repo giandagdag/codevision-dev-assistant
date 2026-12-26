@@ -30,6 +30,9 @@ from callbacks.screen_callbacks.da_admin_page_callbacks import (  # noqa: E402
     DEV_WRAP_ID,
     register_da_admin_page_callbacks,
 )
+from callbacks.screen_callbacks.da_admin_scorecard_callbacks import (  # noqa: E402
+    register_da_admin_scorecard_callbacks,
+)
 from callbacks.screen_callbacks.da_admin_users_callbacks import (  # noqa: E402
     register_da_admin_users_callbacks,
 )
@@ -122,6 +125,7 @@ def create_app(sign_in: bool = True) -> Dash:
     register_da_developer_assistant_page_callbacks(app)
     register_da_admin_page_callbacks(app)
     register_da_admin_users_callbacks(app)
+    register_da_admin_scorecard_callbacks(app)
     register_da_test_report_page_callbacks(app)
     register_da_capability_map_callbacks(app)
     register_da_inbox_page_callbacks(app)

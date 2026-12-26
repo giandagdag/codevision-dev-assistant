@@ -25,6 +25,9 @@ from callbacks.screen_callbacks import (
     da_admin_page_callbacks as page,
 )
 from callbacks.screen_callbacks import (
+    da_admin_scorecard_callbacks as scorecard,
+)
+from callbacks.screen_callbacks import (
     da_admin_tag_history_callbacks as tags,
 )
 from callbacks.screen_callbacks import da_admin_users_callbacks as users
@@ -94,6 +97,14 @@ def calls(s):
         "users.open_confirm": lambda: users.open_confirm(s, "approve", "DEE001"),
         "users.confirm_action": lambda: users.confirm_action(
             s, {"action": "approve", "lan_id": "DEE001", "name": "x"}, "", "", ""
+        ),
+        "scorecard.draw_scorecard": lambda: scorecard.draw_scorecard(s, "scorecard"),
+        "scorecard.ask_to_start": lambda: scorecard.ask_to_start(s),
+        "scorecard.start_run": lambda: scorecard.start_run(s),
+        "scorecard.stop_run": lambda: scorecard.stop_run(s),
+        "scorecard.look_at_progress": lambda: scorecard.look_at_progress(s),
+        "scorecard.set_by_hand": lambda: scorecard.set_by_hand(
+            s, {"run": "run-20261227-020000", "number": 1, "attempt": 1, "passed": 1}, {}
         ),
         "inbox.run_senior_action": lambda: run_senior_action(
             s, MODE_TAKE_OVER, {"escalation_id": 1, "revision": 1, "request_id": "R"}, "DEV002"

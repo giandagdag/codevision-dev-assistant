@@ -6,6 +6,7 @@ AS400 picture: a long batch job with a low run priority. It lets the interactive
 import json
 import threading
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -48,17 +49,33 @@ def folder_of(settings: Settings) -> Path:
     return da_models_seen.scorecard_dir(settings.db_path)
 
 
-def start_scorecard(settings: Settings, who: str, wait: bool = False) -> tuple[bool, str]:
-    """Start one run in the background. Returns (started, message). `wait` is for tests only."""
+@dataclass(frozen=True)
+class Readiness:
+    """Can a run start? `problem` says why not; `model` is the name the app asks for."""
+
+    problem: str = ""
+    model: str = ""
+    rulebook: Rulebook | None = None
+
+
+def readiness(settings: Settings) -> Readiness:
     if settings.llm_provider == "fake":
-        return False, FAKE_AI
-    folder, started = folder_of(settings), _now()
+        return Readiness(FAKE_AI)
     try:
         rulebook = starter_rulebook(settings.db_path)
         # A missing setting would give the same app error 60 times. Better one plain message now.
-        get_llm_client("generator", settings, rulebook.policy.generator_model)
+        client = get_llm_client("generator", settings, rulebook.policy.generator_model)
     except (ConfigError, RulebookError, DatabaseBusyError) as error:
-        return False, str(error)
+        return Readiness(str(error))
+    return Readiness(model=client.model, rulebook=rulebook)
+
+
+def start_scorecard(settings: Settings, who: str, wait: bool = False) -> tuple[bool, str]:
+    """Start one run in the background. Returns (started, message). `wait` is for tests only."""
+    ready = readiness(settings)
+    if ready.problem:
+        return False, ready.problem
+    folder, started, rulebook = folder_of(settings), _now(), ready.rulebook
     with _guard:
         if running_since(started, folder) is not None or not _take_lock(started, folder):
             return False, ALREADY_RUNNING
