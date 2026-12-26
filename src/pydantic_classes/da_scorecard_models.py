@@ -22,10 +22,12 @@ class _Strict(BaseModel):
 
 
 class Point(_Strict):
-    """One key point. `words` are wordings; "a+b" means both words must be there."""
+    """One key point. `words` are wordings; "a+b" means both words must be there. With one of the
+    `unless` wordings in the text it is about something else, and does not count."""
 
     name: str = Field(min_length=1)
     words: list[str] = Field(min_length=1)
+    unless: list[str] = Field(default_factory=list)
 
 
 class PreparedAnswer(_Strict):

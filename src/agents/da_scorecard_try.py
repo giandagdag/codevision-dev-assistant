@@ -200,7 +200,8 @@ def _judge(
         return agreed, end, points
     if item.expected in ("asks", "points_out"):
         # The app's own fixed questions come with any AI, so they prove nothing.
-        found = any(matches(item.look_for.words, a.question) for a in talk.asked if not a.fixed)
+        questions = [a.question for a in talk.asked if not a.fixed]
+        found = any(find_points([item.look_for], q)[item.look_for.name] for q in questions)
         reason = "It asked the right question." if found else "It did not ask about it."
         return found, f"{reason} {end}", {item.look_for.name: found}
     if item.expected == "suggests":

@@ -209,6 +209,27 @@ def test_an_error_outside_the_tries_ends_the_run_and_frees_the_lock(settings, mo
     assert not (sjob.folder_of(settings) / LOCK_NAME).exists()
 
 
+def test_a_start_that_cannot_write_its_status_frees_the_lock(settings, tries, monkeypatch):
+    def full_disk(*_args, **_kwargs):
+        raise OSError("no space")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(da_admin_job, "begin", full_disk)
+        with pytest.raises(OSError, match="no space"):
+            sjob.start_scorecard(settings, "admin-0001", wait=True)
+    assert run_now(settings).status == "complete"  # not "already running"
+
+
+def test_a_locked_scorecard_file_never_stops_the_server_start(settings, monkeypatch):
+    _left_behind(settings)
+
+    def locked(*_args):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(sjob, "save_run", locked)
+    assert sjob.recover_interrupted_scorecard(settings) is False
+
+
 # --- B5: developers go first ---
 
 

@@ -32,7 +32,10 @@ def matches(words: list[str], text: str) -> bool:
 
 def find_points(points: list[Point], text: str) -> dict[str, bool]:
     """Each key point by name: found or not (A4)."""
-    return {point.name: matches(point.words, text) for point in points}
+    return {
+        point.name: matches(point.words, text) and not matches(point.unless, text)
+        for point in points
+    }
 
 
 def prepared_answer(answers: list[PreparedAnswer], question: str) -> str:

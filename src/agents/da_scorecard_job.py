@@ -79,15 +79,15 @@ def start_scorecard(settings: Settings, who: str, wait: bool = False) -> tuple[b
     with _guard:
         if running_since(started, folder) is not None or not _take_lock(started, folder):
             return False, ALREADY_RUNNING
-        # Here and not in the thread, so a Stop right after the start is never lost.
-        job.begin(folder, started, who, job.SCORECARD_MODE, "Manual")
-    try:
-        _close_dead_runs(folder)
-        run = _new_run(settings, rulebook, who)
-        save_run(folder, run)
-    except Exception:
-        _lock_path(folder).unlink(missing_ok=True)
-        raise
+        try:
+            # Here and not in the thread, so a Stop right after the start is never lost.
+            job.begin(folder, started, who, job.SCORECARD_MODE, "Manual")
+            _close_dead_runs(folder)
+            run = _new_run(settings, rulebook, who)
+            save_run(folder, run)
+        except Exception:
+            _lock_path(folder).unlink(missing_ok=True)
+            raise
     args = (settings, rulebook, folder, started, run)
     thread = threading.Thread(target=_work, args=args, name="da-scorecard", daemon=True)
     thread.start()
@@ -118,10 +118,14 @@ def all_runs(settings: Settings) -> list[StoredRun]:
 
 def recover_interrupted_scorecard(settings: Settings) -> bool:
     """B7: at server start-up no run can really be going, so free the lock and mark the run. The
-    results so far stay. True when there was one."""
+    results so far stay. True when there was one. A file problem never stops the server start."""
     folder = folder_of(settings)
-    _lock_path(folder).unlink(missing_ok=True)
-    return _close_dead_runs(folder)
+    try:
+        _lock_path(folder).unlink(missing_ok=True)
+        return _close_dead_runs(folder)
+    except OSError as error:
+        logger.warning("The cut-off scorecard was not marked (%s).", type(error).__name__)
+        return False
 
 
 def _close_dead_runs(folder: Path) -> bool:
