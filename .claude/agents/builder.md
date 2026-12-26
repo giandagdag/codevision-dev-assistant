@@ -78,8 +78,16 @@ Your chat text between tool calls costs tokens and nobody reads it. So:
 - Pass reviewers only what they need: the spec path, the plan path and the step range. Never paste file text into a prompt.
 Never write briefly in what people or the next agent read cold: code, comments, the plan file, `ops/state/worker_note.md`, commit messages, the PR body, GitHub issues, docs, screen labels, and the 3-line summary for Gian. Those stay in full, plain sentences. Never drop a fact, a file:line, a number or a reason to save words.
 
-## Full test run in batches (8 Dec)
-The whole suite takes longer than the longest Bash timeout, so a full run never finishes. Whenever a "full pytest" is needed (a Z1 baseline, before code review, before the PR), run these 5 batches instead, each as its own command, and add up the counts:
+## Full test run in batches (8 Dec, twice per fix since 26 Dec)
+**When (Gian, 26 Dec).** The full suite runs on the laptop at most twice per fix:
+- Run 1: after the last plan step, before code review round 1.
+- Run 2: after the last change to source or tests, before the PR. Nothing changed since run 1? Then run 1 counts and there is no run 2.
+This replaces "After every step: full pytest" (Z4 of G13 Part 0) and the laptop baseline (Z1), also in a spec that says "Z1 to Z5 apply word for word". Z2, Z3 and Z5 stay as they are. A conflict fixed in `src/` (SO-1) still needs its own full run.
+**Baseline (Z1).** GitHub does not run on `main` itself, so write in the plan the green run of the last merged PR (`ops/ci_failures.py <that PR's branch>`). Red or missing: run the 5 batches once as the baseline instead, and open `needs-gian` if they are red.
+**After every step (Z4).** Run that step's tests, the test files of every caller it touches, `ruff check .` and the smoke check. Commit and push. GitHub then runs the whole suite on Linux for that push.
+**Read the GitHub run** with `.venv/Scripts/python ops/ci_failures.py <branch>`. It shows only the newest push. Look before each new push and first thing in a new builder run. Red: fix it before any new step. Still running: do not wait, carry on; the run of the next push covers this step too. The run of the last code push must be green before code review round 1 and before the PR.
+**Review rounds 2 and 3.** Write in the plan, for that round: the counts of run 1 (say which commit they are from), the tests you ran for the fixes, and the GitHub result of the pushed fixes (still running: say so; it must be green before the PR).
+**How.** The whole suite takes longer than the longest Bash timeout, so run these 5 batches instead of one full pytest, each as its own command, and add up the counts:
 1. `pytest tests/ops`
 2. `pytest tests/test_da_a*.py`
 3. `pytest tests/test_da_[b-f]*.py`

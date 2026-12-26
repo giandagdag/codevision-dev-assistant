@@ -156,8 +156,9 @@ def admins_card(
         [
             dmc.Text("Admins come from the Admin list", fw=700),
             dmc.Text(
-                "Edit the Admin list file on the server. A change applies at the person's "
-                "next sign-in.", size="xs", c=da_styles.MUTED,
+                "Edit the Admin list file on the server. A person taken off the list loses the "
+                "Admin role at the next click. A new Admin signs in again to get it.",
+                size="xs", c=da_styles.MUTED,
             ),
             *([dmc.Text(error, c="red", size="sm")] if error else []),
             *(

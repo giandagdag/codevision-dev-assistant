@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
-from agents.da_build_agent import AIResult, get_build_client
+from agents.da_build_agent import PAUSE_KINDS, AIResult, get_build_client
 from agents.da_build_loop import resolve_reference_dir
 from agents.da_build_runner import safety_net_slot
 from agents.da_enhance_agent import NET_ROLE, revise_safety_net, write_safety_net
@@ -237,7 +237,7 @@ def _prove_and_repair(
         fixed = revise_safety_net(client, record, files, impact, policy, net, report, proven)
         if fixed.value is not None:
             net = fixed.value
-        elif fixed.kind in ("unreachable", "too_big"):
+        elif fixed.kind in PAUSE_KINDS:
             return fixed  # not the test's fault: keep nothing half-done
         # A "bad_reply" costs the attempt; the loop proves the same net again and tries once more.
     kept = drop_cases(net, failing)

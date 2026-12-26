@@ -92,6 +92,7 @@ from agents.da_admin_tag_cards import (
 )
 from agents.da_admin_tag_store import read_tags
 from agents.da_admin_timing import part, tab_log
+from agents.da_admin_typed_text import new_text_problem
 from agents.da_admin_watch import watch_step
 from agents.da_advice_decisions import accept_suggestion, dismiss_suggestion, key_of
 from agents.da_advice_suggestions import suggested_rules
@@ -100,6 +101,7 @@ from agents.da_capability_suggest_job import offer_for, start_suggest
 from agents.da_code_graph import load_graph
 from agents.da_code_impact_graph import with_catalog_tags
 from agents.da_current_user import acting_id, current_user, require_admin
+from agents.da_customer_data import customer_data_problem
 from agents.da_find_related import evidence_lines, write_find_cards
 from agents.da_group_cards import (
     assign_card,
@@ -192,6 +194,9 @@ from layouts.da_admin_coding_tab import (
 )
 from layouts.da_admin_common import PAT_TYPE, pat_id
 from layouts.da_admin_draft import (
+    ACTION_PUBLISH_NOW,
+    ACTION_PUBLISH_NOW_YES,
+    ACTION_REPLACE,
     BANNER_LINE_TYPE,
     IMPACT_DOWNLOAD_TYPE,
     IMPACT_FILE_ID,
@@ -575,6 +580,59 @@ def _without_row(form: dict, table: str, index: int) -> dict:
     return {**form, table: rows}
 
 
+# --- Customer data in typed text (Fix G40 C8) ---
+
+# The clicks that write what is in the form. The others only redraw it.
+WRITING_ACTIONS = {
+    "adm-act": (
+        ACTION_SAVE, ACTION_MAP_REMOVE, ACTION_REPLACE, ACTION_PUBLISH_NOW, ACTION_PUBLISH_NOW_YES,
+    ),
+    PAT_TYPE: ("save", "force"),
+}  # fmt: skip
+
+
+def _refused_form(settings, tab, action, form, note, base_version, active, inputs):
+    """The form again, in edit mode with everything typed, when new text holds customer data. The
+    uploaded map is a file, so it is not looked at (C9). A click in the patterns side panel opens
+    that panel again, with the new pattern in its box."""
+    base = get_version(settings.db_path, base_version or active.version_number) or active
+    saved = [base.rulebook]
+    if draft := open_draft_for(settings, tab):
+        saved.append(draft_rulebook(draft))
+    typed = {name: value for name, value in form.items() if name != "arch_map_upload"}
+    new_pattern = (inputs or {}).get("newpat") or ""
+    problem = new_text_problem([typed, note, new_pattern], *saved)
+    if problem is None:
+        return None
+    extra = {}
+    if action["type"] == PAT_TYPE:
+        index = action["index"]
+        row = form.get(CATALOG_TABLE, [])[index : index + 1]
+        in_panel = [new_pattern, *(part.get("path_patterns", "") for part in row)]
+        extra["panel"] = {
+            "kind": "patterns", "index": index, "typed": new_pattern,
+            "error": new_text_problem(in_panel, *saved) or "",
+        }  # fmt: skip
+    content = _content(
+        settings, tab, base, editable=True, draft=form,
+        notice=[message_notice(problem, color="red")],
+        active=base.version_number == active.version_number, **extra,
+    )  # fmt: skip
+    return keep_typed(content, "adm-field", {NOTE_ID_NAME: note})
+
+
+def keep_typed(content, box_type: str, typed: dict):
+    """Put typed text back into the boxes of a redrawn screen (C7). `typed` is {key: text}, where
+    the key is the part of the box id that names it: name, uid or rid."""
+    for item in html.Div(content)._traverse():
+        ident = getattr(item, "id", None)
+        if isinstance(ident, dict) and ident.get("type") == box_type:
+            key = next((ident[part] for part in ("name", "uid", "rid") if part in ident), None)
+            if key in typed:
+                item.value = typed[key]
+    return content
+
+
 # --- What a click does ---
 
 
@@ -592,6 +650,10 @@ def run_action(
     require_admin(settings)
     active = get_active_version(settings.db_path)
     kind = action["type"]
+    if action.get("action") in WRITING_ACTIONS.get(kind, ()):
+        refused = _refused_form(settings, tab, action, form, note, base_version, active, inputs)
+        if refused is not None:
+            return refused, True
     if kind == PAT_TYPE:
         inputs = inputs or {}
         return _pattern_action(settings, tab, action, form, note, base_version, active, inputs)
@@ -932,7 +994,30 @@ def run_queue_action(
         _review_state.reset(token)
 
 
+def _refused_queue_text(settings: Settings, action: dict, notes: dict):
+    """G40 C8: the queue again, with the same question open and the text kept, when a box of this
+    card holds customer data. The boxes of the other cards do not count for this click."""
+    name, uid = action["action"], action["uid"]
+    if name not in (Q_ADV_ACCEPT, Q_ADV_DISMISS, Q_SG_SAVE, Q_APPLY, Q_APPLY_PATTERN):
+        return None
+    typed = [text for key, text in notes.items() if key == uid or f"{key}".startswith(f"{uid}|")]
+    problem = next(filter(None, map(customer_data_problem, typed)), None)
+    if problem is None:
+        return None
+    notice = [message_notice(problem, color="red")]
+    if name == Q_SG_SAVE:
+        content = _queue_tab(settings, notice=notice, suggest_dialog=uid)
+    elif name in (Q_APPLY, Q_APPLY_PATTERN):
+        asked = Q_CONFIRM if action["state"] == "confirmed" else Q_MOVE
+        content = _start_resolve(settings, asked, uid, {uid: action["cap"]}, notice)
+    else:
+        content = _queue_tab(settings, notice=notice)
+    return keep_typed(content, QUEUE_NOTE_TYPE, notes)
+
+
 def _run_queue_action(settings, action, picks, notes, base_version, review):
+    if refused := _refused_queue_text(settings, action, notes):
+        return refused
     name, uid = action["action"], action["uid"]
     if name in (Q_SELECT_ALL, Q_CLEAR_FILTERS, Q_BULK_ASK, Q_BULK_DO):
         return _bulk_action(settings, name, action, picks, base_version, review)
@@ -1027,7 +1112,7 @@ def _new_capability(settings: Settings, uid: int):
     return _content(settings, TAB_CAPABILITY, active, editable=True, draft={CATALOG_TABLE: rows})
 
 
-def _start_resolve(settings: Settings, name: str, uid: int, picks: dict):
+def _start_resolve(settings: Settings, name: str, uid: int, picks: dict, notice=None):
     row = next((r for r in queue_rows(settings) if r.unassigned_id == uid), None)
     if row is None:
         notice = [message_notice("That Unassigned row is not open any more.")]
@@ -1046,7 +1131,7 @@ def _start_resolve(settings: Settings, name: str, uid: int, picks: dict):
         "offer": not reason,
         "reason": reason,
     }
-    return _queue_tab(settings, dialog=dialog)
+    return _queue_tab(settings, dialog=dialog, notice=notice)
 
 
 def _apply_resolve(settings: Settings, action: dict, note: str, base_version: int | None):
@@ -1232,6 +1317,14 @@ def run_history_action(settings: Settings, action: dict, note: str | None):
     require_admin(settings)
     name = action["action"]
     number = action.get("version") or 0
+    problem = customer_data_problem(note or "")
+    if problem and name in (HIST_CONFIRM, HIST_UNDO_OK):  # G40 C8: the question stays open
+        undo = name == HIST_UNDO_OK
+        content = history_content(
+            settings, restore_target=number - 1 if undo else number, selected=number,
+            notice=[message_notice(problem, color="red")], undo_of=number if undo else None,
+        )  # fmt: skip
+        return keep_typed(content, HIST_PICK_TYPE, {"note": note})
     if name == HIST_VIEW:
         return history_content(settings, selected=number)
     if name == HIST_RESTORE:
@@ -1469,6 +1562,9 @@ def stopped_action(settings: Settings, triggered: dict, notes: dict[str, str]):
     if not admin_or_refuse(settings, "stopped_action"):
         raise PreventUpdate
     rid, message = triggered["rid"], ""
+    if problem := customer_data_problem(notes.get(rid, "")):  # G40 C8
+        shown = _attention_list(build_overview(settings).attention, problem)
+        return keep_typed(shown, STOP_NOTE_TYPE, notes)
     try:
         if triggered["action"] == "release":
             release(settings, rid, acting_id(settings), notes.get(rid, ""))
@@ -1542,6 +1638,8 @@ def catalog_search(settings: Settings, search: str | None, missing_backup: bool 
     table = filtered_catalog(settings, search, missing_backup)
     if not (search and search.strip()):
         return table, None
+    if problem := customer_data_problem(search):  # G40 C8: the search by meaning goes to the AI
+        return table, dmc.Text(problem, c="red", size="sm")
     policy = get_active_version(settings.db_path).rulebook.policy
     hits, message = meaning_search(search, settings, policy.capabilities, read_tags())
     if not hits and not message:

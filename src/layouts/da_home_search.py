@@ -2,7 +2,8 @@
 card and the Everyone table with its Owner column and Assign owner.
 
 The search and the switch are plain links and a plain GET form, so they need no callback: a press
-of Enter loads Home again with `?q=...`. Only Assign owner has a callback (one per row).
+of Enter loads Home again with `?q=...`, after web/da_search_check.js had the text checked. Only
+Assign owner has a callback (one per row).
 """
 
 import dash_mantine_components as dmc
@@ -24,6 +25,8 @@ def search_box(text: str = "") -> html.Form:
             html.Label("Search", htmlFor="da-home-search", style={"fontWeight": 600}),
             dcc.Input(id="da-home-search", name="q", value=text, style={"margin": "0 8px"}),
             dmc.Text(HINT, size="xs", c=da_styles.MUTED),
+            # Filled by web/da_search_check.js when the text cannot be searched (G40 C7).
+            html.Div(id="da-home-search-problem", role="alert", style={"color": "red"}),
         ],
         method="get",
         action="",

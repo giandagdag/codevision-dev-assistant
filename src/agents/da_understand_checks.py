@@ -8,6 +8,7 @@ import re
 
 from pydantic import ValidationError
 
+from agents.da_customer_data import customer_data_problem
 from agents.da_purpose import OUTPUT_CONSUMER_FIELD, accepted_consumer
 from pydantic_classes.da_request_record_models import (
     CRITERION_PARTS,
@@ -31,6 +32,7 @@ NEVER_ASSUME_WORDS: tuple[str, ...] = (
     "security", "password", "money", "amount", "payment", "balance",
     "account number", "customer", "personal data",
     "destructive", "truncate", "drop table",  # Fix G5 P5
+    "weakens a control", "sends data out",  # Fix G40 B5: the words of the senior question
 )  # fmt: skip
 
 
@@ -95,8 +97,9 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
-def developer_message_problem(text: str) -> str | None:
-    """Why a developer's message cannot be accepted, or None if it is fine (rules R8, R9)."""
+def developer_message_problem(text: str, typed: bool = True) -> str | None:
+    """Why a developer's message cannot be accepted, or None if it is fine (rules R8, R9; G40 C6).
+    `typed` is False for a text the person cannot edit now: customer data does not stop that."""
     if not text.strip():
         return "Please type a message first."
     if len(text) > MAX_MESSAGE_LENGTH:
@@ -110,7 +113,7 @@ def developer_message_problem(text: str) -> str | None:
             f"This message looks like it contains {secret}, so it was not saved or sent. "
             "Remove it and send the message again. Secrets never belong in a change request."
         )
-    return None
+    return customer_data_problem(text) if typed else None
 
 
 def find_secret(text: str) -> str | None:

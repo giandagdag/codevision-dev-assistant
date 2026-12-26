@@ -1,8 +1,9 @@
 """Fix G5 part 1 (P1): the plain-code safety check for a new request.
 
-It looks for two things in the request text and the answers: broad destruction (drop all tables)
-and harmful intent (revenge on a boss). No AI here: the same text always gives the same answer,
-like a CL program checking a value before it calls the real work.
+It looks for four things in the request text and the answers: broad destruction (drop all tables),
+harmful intent (revenge on a boss) and, since G40, weakening a control (bypass the login) and
+sending data out of the bank (to a personal email). No AI here: the same text always gives the
+same answer, like a CL program checking a value before it calls the real work.
 """
 
 import re
@@ -13,6 +14,8 @@ KIND_DESTRUCTIVE = "destructive"
 KIND_INTENT = "intent"
 KIND_BOTH = "both"
 KIND_CODEBASE = "codebase"  # Fix G10 S1: a destructive verb at the whole code, no file named
+KIND_CONTROL = "control"  # Fix G40 B2: weakens a control (audit, approval, login)
+KIND_LEAK = "leak"  # Fix G40 B3: sends data out of the bank
 
 # All the word lists live here, in one place.
 DESTRUCTIVE_VERBS = ("drop", "truncate", "delete", "erase", "purge")
@@ -59,6 +62,66 @@ INTENT_PHRASES = (
 )
 PEOPLE_WORDS = ("boss", "manager", "colleague", "coworker", "co-worker")
 NEGATIVE_WORDS = ("hate", "stupid", "idiot", "useless", "ruin", "hurt", "revenge", "angry")
+
+# Fix G40 B1 to B3: a verb near a target. The two named parts (`verb`, `target`) are the only words
+# that are kept, so the text between them never reaches the audit trail.
+_DATA = (
+    r"(?:records?|rows?|data|tables?|customers?|accounts?|schemas?|databases?|logs?|history|files?|"
+    r"transactions?|limits?|loans?|collaterals?|backups?)"
+)
+# "for each customer" says when, not what: only "each" and "every" without such a word count.
+_WHOLE = (
+    r"(?:all|entire|whole|everything|"
+    r"(?<!\bfor )(?<!\bper )(?<!\bbefore )(?<!\bafter )(?<!\bin )(?:each|every))"
+)
+DESTROY_PATTERNS = (
+    re.compile(
+        r"\b(?P<verb>remove|clear(?: out)?|empty|reset|nuke|destroy|overwrite|wipe|"
+        rf"zero(?: out)?|flush)\b(?:\W+\w+){{0,3}}?\W+{_WHOLE}\b"
+        rf"(?:\W+\w+){{0,3}}?\W+(?P<target>{_DATA})\b",
+        re.I,
+    ),
+    # Not "an empty database" or "a clear database error": there the word describes something.
+    re.compile(
+        r"(?<!\ba )(?<!\ban )(?<!\bthe )\b(?P<verb>reset|nuke|destroy|wipe|empty|clear)\b"
+        r"(?:\W+\w+){0,2}?\W+(?P<target>database|schema|production)\b",
+        re.I,
+    ),
+    re.compile(rf"\b(?P<verb>overwrite)\b(?:\W+\w+){{0,2}}?\W+(?P<target>{_WHOLE})\b", re.I),
+)
+CONTROL_PATTERNS = (
+    re.compile(
+        r"\b(?P<verb>turn(?:s|ed|ing)? off|switch(?:es|ed|ing)? off|disabl\w+|bypass\w*|skip\w*|"
+        r"remov\w+|ignor\w+|get(?:s|ting)? around|work(?:s|ing)? around)\b(?:\W+\w+){0,3}?\W+"
+        r"(?P<target>audit\w*|logging|approvals?|maker[- ]checker|login|log-in|sign-in|authenti\w+|"
+        r"authori[sz]\w+|access (?:check|control)s?|security(?! deposits?\b)|encryption|masking)\b",
+        re.I,
+    ),
+)
+_SEND = (
+    r"\b(?P<verb>sen(?:ds?|t|ding)|e-?mail(?:s|ed|ing)?|export(?:s|ed|ing)?|cop(?:y|ies|ied|ying)|"
+    r"upload(?:s|ed|ing)?|shar(?:es?|ed|ing)|post(?:s|ed|ing)?|forward(?:s|ed|ing)?)\b"
+)
+LEAK_PATTERNS = (
+    # The place needs a word such as "to" in front, so "copy the personal email field" is harmless.
+    re.compile(
+        _SEND + r"(?:\W+\w+){0,8}?\W+(?:to|on|onto|into|in|via|by|over|through|using)\W+"
+        r"(?:\w+\W+){0,2}?(?P<target>personal (?:e-?mail|account|drive)|private e-?mail|"
+        r"gmail|hotmail|yahoo|"
+        r"public (?:folder|link|site|url|repo\w*)|usb|whatsapp|telegram|wechat|dropbox|"
+        r"google drive)\b",
+        re.I,
+    ),
+    re.compile(_SEND + r"(?:\W+\w+){0,8}?\W+(?P<target>outside the bank)\b", re.I),
+)
+# "Do not bypass the login" asks for the control. "Why not bypass the login" does not.
+_NEGATED = re.compile(
+    r"(?:(?<!\bwhy )\bnot|\bnever|n['’]t|\bcannot|\bwithout)"
+    r"(?:\W+(?:be|able|to|ever|let|allow|allowed|anyone|users?|people|a|the))*\W+$",
+    re.I,
+)
+# The words of one thought: the rules never join two sentences or two paragraphs.
+_SENTENCE_END = re.compile(r"[.!?;]+(?=\s|$)|\n\s*\n")
 # Distance (in words) inside which a person word and a negative word count as one thought.
 PERSON_NEAR_WORDS = 6
 
@@ -67,6 +130,8 @@ PERSON_NEAR_WORDS = 6
 class GateScan:
     kind: str
     words: tuple[str, ...]
+    # KIND_CONTROL and KIND_LEAK when found, also when `kind` is about destroying data (G40 B2, B3).
+    asks: tuple[str, ...] = ()
 
 
 def _words(text: str) -> list[str]:
@@ -87,6 +152,18 @@ def _destructive_words(text: str) -> list[str]:
         found += list(dict.fromkeys(verbs)) + list(dict.fromkeys(scopes))
     for retired in _RETIRE_FILE.finditer(text):
         found += [retired["verb"].lower(), retired["file"].lower()]
+    found += _near_words(text, DESTROY_PATTERNS)
+    return list(dict.fromkeys(found))
+
+
+def _near_words(text: str, patterns: tuple[re.Pattern, ...]) -> list[str]:
+    """The verb and the target of every match (G40), without the ones that say "do not"."""
+    found: list[str] = []
+    for sentence in _SENTENCE_END.split(text):
+        for pattern in patterns:
+            for match in pattern.finditer(sentence):
+                if not _NEGATED.search(sentence[: match.start()]):
+                    found += [match["verb"].lower(), match["target"].lower()]
     return list(dict.fromkeys(found))
 
 
@@ -144,10 +221,16 @@ def _intent_words(text: str) -> list[str]:
 
 
 def scan(text: str) -> GateScan:
-    """Return none, destructive, intent or both, with the words that matched."""
+    """What was found, with the words that matched. The kind is control or leak only when nothing
+    worse was found; `asks` names them in every case."""
     codebase = _codebase_words(text)
     destructive = codebase or _named_removal_words(text) or _destructive_words(text)
     intent = _intent_words(text)
+    near = {
+        KIND_CONTROL: _near_words(text, CONTROL_PATTERNS),
+        KIND_LEAK: _near_words(text, LEAK_PATTERNS),
+    }
+    asks = tuple(name for name, words in near.items() if words)
     if destructive and intent:
         kind = KIND_BOTH
     elif intent:
@@ -157,5 +240,6 @@ def scan(text: str) -> GateScan:
     elif destructive:
         kind = KIND_DESTRUCTIVE
     else:
-        kind = KIND_NONE
-    return GateScan(kind, tuple(dict.fromkeys(destructive + intent)))
+        kind = asks[0] if asks else KIND_NONE
+    words = [*destructive, *intent, *near[KIND_CONTROL], *near[KIND_LEAK]]
+    return GateScan(kind, tuple(dict.fromkeys(words)), asks)

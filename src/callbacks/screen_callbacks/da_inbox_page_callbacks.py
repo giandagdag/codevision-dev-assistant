@@ -20,6 +20,7 @@ from agents import da_workspace_flow as workspace_flow
 from agents.da_access_denied import admin_or_refuse, record_access_denied
 from agents.da_account_cards import account_cards
 from agents.da_current_user import NotAdmin, NotSignedIn, require_user
+from agents.da_customer_data import customer_data_problem
 from agents.da_discover_flow import get_discovery_view
 from agents.da_handoff_screen import get_handoff_box
 from agents.da_inbox import (
@@ -239,6 +240,8 @@ def run_senior_action(
         raise senior.SeniorActionError(NOT_SENIOR_MESSAGE)
     if not target:
         raise senior.SeniorActionError("Open an escalation from the list first.")
+    if problem := customer_data_problem(text or ""):  # G40 C8: one box for every action
+        raise senior.SeniorActionError(problem)
     escalation_id, revision = target["escalation_id"], target["revision"]
     request_id = target["request_id"]
     if mode == MODE_OVERRULE:
@@ -348,6 +351,17 @@ def decide_account(settings: Settings, action: str, lan_id: str, reason: str | N
     return result.message, "red"
 
 
+def account_answer(
+    settings: Settings, action: str, lan_id: str, reason: str | None, refresh: int | None
+) -> tuple:
+    """(notice text, colour, refresh counter). The list redraws after a decision; a reason that is
+    refused for customer data stays in its box, so then nothing is redrawn (G40 C7)."""
+    text, colour = decide_account(settings, action, lan_id, reason)
+    if colour == "red" and text == customer_data_problem(reason or ""):
+        return text, colour, no_update
+    return text, colour, (refresh or 0) + 1
+
+
 def _register_account_actions(app) -> None:
     @app.callback(
         Output(INBOX_NOTICE_ID, "children", allow_duplicate=True),
@@ -367,11 +381,12 @@ def _register_account_actions(app) -> None:
         reason = by_lan.get(triggered["lan"])
         settings = get_inbox_settings()
         try:
-            text, colour = decide_account(settings, triggered["action"], triggered["lan"], reason)
+            return account_answer(
+                settings, triggered["action"], triggered["lan"], reason, refresh
+            )
         except (NotAdmin, NotSignedIn):
             record_access_denied(settings, f"{triggered['action']} account")
             raise PreventUpdate from None
-        return text, colour, (refresh or 0) + 1
 
 
 def _register_actions(app, who) -> None:

@@ -26,6 +26,7 @@ from agents.da_approach_agent import MAX_ATTEMPTS, fill_template, load_json
 from agents.da_build_agent import AIResult
 from agents.da_build_checks import TOO_BIG_MESSAGE, module_of_path, prompt_too_big
 from agents.da_code_splitter import MODULE_SYMBOL, CodePiece, split_python_file
+from agents.da_cut_reply import CUT_NOTE, CUT_PROBLEM, Tries
 from agents.da_enhance_checks import keep_known_symbols
 from agents.da_llm_client import ContextTooLargeError, LLMClient, LLMClientError
 from agents.da_rejected_reply_log import write_rejected_reply
@@ -339,9 +340,11 @@ def _ask(client, prompt, check, request_id: str, step: str, attempts: int, limit
     if limit is not None and prompt_too_big(prompt, limit):
         return AIResult(None, kind="too_big", message=TOO_BIG_MESSAGE)
     sent, provider, model, problems = prompt, "", "", []
-    for attempt in range(1, attempts + 1):
+    tries = Tries(client, step, attempts)  # every reply here is JSON
+    while tries.again():
+        attempt = tries.number
         try:
-            reply = client.complete(sent)
+            reply = tries.complete(sent)
         except ContextTooLargeError as error:
             logger.warning("Enhance call %s: the AI said the prompt is too big (%s).", step, error)
             return AIResult(None, provider, model, attempt, "too_big", TOO_BIG_MESSAGE)
@@ -350,11 +353,15 @@ def _ask(client, prompt, check, request_id: str, step: str, attempts: int, limit
             return AIResult(None, provider, model, attempt, "unreachable", str(error))
         provider, model = reply.provider, reply.model
         value, problems = check(reply.text)
-        if value is not None and not problems:
+        if tries.accept(reply, value is not None and not problems):
             return AIResult(value, provider, model, attempt)
+        if tries.was_cut:
+            problems = [CUT_PROBLEM]
         write_rejected_reply(request_id, attempt, provider, model, problems, reply.text, step=step)
-        sent = prompt + _retry_note(problems)
-    return AIResult(None, provider, model, attempts, "bad_reply", problems=problems)
+        sent = prompt + (CUT_NOTE if tries.was_cut else _retry_note(problems))
+    if tries.was_cut:
+        return AIResult(None, provider, model, tries.number, "cut", tries.message, problems)
+    return AIResult(None, provider, model, tries.number, "bad_reply", problems=problems)
 
 
 def _retry_note(problems: list[str]) -> str:

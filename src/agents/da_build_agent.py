@@ -32,6 +32,7 @@ from agents.da_build_checks import (
     prompt_too_big,
     strip_src_prefix,
 )
+from agents.da_cut_reply import CUT_NOTE, CUT_PROBLEM, Tries
 from agents.da_golden_example import golden_block, ui_block
 from agents.da_guidance import guidance_block
 from agents.da_llm_client import (
@@ -69,6 +70,9 @@ CODE_MARKER = "Task: write one file"
 FAILURE_HEADING = "## Why the last round failed"
 SCRIPT_MODEL = "fake-build-script"
 MAX_ATTEMPTS = 2
+# Why a call gave nothing without the code being at fault: no answer, a prompt that is too big, or
+# an answer that was cut off at its length limit (G40 D5).
+PAUSE_KINDS = ("unreachable", "too_big", "cut")
 
 # Test-only switches for the fake provider (spec section 14). Tests set this; the app never does:
 #   always_fail  the fix round repeats the buggy code
@@ -123,14 +127,14 @@ class BuildContext:
 class AIResult:
     """The checked outcome of one call. `value` is None when the reply could not be used.
 
-    kind says why, so the flow knows if it was the code's fault: "unreachable" and "too_big" are
-    not (the build pauses, no round is used); "bad_reply" is the model's format and is."""
+    kind says why, so the flow knows if it was the code's fault: the PAUSE_KINDS are not (the build
+    pauses, no round is used); "bad_reply" is the model's format and is."""
 
     value: Any
     provider: str = ""
     model: str = ""
     attempts: int = 1
-    kind: str = ""  # "", "unreachable", "too_big" or "bad_reply"
+    kind: str = ""  # "", "bad_reply" or one of PAUSE_KINDS
     message: str = ""
     problems: list[str] = field(default_factory=list)
 
@@ -541,7 +545,7 @@ def write_tests(
             problems.append(f"Use exactly these import lines:\n{exact_import_lines(contract)}")
         return code, problems
 
-    return _ask(client, prompt, check, context, "build_tests")
+    return _ask(client, prompt, check, context, "build_tests", code=True)
 
 
 def write_code(
@@ -573,7 +577,7 @@ def write_code(
         code = clean(clean_code_reply(text))
         return (CodeReply(text=code), []) if code.strip() else (None, [NO_CODE_NOTE])
 
-    return _ask(client, prompt, check, context, "build_code")
+    return _ask(client, prompt, check, context, "build_code", code=True)
 
 
 def _ask(
@@ -583,15 +587,19 @@ def _ask(
     context: BuildContext,
     step: str,
     retry_example: str = "",
+    code: bool = False,
 ) -> AIResult:
     """Ask, check the reply, retry once with a note. Never raises for a bad reply or an AI that
-    does not answer: the result says why and whether it was the code's fault."""
+    does not answer: the result says why and whether it was the code's fault. `code=True`: the
+    reply is code, so a cut one is never used (G40 D2); the others reply with JSON."""
     if prompt_too_big(prompt, context.policy.build_max_prompt_chars):
         return AIResult(None, kind="too_big", message=TOO_BIG_MESSAGE)
     sent, provider, model, problems = prompt, "", "", []
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    tries = Tries(client, step, MAX_ATTEMPTS, code)
+    while tries.again():
+        attempt = tries.number
         try:
-            reply = client.complete(sent)
+            reply = tries.complete(sent)
         except ContextTooLargeError as error:
             logger.warning("Build call %s: the AI said the prompt is too big (%s).", step, error)
             return AIResult(None, provider, model, attempt, "too_big", TOO_BIG_MESSAGE)
@@ -600,16 +608,20 @@ def _ask(
             return AIResult(None, provider, model, attempt, "unreachable", str(error))
         provider, model = reply.provider, reply.model
         value, problems = check(reply.text)
-        if value is not None and not problems:
+        if tries.accept(reply, value is not None and not problems):
             return AIResult(value, provider, model, attempt)
+        if tries.was_cut:
+            problems = [CUT_PROBLEM]
         logger.warning(
             "Build call %s reply %d was not usable: %s", step, attempt, problem_kinds(problems)
         )
         write_rejected_reply(
             context.record.request_id, attempt, provider, model, problems, reply.text, step=step
         )
-        sent = prompt + _retry_note(problems, retry_example)
-    return AIResult(None, provider, model, MAX_ATTEMPTS, "bad_reply", problems=problems)
+        sent = prompt + (CUT_NOTE if tries.was_cut else _retry_note(problems, retry_example))
+    if tries.was_cut:
+        return AIResult(None, provider, model, tries.number, "cut", tries.message, problems)
+    return AIResult(None, provider, model, tries.number, "bad_reply", problems=problems)
 
 
 def _retry_note(problems: list[str], example: str = "") -> str:

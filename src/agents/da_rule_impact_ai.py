@@ -9,6 +9,7 @@ Code is only read here, never written (H-23).
 from collections.abc import Callable
 from pathlib import Path
 
+from agents.da_cut_reply import ask_whole
 from agents.da_llm_client import LLMClient, LLMClientError
 from agents.da_reply_reader import read_json_object
 from agents.da_search_index import (
@@ -115,7 +116,9 @@ def ai_check_rule(
 
 def _ask(client: LLMClient, rule: dict, text: str) -> dict | None:
     try:
-        reply = client.complete(build_prompt(rule, text))
+        reply = ask_whole(
+            client, build_prompt(rule, text), STEP, lambda answer: read_answer(answer) is not None
+        )
     except (LLMClientError, ConfigError, OSError):
         logger.warning("Rule impact: one AI call failed")
         return None

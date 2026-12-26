@@ -479,8 +479,9 @@ def _open_panel(panel: dict | None, rows: list[dict], capabilities, paths: list[
         row = rows[panel["index"]]
         return [
             patterns_panel(
-                TAB_CAPABILITY, panel["index"], row.get("name", ""), _patterns_text(row), paths
-            )
+                TAB_CAPABILITY, panel["index"], row.get("name", ""), _patterns_text(row), paths,
+                panel.get("typed", ""), panel.get("error", ""),
+            )  # fmt: skip
         ]
     if panel["kind"] == "modules":
         summaries = {p: str(e.get("summary", "")) for p, e in read_tags().items()}

@@ -24,6 +24,7 @@ from agents.da_approach_checks import (
 from agents.da_approach_cut import cut_reply, was_cut
 from agents.da_approach_placement import clean_components, placement_prompt_lines
 from agents.da_approach_reasons import plain_shape_problems, rejected_message
+from agents.da_cut_reply import CUT_NOTE, CUT_PROBLEM, Tries
 from agents.da_guidance import guidance_block
 from agents.da_llm_client import LLMClient, LLMClientError, LLMReply, get_llm_client
 from agents.da_problem_kinds import problem_kinds
@@ -119,8 +120,9 @@ class ApproachResult:
     problems: list[str] = field(default_factory=list)
     # Plain words for the developer when the call failed.
     message: str = ""
-    # G7 R1: "unreachable" (the call failed) or "rejected" (the AI answered, the checks refused
-    # it). Empty when the plan is fine or the failure came before any call.
+    # G7 R1: "unreachable" (the call failed), "rejected" (the AI answered, the checks refused
+    # it) or "cut" (G40: the answer was cut off at its length limit). Empty when the plan
+    # is fine or the failure came before any call.
     kind: str = ""
 
     @property
@@ -366,9 +368,11 @@ def generate_approach(client: LLMClient, call: str, context: ApproachContext) ->
     answered = {question_key(item.question) for item in context.decisions}
     sent = prompt
     provider, model, problems = "", "", []
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    tries = Tries(client, "approach", MAX_ATTEMPTS)
+    while tries.again():
+        attempt = tries.number
         try:
-            llm_reply = client.complete(sent)
+            llm_reply = tries.complete(sent)
         except LLMClientError as error:
             logger.warning("Approach could not reach the AI (%s).", error)
             return ApproachResult(
@@ -376,8 +380,10 @@ def generate_approach(client: LLMClient, call: str, context: ApproachContext) ->
             )
         provider, model = llm_reply.provider, llm_reply.model
         reply, problems = parse_reply(llm_reply.text, context, call, answered)
-        if reply is not None and not problems:
+        if tries.accept(llm_reply, reply is not None and not problems):
             return ApproachResult(normalise_reply_paths(reply), provider, model, attempt)
+        if tries.was_cut:
+            problems = [CUT_PROBLEM]
         logger.warning("Approach reply %s was not usable: %s", attempt, problem_kinds(problems))
         write_rejected_reply(
             context.record.request_id,
@@ -388,9 +394,14 @@ def generate_approach(client: LLMClient, call: str, context: ApproachContext) ->
             llm_reply.text,
             step="approach",
         )
-        sent = prompt + retry_note(problems, reply is not None and was_cut(reply))
+        long_text = reply is not None and was_cut(reply)  # G7: a text in it was too long
+        sent = prompt + (CUT_NOTE if tries.was_cut else retry_note(problems, long_text))
+    if tries.was_cut:
+        return ApproachResult(
+            None, provider, model, tries.number, problems, tries.message, "cut"
+        )
     return ApproachResult(
-        None, provider, model, MAX_ATTEMPTS, problems, rejected_message(problems), "rejected"
+        None, provider, model, tries.number, problems, rejected_message(problems), "rejected"
     )
 
 

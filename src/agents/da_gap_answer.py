@@ -5,6 +5,7 @@ as it is; otherwise one AI call turns it into one criterion, or says the answer 
 An unreadable or failed reply never refuses the answer: it is kept as a "Not needed" reason.
 """
 
+from agents.da_cut_reply import ask_whole
 from agents.da_llm_client import LLMClient, LLMClientError
 from agents.da_reply_reader import read_json_object
 from agents.da_understand_agent import get_understand_client
@@ -36,14 +37,19 @@ def plain_gap_answer(
         return "criterion", text
     prompt = PROMPT.format(case=gap_case, question=question, answer=text)
     try:
-        reply = (client or get_understand_client(settings, STEP)).complete(prompt)
+        client = client or get_understand_client(settings, STEP)
+        reply = ask_whole(client, prompt, STEP, lambda text: _read(text)[0] != "unreadable")
     except (ConfigError, LLMClientError):
         logger.warning("Gap answer: the AI call failed")
         return "unreadable", ""
-    data = read_json_object(reply.text)
-    if data is None:
+    answer = _read(reply.text)
+    if answer[0] == "unreadable":
         logger.warning("Gap answer: the AI reply could not be read")
-        return "unreadable", ""
+    return answer
+
+
+def _read(text: str) -> tuple[str, str]:
+    data = read_json_object(text) or {}
     criterion = data.get("criterion")
     # Fix G36: a part that is empty or too long counts as unreadable, so Finish never refuses it
     if isinstance(criterion, str) and criterion_parts(criterion):

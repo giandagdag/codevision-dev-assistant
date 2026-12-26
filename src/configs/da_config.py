@@ -24,6 +24,10 @@ DEFAULT_ONPREM_AUTH_HEADER = "Authorization"
 DEFAULT_ONPREM_AUTH_PREFIX = "Bearer "
 DEFAULT_ONPREM_TIMEOUT_SECONDS = 120
 
+# The longest answer asked of Claude, at home only (Fix G40 D6).
+DEFAULT_CLAUDE_MAX_TOKENS = 4096
+DEFAULT_CLAUDE_MAX_TOKENS_BUILD = 16000
+
 # Discover (Phase 3, spec 3.10). "codevision" is a placeholder until the work adapter exists.
 ALLOWED_SEARCH_PROVIDERS = ("fake", "codevision")
 DEFAULT_SEARCH_PROVIDER = "fake"
@@ -80,6 +84,9 @@ class Settings:
     onprem_top_p: float | None = None
     onprem_presence_penalty: float | None = None
     onprem_max_tokens_build: int | None = None
+    # Fix G40: the same two limits for Claude, which always needs one.
+    claude_max_tokens: int = DEFAULT_CLAUDE_MAX_TOKENS
+    claude_max_tokens_build: int = DEFAULT_CLAUDE_MAX_TOKENS_BUILD
     # Discover settings (Phase 3).
     search_provider: str = DEFAULT_SEARCH_PROVIDER
     search_top_k: int = DEFAULT_SEARCH_TOP_K
@@ -184,6 +191,12 @@ def load_settings(
         onprem_max_tokens_build=_parse_max_tokens(
             read("DA_ONPREM_MAX_TOKENS_BUILD"), "DA_ONPREM_MAX_TOKENS_BUILD"
         ),
+        claude_max_tokens=_parse_max_tokens(read("DA_CLAUDE_MAX_TOKENS"), "DA_CLAUDE_MAX_TOKENS")
+        or DEFAULT_CLAUDE_MAX_TOKENS,
+        claude_max_tokens_build=_parse_max_tokens(
+            read("DA_CLAUDE_MAX_TOKENS_BUILD"), "DA_CLAUDE_MAX_TOKENS_BUILD"
+        )
+        or DEFAULT_CLAUDE_MAX_TOKENS_BUILD,
         search_provider=_parse_search_provider(read("DA_SEARCH_PROVIDER")),
         search_top_k=_parse_whole_number(
             "DA_SEARCH_TOP_K", read("DA_SEARCH_TOP_K"), DEFAULT_SEARCH_TOP_K, 1, 20

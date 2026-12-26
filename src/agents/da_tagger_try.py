@@ -19,6 +19,7 @@ from agents.da_admin_rebuild import (
 )
 from agents.da_admin_tagger import build_prompt, is_sendable, read_reply
 from agents.da_admin_tagger_job import pick_client
+from agents.da_cut_reply import CutReplyError, ask_whole
 from configs.da_config import Settings
 from da_logging import get_logger
 from pydantic_classes.da_rulebook_models import Policy
@@ -49,7 +50,13 @@ def try_tagger(
         root = source_folder(policy, settings.llm_provider, settings)
         text = (root / path).read_text(encoding="utf-8", errors="replace")
         prompt = build_prompt(path, text, policy.capabilities)
-        reply = (client or pick_client(settings, policy)).complete(prompt).text
+        client = client or pick_client(settings, policy)
+        reply = ask_whole(
+            client, prompt, "tagger_try",
+            lambda answer: read_reply(answer, policy.capabilities)[0] is not None,
+        ).text  # fmt: skip
+    except CutReplyError as error:
+        return TryResult(str(error))  # the app's own sentence: it names the setting to raise
     except Exception as error:  # noqa: BLE001 - the panel shows a line, never a crash
         logger.warning("Try the tagger failed: %s", type(error).__name__)
         return TryResult(f"The call failed ({type(error).__name__}).")

@@ -3,6 +3,7 @@ each with a Given, When, Then. The AI only suggests: the app checks the reply an
 
 from pydantic import BaseModel, ValidationError
 
+from agents.da_cut_reply import ask_whole
 from agents.da_llm_client import LLMClient, LLMClientError
 from agents.da_reply_reader import pick_json
 from pydantic_classes.da_request_record_models import (
@@ -38,19 +39,28 @@ def ask_assumptions(
     """The checked assumptions, exactly one per question. Raises AssumeError otherwise."""
     listed = "\n".join(f"{n}. {q}" for n, q in enumerate(questions, 1))
     prompt = _PROMPT.format(record=record.model_dump_json(indent=2), questions=listed)
+
+    def read(text: str) -> list[AssumedCase] | None:
+        cases = _read_cases(text, record.request_id)
+        return cases if cases is not None and len(cases) == len(questions) else None
+
     try:
-        text = client.complete(prompt).text
+        reply = ask_whole(client, prompt, "assumptions", lambda text: read(text) is not None)
     except LLMClientError as error:
         raise AssumeError(f"{ASSUME_FAILED} ({error})") from error
-    # G33: the first candidate (see da_reply_reader) whose assumptions all pass the shape check.
-    data = pick_json(text, _Assumptions.model_validate, "assumptions", record.request_id)
-    try:
-        cases = [AssumedCase.model_validate(item) for item in (data or {}).get("assumptions", [])]
-    except (ValidationError, AttributeError, TypeError) as error:
-        raise AssumeError(ASSUME_FAILED) from error
-    if len(cases) != len(questions):
+    cases = read(reply.text)
+    if cases is None:
         raise AssumeError(ASSUME_FAILED)
     return cases
+
+
+def _read_cases(text: str, request_id: str) -> list[AssumedCase] | None:
+    # G33: the first candidate (see da_reply_reader) whose assumptions all pass the shape check.
+    data = pick_json(text, _Assumptions.model_validate, "assumptions", request_id)
+    try:
+        return [AssumedCase.model_validate(item) for item in (data or {}).get("assumptions", [])]
+    except (ValidationError, AttributeError, TypeError):
+        return None
 
 
 class _Assumptions(BaseModel):

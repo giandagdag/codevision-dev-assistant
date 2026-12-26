@@ -9,7 +9,7 @@ from typing import Any, Literal, Protocol
 import requests
 import urllib3
 
-from configs.da_config import ConfigError, Settings, load_settings
+from configs.da_config import DEFAULT_CLAUDE_MAX_TOKENS, ConfigError, Settings, load_settings
 from da_logging import get_logger
 
 logger = get_logger(__name__)
@@ -17,8 +17,9 @@ logger = get_logger(__name__)
 Role = Literal["generator", "reviewer", "tester", "tagger"]
 ROLES = ("generator", "reviewer", "tester", "tagger")
 
-# Room for a full request record in one reply (Phase 2), so it is not cut off.
-CLAUDE_MAX_TOKENS = 2048
+# The longest answer the Anthropic library accepts without streaming (Fix G40 D6): it expects
+# 128,000 tokens an hour and refuses anything that may take more than 10 minutes.
+CLAUDE_NONSTREAMING_LIMIT = 21333
 
 # The on-prem request body (spec 2.1). temperature and top_p are the same as CodeVision's
 # llm_config.py. If Friday's photos show different names or numbers, change them here.
@@ -49,10 +50,12 @@ class LLMReply:
     text: str
     provider: str
     model: str
-    # Only the on-prem client fills these (Fix G4 T8, for the ping command).
+    # Only the on-prem client fills finish_reason and had_thinking (Fix G4 T8, for the ping).
     finish_reason: str = ""
     usage: dict[str, Any] | None = None
     had_thinking: bool = False
+    # Fix G40 D1: the answer stopped at its length limit, so `text` is only the first part of it.
+    cut: bool = False
 
 
 class LLMClient(Protocol):
@@ -74,17 +77,25 @@ class FakeLLMClient:
 class ClaudeLLMClient:
     """Calls Claude through the official Anthropic library (home only, never installed at work)."""
 
-    def __init__(self, model: str, api_key: str):
+    def __init__(self, model: str, api_key: str, max_tokens: int = DEFAULT_CLAUDE_MAX_TOKENS):
         anthropic = _import_anthropic()
         self.model = model
+        self.limit_setting = "DA_CLAUDE_MAX_TOKENS"  # what a cut reply tells the person to raise
+        self._max_tokens = max_tokens
+        self._highest = _claude_highest_limit(model)
         self._api_error = anthropic.APIError
         self._client = anthropic.Anthropic(api_key=api_key)
+
+    @property
+    def length_limit(self) -> int:
+        """The limit that is really sent: never more than the library accepts for this model."""
+        return min(self._max_tokens, self._highest)
 
     def complete(self, prompt: str, system: str | None = None) -> LLMReply:
         # The keyword arguments for messages.create, built up so "system" is only sent when given.
         request: dict[str, Any] = {
             "model": self.model,
-            "max_tokens": CLAUDE_MAX_TOKENS,
+            "max_tokens": self.length_limit,
             "messages": [{"role": "user", "content": prompt}],
         }
         if system:
@@ -98,7 +109,27 @@ class ClaudeLLMClient:
             ) from error
         # A reply can hold several parts; keep only the text parts.
         text = "".join(block.text for block in response.content if block.type == "text")
-        return LLMReply(text=text, provider="claude", model=self.model)
+        usage = getattr(response, "usage", None)
+        return LLMReply(
+            text=text,
+            provider="claude",
+            model=self.model,
+            usage={
+                "prompt_tokens": getattr(usage, "input_tokens", None),
+                "completion_tokens": getattr(usage, "output_tokens", None),
+            },
+            cut=getattr(response, "stop_reason", None) == "max_tokens",
+        )
+
+
+def _claude_highest_limit(model: str) -> int:
+    """The library's own limit without streaming; a few old models have a smaller one."""
+    try:
+        from anthropic._constants import MODEL_NONSTREAMING_TOKENS
+    except ImportError:  # a private table: another version of the library may not have it
+        return CLAUDE_NONSTREAMING_LIMIT
+    return min(MODEL_NONSTREAMING_TOKENS.get(model, CLAUDE_NONSTREAMING_LIMIT),
+               CLAUDE_NONSTREAMING_LIMIT)  # fmt: skip
 
 
 class _RetryableCallError(Exception):
@@ -120,6 +151,7 @@ class OnPremLLMClient:
         self._verify = settings.onprem_verify
         self._timeout = settings.onprem_timeout_seconds
         self._max_tokens = settings.onprem_max_tokens
+        self.limit_setting = "DA_ONPREM_MAX_TOKENS"  # what a cut reply tells the person to raise
         self._sampling = sampling_for(settings)
         self._thinking = settings.onprem_thinking
         _log_sampling_once(self._sampling, self._thinking)
@@ -127,6 +159,11 @@ class OnPremLLMClient:
         self._headers = _build_headers(
             settings.onprem_api_key, settings.onprem_auth_header, settings.onprem_auth_prefix
         )
+
+    @property
+    def length_limit(self) -> int | None:
+        """The limit that is sent; None when none is set."""
+        return self._max_tokens
 
     def complete(self, prompt: str, system: str | None = None) -> LLMReply:
         body = _build_body(
@@ -325,6 +362,7 @@ def _read_reply(
         finish_reason=reason if isinstance(reason, str) else "",
         usage=usage if isinstance(usage, dict) else None,
         had_thinking=bool(_thinking_text(message)),
+        cut=reason == "length",
     )
 
 
@@ -403,7 +441,8 @@ def get_llm_client(
 ) -> LLMClient:
     """Return the client for the active provider, set up for this role.
 
-    build=True is for the code-writing calls: they may use DA_ONPREM_MAX_TOKENS_BUILD (Fix G4 T3).
+    build=True is for the code-writing calls: they may use DA_ONPREM_MAX_TOKENS_BUILD (Fix G4 T3),
+    and with Claude they use DA_CLAUDE_MAX_TOKENS_BUILD (Fix G40 D6).
 
     model is the Admin's model name for the role, taken from the request's pinned rulebook
     version (Phase 11, D-G). Empty means use the .env model. The fake provider ignores it.
@@ -416,7 +455,7 @@ def get_llm_client(
     if provider == "fake":
         client = FakeLLMClient(role)
     elif provider == "claude":
-        client = _make_claude_client(role, settings, model)
+        client = _make_claude_client(role, settings, model, build)
     elif provider == "onprem":
         client = _make_onprem_client(settings, role, model, build)
     else:
@@ -427,7 +466,9 @@ def get_llm_client(
     return client
 
 
-def _make_claude_client(role: Role, settings: Settings, admin_model: str = "") -> ClaudeLLMClient:
+def _make_claude_client(
+    role: Role, settings: Settings, admin_model: str = "", build: bool = False
+) -> ClaudeLLMClient:
     if not settings.anthropic_api_key:
         raise ConfigError(
             "ANTHROPIC_API_KEY is missing. Add it to your .env file, "
@@ -449,7 +490,11 @@ def _make_claude_client(role: Role, settings: Settings, admin_model: str = "") -
             f"{model_setting} is missing. Add the Claude model name for the {role} role "
             "to your .env file."
         )
-    return ClaudeLLMClient(model=model, api_key=settings.anthropic_api_key)
+    limit = settings.claude_max_tokens_build if build else settings.claude_max_tokens
+    client = ClaudeLLMClient(model, settings.anthropic_api_key, limit)
+    if build:
+        client.limit_setting = "DA_CLAUDE_MAX_TOKENS_BUILD"
+    return client
 
 
 def _make_onprem_client(
@@ -473,8 +518,9 @@ def _make_onprem_client(
         logger.warning("Certificate check is OFF. Use only for the prototype.")
     env_model = settings.onprem_tester_model if role == "tester" else ""
     client = OnPremLLMClient(settings, admin_model or env_model)
-    if build and settings.onprem_max_tokens_build:
-        client._max_tokens = settings.onprem_max_tokens_build
+    if build:
+        client.limit_setting = "DA_ONPREM_MAX_TOKENS_BUILD"
+        client._max_tokens = settings.onprem_max_tokens_build or client._max_tokens
     return client
 
 

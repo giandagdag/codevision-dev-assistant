@@ -13,6 +13,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from agents.da_cut_reply import CUT_NOTE, CUT_PROBLEM, Tries
 from agents.da_discover_checks import describe_shape_problems, find_discovery_problems
 from agents.da_llm_client import LLMClient, LLMClientError, LLMReply, get_llm_client
 from agents.da_problem_kinds import problem_kinds
@@ -129,24 +130,28 @@ def summarise_hits(
     sent_ids = {hit.hit_id for hit in hits}
     sent = prompt
     provider, model, problems = "", "", []
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    tries = Tries(client, "discover", MAX_ATTEMPTS)
+    while tries.again():
+        attempt = tries.number
         try:
-            llm_reply = client.complete(sent)
+            llm_reply = tries.complete(sent)
         except LLMClientError as error:
             logger.warning("Discover could not reach the AI (%s). Using plain results.", error)
             return fallback_summary(hits, provider, model, attempt, [str(error)])
         provider, model = llm_reply.provider, llm_reply.model
         reply, problems = parse_reply(llm_reply.text, sent_ids, record.request_id)
-        if reply is not None and not problems:
+        if tries.accept(llm_reply, reply is not None and not problems):
             return DiscoverSummary(
                 reply.findings, reply.limitations, "ai", provider, model, attempt
             )
+        if tries.was_cut:
+            problems = [CUT_PROBLEM]
         logger.warning("Discover reply %s was not usable: %s", attempt, problem_kinds(problems))
         write_rejected_reply(
             record.request_id, attempt, provider, model, problems, llm_reply.text, step="discover"
         )
-        sent = prompt + _retry_note(problems)
-    return fallback_summary(hits, provider, model, MAX_ATTEMPTS, problems)
+        sent = prompt + (CUT_NOTE if tries.was_cut else _retry_note(problems))
+    return fallback_summary(hits, provider, model, tries.number, problems)
 
 
 def parse_reply(

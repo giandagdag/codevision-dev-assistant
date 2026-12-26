@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from agents.da_advisor_checks import HowMatch
+from agents.da_cut_reply import ask_whole
 from agents.da_llm_client import LLMClient, LLMClientError
 from agents.da_rejected_reply_log import write_rejected_reply
 from agents.da_reply_reader import read_json_object
@@ -66,13 +67,13 @@ def run_advisor(
     """The AI's advice, cut to size. Not yet filtered: keep_real_advice does that (step 6)."""
     try:
         client = client or get_understand_client(settings, STEP)
-        reply = client.complete(build_prompt(record, rulebook, matches))
+        prompt = build_prompt(record, rulebook, matches)
+        reply = ask_whole(client, prompt, STEP, lambda text: _advice_list(text) is not None)
     except (ConfigError, LLMClientError):
         logger.warning("Advisor: the AI call failed")
         return AdvisorResult(ran=False)
-    data = read_json_object(reply.text)
-    asked = data.get("advice") if data else None
-    if not isinstance(asked, list):
+    asked = _advice_list(reply.text)
+    if asked is None:
         logger.warning("Advisor: the AI reply could not be read")
         write_rejected_reply(
             record.request_id, 1, reply.provider, reply.model, ["not an advice list"],
@@ -81,6 +82,11 @@ def run_advisor(
         return AdvisorResult(ran=False)
     items = [_item(i, record.output_consumer) for i in asked if isinstance(i, dict)]
     return AdvisorResult(ran=True, advice=[i for i in items if i][:ADVICE_LIMIT])
+
+
+def _advice_list(text: str) -> list | None:
+    asked = (read_json_object(text) or {}).get("advice")
+    return asked if isinstance(asked, list) else None
 
 
 def _item(item: dict, consumer: str) -> AdviceItem | None:

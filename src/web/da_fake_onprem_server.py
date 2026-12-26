@@ -53,6 +53,8 @@ from agents.da_refine_agent import (  # noqa: E402
     REVISION_MARKER,
 )
 from agents.da_rule_check_agent import MARKER as RULE_CHECK_MARKER  # noqa: E402
+from agents.da_safety_check import MARKER as SAFETY_MARKER  # noqa: E402
+from agents.da_safety_check import FakeSafetyClient  # noqa: E402
 from agents.da_tester_agent import (  # noqa: E402
     CASE_MARKER,
     CASE_STEP,
@@ -162,6 +164,10 @@ def _approach_reply(prompt: str, mode: str) -> str | None:
 
 def reply_text(prompt: str, mode: str) -> str:
     """The text the pretend model sends back for this prompt."""
+    if prompt.startswith(SAFETY_MARKER):
+        # Fix G40: always readable, even in bad-json mode, because without an answer of this check
+        # no request starts. First, so words typed in the request cannot pick another reply.
+        return FakeSafetyClient().complete(prompt).text
     build = _build_reply(prompt, mode)
     if build is not None:
         return build

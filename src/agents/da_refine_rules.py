@@ -9,6 +9,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from agents import da_understand_rules as rules
+from agents.da_customer_data import customer_data_problem
 from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_flow import request_triggers
 from agents.da_escalation_triggers import rule_exception
@@ -105,6 +106,8 @@ def _own_answer(record, conflicts: list, gaps: list, number: str, text: str):
     text = " ".join(text.split())
     if not text:
         raise RefineError("Please type your own answer.")
+    if problem := customer_data_problem(text):  # G40 C8
+        raise RefineError(problem)
     if number.isdigit() and int(number) <= len(conflicts):
         conflict = _pick(conflicts, number, 0)
         new, field = _or_refused(lambda: rules.with_wording(record, replace(conflict, fix=text)))

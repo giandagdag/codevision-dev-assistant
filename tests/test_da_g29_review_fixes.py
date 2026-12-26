@@ -49,7 +49,7 @@ def test_routing_goes_to_all_admins_when_only_the_admin_file_names_admins(make_s
         routing.configure_admins(None)
 
 
-def test_g29_15_an_admin_removed_from_the_file_keeps_the_role_until_sign_in_again(
+def test_g29_15_the_inbox_goes_by_the_role_of_the_session_not_by_the_file(
     make_settings, tmp_path, monkeypatch
 ):
     settings = make_settings(admins_file=tmp_path / "da_admins.json", admin_ids=())

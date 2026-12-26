@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 from agents.da_approach_agent import MAX_ATTEMPTS, NOT_JSON, fill_template, load_json, retry_note
 from agents.da_approach_checks import find_test_case_problems, find_test_plan_problems
+from agents.da_cut_reply import CUT_NOTE, CUT_PROBLEM, Tries
 from agents.da_llm_client import LLMClient, LLMClientError, LLMReply, get_llm_client
 from agents.da_problem_kinds import problem_kinds
 from agents.da_rejected_reply_log import write_rejected_reply
@@ -174,19 +175,24 @@ def write_test_plan(
     prompt = build_plan_prompt(record, decisions, agent_guide)
     sent = prompt
     provider, model, problems = "", "", []
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    tries = Tries(client, PLAN_STEP, MAX_ATTEMPTS)
+    while tries.again():
+        attempt = tries.number
         try:
-            llm_reply = client.complete(sent)
+            llm_reply = tries.complete(sent)
         except LLMClientError as error:
             logger.warning("The Tester could not be reached (%s).", error)
             return TestPlanResult(None, provider, model, attempt, [str(error)], str(error))
         provider, model = llm_reply.provider, llm_reply.model
         reply, problems, not_covered = _parse_plan(llm_reply.text, record, developer_text)
-        if reply is not None and not problems:
+        if tries.accept(llm_reply, reply is not None and not problems):
             return TestPlanResult(reply, provider, model, attempt, not_covered=not_covered)
+        if tries.was_cut:
+            problems = [CUT_PROBLEM]
         _log_rejected(record.request_id, attempt, llm_reply, problems)
-        sent = prompt + retry_note(problems)
-    return TestPlanResult(None, provider, model, MAX_ATTEMPTS, problems)
+        sent = prompt + (CUT_NOTE if tries.was_cut else retry_note(problems))
+    message = tries.message if tries.was_cut else ""
+    return TestPlanResult(None, provider, model, tries.number, problems, message)
 
 
 def draft_test_case(
@@ -201,20 +207,25 @@ def draft_test_case(
     prompt = build_case_prompt(record, decisions, cases, typed_case)
     sent = prompt
     provider, model, problems = "", "", []
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    tries = Tries(client, CASE_STEP, MAX_ATTEMPTS)
+    while tries.again():
+        attempt = tries.number
         try:
-            llm_reply = client.complete(sent)
+            llm_reply = tries.complete(sent)
         except LLMClientError as error:
             logger.warning("The Tester could not be reached (%s).", error)
             return TestCaseResult(None, "", False, provider, model, attempt, [str(error)],
                                   str(error))
         provider, model = llm_reply.provider, llm_reply.model
         draft, problems = _parse_case(llm_reply.text, record, developer_text)
-        if draft is not None and not problems:
+        if tries.accept(llm_reply, draft is not None and not problems):
             return TestCaseResult(draft.case, draft.note, True, provider, model, attempt)
+        if tries.was_cut:
+            problems = [CUT_PROBLEM]
         _log_rejected(record.request_id, attempt, llm_reply, problems)
-        sent = prompt + retry_note(problems)
-    return TestCaseResult(None, "", False, provider, model, MAX_ATTEMPTS, problems)
+        sent = prompt + (CUT_NOTE if tries.was_cut else retry_note(problems))
+    message = tries.message if tries.was_cut else ""
+    return TestCaseResult(None, "", False, provider, model, tries.number, problems, message)
 
 
 def _split_not_covered(data, record: RequestRecord) -> tuple[object, list[str]]:
