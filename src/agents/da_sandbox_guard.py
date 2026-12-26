@@ -85,6 +85,11 @@ WHEN_MISSING = {  # for the first path; every other event: _ITSELF
 # Kept from before the tested code loads: a stand-in for one of these in a test (mock.patch) must
 # not change what the lock sees.
 _real_path, _norm_case, _look_at = os.path.realpath, os.path.normcase, os.lstat
+_folder_of, _is_absolute, _to_text = os.path.dirname, os.path.isabs, os.fsdecode
+
+# The options of an SQLite address without a file. Only these exact texts: SQLite has its own rules
+# for a longer list (the last mode counts), so any other text is judged as a file.
+IN_MEMORY = ("mode=memory", "mode=memory&cache=shared", "cache=shared&mode=memory")
 
 
 def readable(extra=()) -> list[str]:
@@ -128,7 +133,7 @@ def _is_missing(path: str, what: str) -> bool:
     if what == _NEVER or (os.name == "nt" and path.replace("/", "\\").startswith("\\\\")):
         return False  # two slashes on Windows: a pipe, a device or another computer
     try:
-        _look_at(path if what == _ITSELF else os.path.dirname(_real_path(path)))
+        _look_at(path if what == _ITSELF else _folder_of(_real_path(path)))
     except (FileNotFoundError, NotADirectoryError):
         return True
     except (OSError, ValueError):
@@ -136,19 +141,21 @@ def _is_missing(path: str, what: str) -> bool:
     return False
 
 
-def _sqlite_path(name):
-    """The file behind an SQLite name. None when it is a database in memory."""
-    text = os.fsdecode(name)
+def _sqlite_paths(name) -> list[str]:
+    """The files an SQLite name can mean; none for a database in memory. Python does not tell the
+    hook whether a name that starts with "file:" is meant as an address, so it is read both ways."""
+    text = _to_text(name)
+    found = [text]
     if text.startswith("file:"):  # an address such as file:///folder/x.db?mode=ro
-        text, _, options = text[len("file:"):].partition("?")
-        text = unquote(text)
-        if "mode=memory" in options:
-            return None
-        if text.startswith("//"):  # file://host/folder: the host part is not a folder
-            text = "/" + text[2:].partition("/")[2]
-        if os.name == "nt" and text[:1] == "/" and text[2:3] == ":":
-            text = text[1:]  # /C:/folder
-    return None if text in ("", ":memory:") else text
+        place, _, options = text[len("file:"):].partition("#")[0].partition("?")
+        place = unquote(place).partition("\0")[0]  # SQLite stops at both signs too
+        if place.startswith("//"):  # file://host/folder: the host part is not a folder
+            place = "/" + place[2:].partition("/")[2]
+        if options not in IN_MEMORY:
+            found.append(place)
+    if os.name == "nt":  # SQLite reads /C:/folder as C:/folder
+        found = [spot[1:] if spot[:1] == "/" and spot[2:3] == ":" else spot for spot in found]
+    return [spot for spot in found if spot not in ("", ":memory:")]
 
 
 def _is_write(args) -> bool:
@@ -224,7 +231,8 @@ class Watch:
             return self._outside(args[0], _READ, _ITSELF)
         missing = WHEN_MISSING.get(event, _ITSELF)
         if event == "sqlite3.connect":
-            return self._outside(_sqlite_path(args[0]), _DATABASE, missing)
+            found = [self._outside(p, _DATABASE, missing) for p in _sqlite_paths(args[0])]
+            return next(filter(None, found), "")
         first, second = PATHS[event]
         path = "." if args[0] is None and first == _LIST else args[0]
         found = self._outside(path, first, missing)
@@ -234,14 +242,14 @@ class Watch:
         """The words for a path that is not allowed, "" for one that is."""
         if path is None or isinstance(path, int):  # an open file was checked when it was opened
             return ""
-        path = os.fsdecode(path)
+        path = _to_text(path)
         spot = _clean(path)
         allowed = self._reads if what in (_READ, _LIST) else [self._home]
         if spot in self._devices or any(
             spot == folder or spot.startswith(folder.rstrip(os.sep) + os.sep) for folder in allowed
         ):
             return ""
-        if (self._trust_relative or os.path.isabs(path)) and _is_missing(path, missing):
+        if (self._trust_relative or _is_absolute(path)) and _is_missing(path, missing):
             return ""
         name = " ".join(os.path.basename(spot).split())[:100]  # its name only, never its folder
         return f"{what} outside the test folder ({name})"

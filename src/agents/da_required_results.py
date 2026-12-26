@@ -203,8 +203,15 @@ def run_script(path, args):
         return work
 
     def end():  # what Python does when a program ends: threads, last steps, the rest of the output
+        pools, queues = sys.modules.get('concurrent.futures.thread'), {}
+        if pools:  # its workers wait for work for ever, so Python tells them that this is the end
+            with pools._global_shutdown_lock:
+                pools._shutdown = True
+            queues = {t: q for t, q in list(pools._threads_queues.items()) if t not in threads}
+            for queue in queues.values():
+                queue.put(None)
         for thread in threading.enumerate():
-            if thread not in threads and not thread.daemon:
+            if thread not in threads and (thread in queues or not thread.daemon):
                 thread.join()
         while last_steps:
             work, args, named = last_steps.pop()
@@ -234,6 +241,8 @@ def run_script(path, args):
             code = run()
             end()
     finally:
+        if 'concurrent.futures.thread' in sys.modules:
+            sys.modules['concurrent.futures.thread']._shutdown = False  # the next run needs pools
         for name in from_the_sandbox():
             del sys.modules[name]
         sys.modules.update(aside)

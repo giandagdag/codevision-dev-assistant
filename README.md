@@ -478,7 +478,9 @@ is refused when the app starts).
 
 **Honest limits.**
 - **Windows has the basic lock only.** It stops mistakes and simple tricks, not a determined attacker.
-  Do not keep real data or real keys next to a Windows copy that runs AI-written code.
+  Do not keep real data or real keys next to a Windows copy that runs AI-written code. For example,
+  the basic lock checks the database a program opens, but not a file that an SQL statement names
+  (`attach database`, `vacuum into`). The full lock refuses that too.
 - The code under test shares a process with the test runner, so hostile code could fake its own test
   result. It still cannot reach the server. The Tester's review and your own check stay needed.
 - A CodeVision module may do something while it loads that is now refused, such as opening a log file

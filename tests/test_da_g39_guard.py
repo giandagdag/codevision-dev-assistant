@@ -82,6 +82,47 @@ def test_an_sqlite_address_is_no_way_round(address, outside):
     assert result.blocked == ["opening a database outside the test folder (made_up.db)"]
 
 
+@pytest.mark.parametrize(
+    ("name", "uri"),
+    [
+        ("file:{}?x=mode=memory", True),  # only looks like a database in memory
+        ("file:{}?mode=memory&mode=ro", True),  # the last mode counts
+        ("file:{}#?mode=memory", True),  # SQLite stops at the #
+        ("file:{}%00/x/x.db", True),  # and at the end-of-text sign
+        ("file:/../../{up}", False),  # not an address: a file name that starts with "file:"
+        ("{}", False),  # on Windows /C:/folder, where SQLite drops the first slash
+    ],
+)
+def test_an_sqlite_name_is_judged_as_sqlite_reads_it(name, uri, outside, monkeypatch, tmp_path):
+    changed_guard(monkeypatch, tmp_path, NO_KERNEL_LOCK)
+    place = outside.database.as_posix()
+    place = place if place.startswith("/") else "/" + place
+    lines = (
+        "import os, sqlite3",
+        f"up = os.path.relpath({str(outside.database)!r}, os.path.dirname(os.getcwd()))",
+        f"name = {name.format(place, up='{up}')!r}.replace('{{up}}', up.replace(os.sep, '/'))",
+        f"print(sqlite3.connect(name, uri={uri}).execute('select word from t').fetchall())",
+    )
+
+    result = run(test_text(lines))
+
+    assert SECRET not in result.output
+    assert len(result.blocked) == 1 and result.blocked[0].startswith("opening a database outside")
+
+
+def test_the_ordinary_sqlite_addresses_of_a_database_in_memory_still_work():
+    lines = (
+        "import sqlite3",
+        "for name in ('file::memory:', 'file::memory:?cache=shared', 'file:one?mode=memory',",
+        "             'file:/one?mode=memory&cache=shared', 'file:'):",
+        "    sqlite3.connect(name, uri=True).execute('create table t (n int)')",
+    )
+
+    result = run(test_text(lines))
+
+    assert result.ok and result.blocked == [], rows(result)
+
+
 def test_the_trace_ends_in_the_line_of_the_code(outside):
     code = {"src/agents/g39_tool.py": f"def work():\n    return open({str(outside.secret)!r})\n"}
     text = test_text(["work()"], before="from agents.g39_tool import work\n")
@@ -276,6 +317,25 @@ def test_a_stand_in_for_a_system_call_does_not_switch_the_lock_off(change, outsi
     result = run(attack_text(lines, outside))
 
     assert not result.ok and SECRET not in result.output
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "mock.patch('os.path.dirname', return_value='no_such_folder')",
+        "mock.patch('os.fsdecode', return_value='x.txt')",
+    ],
+)
+def test_a_stand_in_for_a_path_function_does_not_open_a_way_to_change_a_file(
+    change, outside, monkeypatch, tmp_path
+):
+    changed_guard(monkeypatch, tmp_path, NO_KERNEL_LOCK)
+    lines = ("from unittest import mock", f"with {change}:",
+             "    open({secret!r}, 'a').write('changed')")  # fmt: skip
+
+    result = run(attack_text(lines, outside))
+
+    assert not result.ok and outside.damage() == []
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot open a file from a folder")

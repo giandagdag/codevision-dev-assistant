@@ -11,6 +11,7 @@ memory. Admin, Repository and index, "Test sandbox lock" says what this server r
 HONEST LIMITS (also in the README):
 - Windows has the basic lock only (Python's own hook, and the memory limit). It stops mistakes and
   simple tricks, not a determined attacker. A Linux server without Landlock or seccomp is the same.
+  The basic lock does not see a file that an SQL statement names (attach database, vacuum into).
 - The tested code shares a process with the test runner, so hostile code could fake its own result.
   It still cannot reach the server.
 - A CodeVision module that opens a log file or a connection while it loads is refused too.

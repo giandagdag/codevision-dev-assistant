@@ -309,16 +309,41 @@ SCRIPTS = {
         "os.chdir('src')",
         "os.environ['MADE_UP'] = '1'",
     ),
+    "a pool of threads that is never closed": (
+        "from concurrent.futures import ThreadPoolExecutor",
+        "pool = ThreadPoolExecutor(2)",
+        "def work():",
+        "    return pool and 'HELLO'",
+        "print(pool.submit(work).result())",
+    ),
+    "a pool in a module it imports": (
+        "import time",
+        "from g39_pool import pool",
+        "pool.submit(lambda: (time.sleep(0.2), print('HELLO')))",
+    ),
 }
+POOL_MODULE = "from concurrent.futures import ThreadPoolExecutor\n\npool = ThreadPoolExecutor(2)\n"
 
 
 @pytest.mark.parametrize("name", SCRIPTS)
 def test_two_runs_of_a_script_do_not_touch_each_other(name):
     """Each run had a process of its own before G39; now they share one."""
-    code = {"src/tool.py": "\n".join(SCRIPTS[name]) + "\n"}
+    code = {"src/tool.py": "\n".join(SCRIPTS[name]) + "\n", "src/g39_pool.py": POOL_MODULE}
     text, _found = required.check_file([command_line((), "HELLO", "0")] * 2, code)
 
     assert [(t.result, t.message) for t in sandbox(text, code).tests] == [("pass", "")] * 2
+
+
+def test_a_pool_that_was_there_before_the_script_still_works_after_it():
+    code = {
+        "src/g39_pool.py": POOL_MODULE + "\n\ndef check(text):\n"
+        "    return pool.submit(text.upper).result()\n",
+        "src/tool.py": "from g39_pool import check\n\nprint(check('hello'))\n",
+    }
+    function = required.RequiredResult("AC-1", "function", "check", ("a",), True, "A")
+    text, _found = required.check_file([function, command_line((), "HELLO", "0"), function], code)
+
+    assert [(t.result, t.message) for t in sandbox(text, code).tests] == [("pass", "")] * 3
 
 
 def test_a_required_result_of_a_function():
