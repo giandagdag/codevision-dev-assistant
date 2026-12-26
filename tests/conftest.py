@@ -6,7 +6,7 @@ import anthropic
 import pytest
 
 from agents import da_escalation_routing, da_llm_client, da_rejected_reply_log
-from configs.da_config import Settings
+from configs.da_config import PROJECT_ROOT, Settings
 from db_table_functions.db_tbl_da_rulebook import (
     SEED_RULEBOOK_FILE,
     load_rulebook_file,
@@ -35,6 +35,19 @@ def block_real_claude(monkeypatch):
 def keep_rejected_reply_log_out_of_the_project(monkeypatch, tmp_path):
     """Tests that reject replies write to a temporary log, never into the real logs/ folder."""
     monkeypatch.setattr(da_rejected_reply_log, "LOG_FILE", tmp_path / "logs" / "rejected.log")
+
+
+@pytest.fixture(autouse=True)
+def keep_model_names_out_of_the_project(monkeypatch, tmp_path):
+    """G41 C7: a test client with the default database never writes into the real data/ folder."""
+    from agents import da_models_seen
+
+    real, project_data = da_models_seen.scorecard_dir, PROJECT_ROOT / "data"
+    monkeypatch.setattr(
+        da_models_seen, "scorecard_dir",
+        lambda db_path: tmp_path / "project-scorecard"
+        if real(db_path).parent == project_data else real(db_path),
+    )  # fmt: skip
 
 
 @pytest.fixture(autouse=True)
