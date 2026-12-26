@@ -16,6 +16,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from agents.da_admin_audit import add_admin_event
 from agents.da_admin_list import is_on_admin_list, is_valid_lan_id, load_admin_list
+from agents.da_customer_data import customer_data_problem
 from configs.da_config import Settings
 from db_table_functions.da_db import open_db, to_db_time
 from db_table_functions.db_tbl_da_accounts import (
@@ -97,6 +98,9 @@ def check_request_fields(
         errors["full_name"] = "Enter your full name."
     if not re.fullmatch(r"[^@\s]+" + re.escape(EMAIL_DOMAIN), email.strip().lower()):
         errors["email"] = f"Use your work email, ending with {EMAIL_DOMAIN}."
+    for name, text in (("full_name", full_name), ("email", email)):  # G40 C8: the Inbox shows both
+        if problem := customer_data_problem(text):
+            errors[name] = problem
     message = check_new_password(password)
     if message:
         errors["password"] = message
@@ -269,6 +273,8 @@ def reject(settings, lan_id, admin, reason, admin_name="", now=None) -> ActionRe
     reason = reason.strip()
     if not reason or len(reason) > MAX_REASON_LENGTH:
         return ActionResult(False, f"Give a reason, up to {MAX_REASON_LENGTH} characters.")
+    if problem := customer_data_problem(reason):  # G40 C8
+        return ActionResult(False, problem)
     return _decide(settings, lan_id, PENDING, {"status": REJECTED, "reject_reason": reason}, admin,
                    admin_name, "account_rejected", "Rejected.", now)
 

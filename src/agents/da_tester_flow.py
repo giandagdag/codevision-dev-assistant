@@ -14,6 +14,7 @@ from agents import da_build_flow as build_flow
 from agents import da_build_loop as loop
 from agents import da_tester_review as tester
 from agents.da_build_flow import BuildTx, _turn, escalate
+from agents.da_customer_data import customer_data_problem
 from agents.da_escalation_flow import escalate as open_escalation
 from agents.da_escalation_flow import request_triggers
 from agents.da_escalation_triggers import dispute as dispute_trigger
@@ -292,6 +293,8 @@ def _clean_reason(reason: str) -> str:
     text = " ".join((reason or "").split())
     if not ACCEPT_MIN_CHARS <= len(text) <= ACCEPT_MAX_CHARS:
         raise BuildError(REASON_MESSAGE)
+    if problem := customer_data_problem(text):  # G40 C8
+        raise BuildError(problem)
     return text
 
 
