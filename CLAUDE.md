@@ -55,9 +55,9 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-- Fix G40 (four safety gaps): in progress, branch `phase-g-fix-40`.
+- Fix G41 (AI scorecard, the quick check): in progress, branch `phase-g-fix-41`.
+- Fix G40 (four safety gaps): merged, PR #229.
 - Fix G39 (the test sandbox lock): merged, PR #227.
-- Fix G38 (an agent as one item, in the catalog and in Enhance): merged, PR #223.
 "Review my code" (10b in the spec) comes later.
 Phases 10 (Handoff, Escalations inbox) and 11 (Admin console) are in `specs/redesign-2026-10-31.md`.
 

@@ -13,6 +13,8 @@ __pycache__/
 # Local SQLite database
 data/*.db
 data/*.db-*
+# The results of the AI scorecard, next to the database (Fix G41)
+data/scorecard/
 
 # The built CodeVision code index (fix B1): made at work, never committed
 src/data/da_code_index/
