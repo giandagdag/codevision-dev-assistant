@@ -3,6 +3,7 @@ answers), later the saved results.
 
 AS400 picture: the record formats of the test case file and of the result file."""
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -100,9 +101,60 @@ class TryResult(_Strict):
     hand: HandMark | None = None
 
     @property
+    def counts_as_passed(self) -> bool:
+        """What the score uses: the Admin's own mark goes before the plain code (D6)."""
+        return self.hand.passed if self.hand else self.passed
+
+    @property
     def by_hand(self) -> bool:
         """"Check by hand": something was not found, and another wording may be fine (A4)."""
         return not self.error and not all(self.points.values())
+
+
+RunStatus = Literal["running", "complete", "stopped", "unreachable", "interrupted", "error"]
+
+
+class RowInfo(_Strict):
+    """What a request was called when the run was made. Kept in the run, so an old run can still be
+    read after the test set has changed."""
+
+    number: int = Field(ge=1)
+    type: RequestType
+    name: str
+
+
+class ScorecardRun(_Strict):
+    """One run with all its results: one file in the `scorecard` folder (C5)."""
+
+    run_id: str  # also the file name, "run-20261227-103005"
+    started: datetime  # UTC
+    ended: datetime | None = None
+    who: str
+    set_number: int = Field(ge=1)
+    app_version: str
+    attempts: int = Field(ge=1)
+    rows: list[RowInfo] = Field(min_length=1)
+    status: RunStatus = "running"
+    models: dict[str, str] = Field(default_factory=dict)  # role -> name the server reported
+    ai_settings: dict[str, str] = Field(default_factory=dict)  # as Admin shows them
+    tries: list[TryResult] = Field(default_factory=list)
+
+    @property
+    def size(self) -> int:
+        """How many tries a complete run has: 60 for the quick check. Also the highest score."""
+        return len(self.rows) * self.attempts
+
+    @model_validator(mode="after")
+    def _each_try_once(self):
+        numbers = {row.number for row in self.rows}
+        done = {(t.number, t.attempt) for t in self.tries}
+        if len(done) != len(self.tries) or any(
+            number not in numbers or attempt > self.attempts for number, attempt in done
+        ):
+            raise ValueError("A try is there twice, or it belongs to no request of this run.")
+        if self.status == "complete" and len(done) != self.size:
+            raise ValueError("The run is marked complete, but not all its tries are there.")
+        return self
 
 
 class ScorecardSet(_Strict):

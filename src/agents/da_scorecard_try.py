@@ -116,7 +116,7 @@ def run_try(
     """One try. The caller has set `space` with in_space. RunStopped is the only error that comes
     out; every other one is saved as "App error" (B6)."""
     space.counts, started, talk = Counts(), clock(), Talk()
-    result ={"passed": False, "reason": "", "error": ""}
+    result = {"passed": False, "reason": "", "error": ""}
     with TemporaryDirectory(prefix="da_scorecard_") as folder:
         own = settings_for(settings, Path(folder) / "try.db")
         try:
