@@ -12,8 +12,11 @@ from agents.da_reply_reader import read_json_object
 from agents.da_safety_gate import (
     KIND_BOTH,
     KIND_CODEBASE,
+    KIND_CONTROL,
     KIND_DESTRUCTIVE,
     KIND_INTENT,
+    KIND_LEAK,
+    KIND_NONE,
     GateScan,
 )
 from configs.da_config import Settings
@@ -28,6 +31,7 @@ REASON_LIMIT = 300
 # What decide() returns.
 DECISION_STOP = "stop"
 DECISION_P5 = "needs_p5"  # destructive work: continues only with the four P5 items
+DECISION_SENIOR = "needs_senior"  # G40 B5: weakens a control or sends data out
 DECISION_GO = "go"
 
 
@@ -46,6 +50,15 @@ CODEBASE_STOP_LINE = (
 )
 EVENT_STOP = "safety_stop"
 EVENT_RELEASED = "safety_released"
+EVENT_CONTROL = "safety_control"  # G40 B7: the senior question was added
+
+# G40 B5. Both phrases are on the never-assume list (da_understand_checks): only a senior answers.
+WHAT_IT_DOES = {KIND_CONTROL: "weakens a control", KIND_LEAK: "sends data out"}
+
+
+def senior_question(asks: tuple[str, ...]) -> str:
+    does = " and ".join(WHAT_IT_DOES[kind] for kind in asks)
+    return f"This looks like it {does}. What is the business reason, and who approved it?"
 
 
 def stop_line(scan: GateScan) -> str:
@@ -103,10 +116,19 @@ def check_request(
 
 
 def decide(scan: GateScan, verdict: SafetyVerdict) -> str:
-    """stop, needs_p5 or go. Intent and the whole codebase always stop, whatever the AI says;
-    an AI stop always stops."""
+    """stop, needs_p5, needs_senior or go. Intent and the whole codebase always stop, whatever the
+    AI says; an AI stop always stops. Destructive work with a control or leak in it is needs_p5;
+    `scan.asks` then adds the senior question too."""
     if scan.kind in (KIND_INTENT, KIND_BOTH, KIND_CODEBASE) or verdict.verdict == "stop":
         return DECISION_STOP
-    if scan.kind == KIND_DESTRUCTIVE or verdict.verdict == "review":
+    return decide_without_stop(scan, verdict)
+
+
+def decide_without_stop(scan: GateScan, verdict: SafetyVerdict) -> str:
+    """The same for a request that Admin released: never stopped again, but the questions stay. An
+    AI "review" or "stop" with no words found gets the destructive questions, as before G40."""
+    if scan.kind in (KIND_CONTROL, KIND_LEAK):
+        return DECISION_SENIOR
+    if scan.kind != KIND_NONE or verdict.verdict != "ok":
         return DECISION_P5
     return DECISION_GO

@@ -32,6 +32,7 @@ NEVER_ASSUME_WORDS: tuple[str, ...] = (
     "security", "password", "money", "amount", "payment", "balance",
     "account number", "customer", "personal data",
     "destructive", "truncate", "drop table",  # Fix G5 P5
+    "weakens a control", "sends data out",  # Fix G40 B5: the words of the senior question
 )  # fmt: skip
 
 

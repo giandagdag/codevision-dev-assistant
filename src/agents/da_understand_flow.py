@@ -25,7 +25,7 @@ from agents import da_understand_rules as rules
 from agents.da_advice_reword import new_wording
 from agents.da_advisor_agent import AdvisorResult
 from agents.da_current_user import acting_id
-from agents.da_destructive import pending_for
+from agents.da_destructive import OPTIONS, pending_for
 from agents.da_enhance_checks import (
     available_symbols,
     number_keep_items,
@@ -55,12 +55,17 @@ from agents.da_rule_conflicts import record_fingerprint, rulebook_text
 from agents.da_safety_check import (
     DECISION_P5,
     DECISION_STOP,
+    EVENT_CONTROL,
     EVENT_RELEASED,
     EVENT_STOP,
+    SafetyVerdict,
     check_request,
     decide,
+    decide_without_stop,
+    senior_question,
     stop_line,
 )
+from agents.da_safety_gate import GateScan
 from agents.da_safety_gate import scan as safety_scan
 from agents.da_understand_agent import InterpretResult, get_understand_client, interpret
 from agents.da_understand_assume import ASSUME_BASIS, AssumeError, ask_assumptions, criteria_for
@@ -402,7 +407,9 @@ def submit_form(
     # The interpreter sees the opening statement AND the answers together (U3).
     prompt_text = f"{OPENING_LABEL}\n{_opening_statement(settings, request_id)}\n\n{text}"
     # Fix G5 P2: the safety check runs before any criteria are written (no lock held here).
-    safety = _stopped_by_safety(settings, session, prompt_text, text, base_revision, now)
+    safety, gate, verdict = _safety_result(
+        settings, session, prompt_text, text, base_revision, now
+    )
     if safety == DECISION_STOP:
         return get_understand_view(settings, request_id)
     result = _interpret(settings, session, FORM_STEP, FORM_QUESTION, prompt_text, client)
@@ -424,6 +431,8 @@ def submit_form(
         _apply_result(turn, result, answered=tuple(number for number, _ in FORM_BOXES))
         if safety == DECISION_P5:
             _require_destructive_items(turn)
+        if gate.asks:
+            _require_senior_answer(turn, gate, verdict)
         if boxes != FORM_BOXES:
             _apply_enhance_boxes(turn, answers[0], keep_items)
         turn.session.optional_done = True
@@ -434,17 +443,18 @@ def submit_form(
     return get_understand_view(settings, request_id)
 
 
-def _stopped_by_safety(
+def _safety_result(
     settings: Settings,
     session: UnderstandSession,
     checked_text: str,
     form_text: str,
     base_revision: int,
     now: datetime,
-) -> str:
-    """Run the word check and the AI check and return the decision (stop, needs_p5 or go). On a
-    stop, save the chat line, the audit event and the STOPPED status first. A request Admin has
-    released is never stopped again, but destructive work still goes through the P5 items."""
+) -> tuple[str, GateScan, SafetyVerdict]:
+    """Run the word check and the AI check and return the decision (stop, needs_p5, needs_senior
+    or go) with what both found. On a stop, save the chat line, the audit event and the STOPPED
+    status first. A request Admin has released is never stopped again, but destructive work still
+    goes through the P5 items, and a control or a leak still needs a senior (G40 B8)."""
     request_id = session.request_id
     events = list_audit_events(settings.db_path, request_id)
     released = any(event.event_type == EVENT_RELEASED for event in events)
@@ -452,9 +462,9 @@ def _stopped_by_safety(
     verdict = check_request(settings, checked_text)
     decision = decide(gate, verdict)
     if released and decision == DECISION_STOP:
-        return DECISION_P5
+        decision = decide_without_stop(gate, verdict)
     if decision != DECISION_STOP:
-        return decision
+        return decision, gate, verdict
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         previous = {"previous_status": turn.request.status, "previous_step": turn.session.step}
         turn.say("developer", form_text)
@@ -474,25 +484,42 @@ def _stopped_by_safety(
         )
         turn.move_to(STATUS_STOPPED)
         turn.session.step = "stopped"
-    return DECISION_STOP
+    return DECISION_STOP, gate, verdict
 
 
 def _require_destructive_items(turn: _Turn) -> None:
     """P5: mark the record destructive (the review zone follows) and send every missing item to a
     senior as an open decision. Nothing is assumed."""
     session = turn.session
-    record = session.record.model_copy(update={"destructive": True})
-    asked = [pending.question for pending in session.aside_decisions]
-    open_items = list(record.open_items)
-    for pending in pending_for(record):
-        if pending.question in asked:
-            continue
-        open_items.append(SENIOR_PREFIX + pending.question)
-        session.aside_decisions.append(pending)
-        session.needs_senior = True
-    session.record = record.model_copy(update={"open_items": open_items})
-    added = len(open_items) - len(record.open_items)
+    session.record = session.record.model_copy(update={"destructive": True})
+    added = _ask_a_senior(session, pending_for(session.record))
     turn.audit("system", "safety_destructive", {"missing": added})
+
+
+def _require_senior_answer(turn: _Turn, gate: GateScan, verdict: SafetyVerdict) -> None:
+    """G40 B5: the request weakens a control or sends data out, so a senior answers one question.
+    The audit keeps the kinds, the matched words and the AI's reason, never the request text (B7).
+    """
+    question = PendingDecision(question=senior_question(gate.asks), options=OPTIONS)
+    _ask_a_senior(turn.session, [question])
+    details = {"kinds": list(gate.asks), "words": list(gate.words)}
+    details |= {"ai_verdict": verdict.verdict, "ai_reason": verdict.reason}
+    turn.audit("system", EVENT_CONTROL, details)
+
+
+def _ask_a_senior(session: UnderstandSession, questions: list[PendingDecision]) -> int:
+    """Add each question that is not waiting yet as an open item only a senior may answer. Returns
+    how many were added."""
+    asked = [pending.question for pending in session.aside_decisions]
+    new = [pending for pending in questions if pending.question not in asked]
+    if new:
+        items = [SENIOR_PREFIX + pending.question for pending in new]
+        session.record = session.record.model_copy(
+            update={"open_items": [*session.record.open_items, *items]}
+        )
+        session.aside_decisions.extend(new)
+        session.needs_senior = True
+    return len(new)
 
 
 def _opening_statement(settings: Settings, request_id: str) -> str:
