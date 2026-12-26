@@ -25,6 +25,7 @@ from agents.da_current_user import current_user  # noqa: E402
 from agents.da_escalation_routing import configure_admins  # noqa: E402
 from agents.da_installed_packages import configure as configure_packages  # noqa: E402
 from agents.da_safety_net_flow import recover_interrupted_safety_nets  # noqa: E402
+from agents.da_scorecard_job import recover_interrupted_scorecard  # noqa: E402
 from callbacks.screen_callbacks.da_admin_page_callbacks import (  # noqa: E402
     DEV_WRAP_ID,
     register_da_admin_page_callbacks,
@@ -293,6 +294,8 @@ def main() -> int:
     # Same for a safety net that was being written (Phase 9, F3): Try again runs it again.
     for request_id in recover_interrupted_safety_nets(settings):
         print(f"The safety net of {request_id} was cut off by the restart. Press Try again.")
+    if recover_interrupted_scorecard(settings):  # G41 B7
+        print("The AI scorecard was cut off by the restart. Its results so far are kept.")
     start_scheduler(settings)  # Nightly refresh, only while this server runs
     create_app().run(host=HOST, port=PORT, debug=False)
     return 0

@@ -47,6 +47,13 @@ def is_busy(request_id: str, now: datetime | None = None) -> bool:
         return started is not None and now - started < TIME_LIMIT
 
 
+def any_busy(now: datetime | None = None) -> bool:
+    """Fix G41 B5: does any request of a developer wait on the AI now? Only looks."""
+    now = now or datetime.now(UTC)
+    with _guard:
+        return any(now - started < TIME_LIMIT for started in _held.values())
+
+
 @contextmanager
 def ai_turn(request_id: str | None) -> Iterator[None]:
     """Hold the request for one action; released even when the AI call raises."""
