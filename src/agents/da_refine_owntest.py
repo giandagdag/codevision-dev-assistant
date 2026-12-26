@@ -74,7 +74,8 @@ def add_test_case(
 ) -> RefineState:
     """One Tester call, one sandbox run. Nothing is appended before his click."""
     now = now or datetime.now(UTC)
-    problem = developer_message_problem(description)
+    # "Change my test" (no conflict allowed) sends the saved text again, it is not typed now.
+    problem = developer_message_problem(description, typed=allow_conflict)
     if problem:
         raise RefineError(problem)
     description = description.strip()

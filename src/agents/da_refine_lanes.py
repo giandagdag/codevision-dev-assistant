@@ -213,7 +213,8 @@ def suggest(
 ) -> RefineState:
     """He typed feedback and pressed Refine. One AI call suggests a lane; he always decides."""
     now = now or datetime.now(UTC)
-    problem = developer_message_problem(feedback)
+    # "My edit is right" sends words the app wrote from the test results, not typed text (G40 C9).
+    problem = developer_message_problem(feedback, typed=source != "failed_check")
     if problem:
         raise RefineError(problem)
     feedback = feedback.strip()
