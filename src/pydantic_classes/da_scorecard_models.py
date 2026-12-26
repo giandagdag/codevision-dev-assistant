@@ -61,6 +61,50 @@ class ScorecardRequest(_Strict):
         return self
 
 
+class Asked(_Strict):
+    """One question of a try and what the pretend developer answered."""
+
+    question: str
+    answer: str
+    how: Literal["prepared", "recommended", "simplest"]
+    fixed: bool = False  # one of the app's own questions, which any AI gets
+
+
+class HandMark(_Strict):
+    """D6: an Admin looked at the try himself."""
+
+    passed: bool
+    note: str = Field(min_length=1, max_length=300)
+    who: str = Field(min_length=1)
+    when: str
+
+
+class TryResult(_Strict):
+    """One request, run once (C1, C2, C5)."""
+
+    number: int = Field(ge=1)
+    attempt: int = Field(ge=1)
+    passed: bool
+    reason: str  # why it passed or not, in plain words
+    error: str = ""  # "App error": the short reason (B6)
+    points: dict[str, bool] = Field(default_factory=dict)
+    asked: list[Asked] = Field(default_factory=list)
+    asked_twice: int = 0
+    requirement: str = ""
+    seconds: float = 0
+    calls: int = 0
+    cut: int = 0
+    unusable: int = 0
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    hand: HandMark | None = None
+
+    @property
+    def by_hand(self) -> bool:
+        """"Check by hand": something was not found, and another wording may be fine (A4)."""
+        return not self.error and not all(self.points.values())
+
+
 class ScorecardSet(_Strict):
     set_number: int = Field(ge=1)
     requests: list[ScorecardRequest] = Field(min_length=1)

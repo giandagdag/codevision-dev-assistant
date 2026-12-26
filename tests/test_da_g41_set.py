@@ -20,6 +20,7 @@ from agents.da_scorecard_set import (
 from agents.da_understand_checks import developer_message_problem
 from agents.da_understand_flow import FORM_BOXES, OPENING_LABEL, _form_text, form_boxes
 from pydantic_classes.da_discovery_models import SearchFilters
+from pydantic_classes.da_request_record_models import FIELD_LABELS
 from pydantic_classes.da_scorecard_models import Point, ScorecardRequest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -116,6 +117,15 @@ def test_a_question_gets_the_first_answer_that_fits():
     question = "Must it read fixed format, free format or both?"
     assert prepared_answer(answers, question) == "Both fixed format and free format."
     assert prepared_answer(answers, "How fast must it be?") == ""
+
+
+@pytest.mark.parametrize("request_", REQUESTS, ids=IDS)
+def test_a_line_about_an_empty_field_is_no_question_about_an_empty_input(request_):
+    """The app writes "Title is empty." when the AI left a field out."""
+    lines = [f"{label} is empty." for label in FIELD_LABELS.values()]
+    given = {prepared_answer(request_.answers, line) for line in lines}
+    # Number 12 may say what the agent must do when its outputs are missing: that fits.
+    assert not any("error" in answer or "None" in answer for answer in given)
 
 
 @pytest.mark.parametrize(
