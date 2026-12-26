@@ -229,4 +229,6 @@ Callers: none, no source change.
   - S2: the guard keeps the real `os.path.dirname`, and also `os.path.isabs` and `os.fsdecode`, which decide in the same function. Red for `dirname` and `fsdecode`: the file outside was changed.
   - Callers: `_sqlite_path` (now `_sqlite_paths`): `_file_action` in the guard only, changed. `_is_missing`, `_outside`: the guard only, same arguments. `RUN_SCRIPT`: `check_file` only, no change. `end`: inside `RUN_SCRIPT` only.
   - Not fixed, outside the answer to #226: the FYI items of round 3.
+- **After those fixes, full batches on f229a7f (26 Dec, laptop):** ops 735 passed; `a*` 928 passed, 1 skipped; `[b-f]*` 1068 passed, 2 xpassed; `g[0-2]*` 820 passed; `g[!0-2]*` 1139 passed, 71 skipped; `[h-q]*` 398 passed; `[r-s]*` 1109 passed; `[t-z]*` with `test_d[!a]*` 741 passed (the two other patterns of that batch match no file). Total: 6938 passed, 72 skipped, 2 xpassed, 0 failed. Ruff: "All checks passed!". Smoke check: "Smoke check passed."
+- **CI on Linux (f229a7f, run 51887284351): success, the whole suite.**
 - **Step 7 checks:** 18 test files around the sandbox, the build checks and the load errors: 314 passed, 60 skipped (the Linux ones). Ruff clean. The full batches run once for steps 7 and 8 together, as for steps 4 to 6; CI runs the whole suite on Linux for each push.
