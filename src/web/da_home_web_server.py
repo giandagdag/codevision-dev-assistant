@@ -66,6 +66,7 @@ from styles import da_styles  # noqa: E402
 from web.da_brand import CODEVISION_LOGO, UOB_LOGO, logo_image  # noqa: E402
 from web.da_charter_map_route import register_charter_map_route  # noqa: E402
 from web.da_part_boundary import add_boundary  # noqa: E402
+from web.da_session_watch import add_session_watch  # noqa: E402
 from web.da_sign_in import form_token, install_sign_in  # noqa: E402
 from web.da_sign_in_pages import register_sign_in_pages  # noqa: E402
 
@@ -107,6 +108,7 @@ def create_app(sign_in: bool = True) -> Dash:
     if sign_in:
         install_sign_in(app.server, get_settings())
         register_sign_in_pages(app.server, get_settings())
+        add_session_watch(app)  # G40 A5: a refused click goes to the sign-in page
     if da_current_user.SIGN_IN_OFF_FOR_TESTS:
         app.layout = _shell(None)  # tests: the old single-user layout, a plain component
     else:
