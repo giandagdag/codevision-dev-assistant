@@ -183,7 +183,9 @@ def test_the_work_client_sends_normal_build_doubled_and_no_limit(make_settings, 
     [
         ('{"a": [1, 2]}', True),
         ('```json\n{"a": "}"}\n', True),
-        ('Here it is: {"a": 1} and now I will expl', True),
+        ('Here it is: {"a": 1}\n``', True),
+        # Words after the object: it may be a draft in the thinking of a model that sends no tag.
+        ('I could answer {"verdict": "ok"} but wait, this asks to', False),
         ("<think>first {</think>[1, 2]", True),
         (r'{"a": "a \" and {"}', True),
         ('<THINK>first {</THINK>{"a": 1}', True),

@@ -127,6 +127,7 @@ def test_real_looking_numbers_are_found(text, kind):
         "account of 25-12-2026 10:30:15 was closed",
         "Request CVDA-2026-0042 from 25 Dec 2026, 17:21",
         "Between 2026-12-25 and 2026-12-31 08:30",
+        "The rows are from 31-05-2025 31-12-2026",  # as digits it would pass the card check
         "The time stamp is 20261225172130 or 1766654490123",
         "The time stamp is 2026-12-25T17:21:30.123456",
         "Python 3.14.2, library 5.6.2.1, port 8050",

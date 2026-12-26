@@ -81,6 +81,8 @@ def _card_candidates(text: str) -> Iterator[str]:
     """Every run of 13 to 19 digits, from each place a number can start. A card with other numbers
     around it ("2 4111 1111 1111 1111 12/26") is found too, because each length is tried."""
     for start in _CARD_START.finditer(text):
+        if _DATE.match(text, start.start()):  # "31-05-2025 31-12-2026" is no card
+            continue
         for pattern in _CARDS:
             if match := pattern.match(text, start.start()):
                 yield _digits(match[0])

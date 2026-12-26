@@ -606,9 +606,12 @@ def _refused_form(settings, tab, action, form, note, base_version, active, input
         return None
     extra = {}
     if action["type"] == PAT_TYPE:
+        index = action["index"]
+        row = form.get(CATALOG_TABLE, [])[index : index + 1]
+        in_panel = [new_pattern, *(part.get("path_patterns", "") for part in row)]
         extra["panel"] = {
-            "kind": "patterns", "index": action["index"], "typed": new_pattern,
-            "error": new_text_problem([new_pattern], *saved) or "",
+            "kind": "patterns", "index": index, "typed": new_pattern,
+            "error": new_text_problem(in_panel, *saved) or "",
         }  # fmt: skip
     content = _content(
         settings, tab, base, editable=True, draft=form,

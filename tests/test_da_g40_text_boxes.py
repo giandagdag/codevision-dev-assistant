@@ -205,6 +205,22 @@ def test_a_new_pattern_with_a_number_is_refused(settings, published_rulebook, bu
     assert value_of(content, "adm-field", "note") == "Why"
 
 
+def test_a_number_in_an_added_pattern_is_named_in_the_panel(settings, published_rulebook):
+    """Add pattern only changes the form; the Save after it has an empty box."""
+    rows = capability_rows(published_rulebook.rulebook.policy)
+    rows[0]["path_patterns"] += "\nsrc/S1234567D/*"
+    action = {"type": admin_cb.PAT_TYPE, "tab": page.TAB_CAPABILITY, "action": "save", "index": 0,
+              "pat": ""}  # fmt: skip
+
+    content, _ = admin_cb.run_action(
+        settings, page.TAB_CAPABILITY, action, {page.CATALOG_TABLE: rows}, "Why", 1, {}
+    )
+
+    (box,) = [i for i in walk(content) if getattr(i, "id", None) == NEW_PATTERN_ID]
+    assert "an NRIC or FIN" in box.error
+    assert len(list_versions(settings.db_path)) == 1
+
+
 def test_a_number_elsewhere_in_the_form_keeps_the_new_pattern_too(settings, published_rulebook):
     rows = capability_rows(published_rulebook.rulebook.policy)
     rows[0]["description"] = "For S1234567D"
