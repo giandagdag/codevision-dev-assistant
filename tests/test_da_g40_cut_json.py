@@ -9,22 +9,34 @@ import json
 import pytest
 
 from agents.da_admin_tagger import _tag_one
+from agents.da_advice_reword import new_wording
+from agents.da_advisor_agent import run_advisor
 from agents.da_approach_agent import ApproachContext, generate_approach
 from agents.da_approach_checks import PROPOSE
 from agents.da_capability_suggest import NamedGroup, ai_merge, name_group
 from agents.da_code_clusters import Group
 from agents.da_cut_reply import CUT_NOTE
 from agents.da_discover_agent import summarise_hits
-from agents.da_llm_client import LLMReply
+from agents.da_gap_answer import plain_gap_answer
+from agents.da_llm_client import LLMClientError, LLMReply
 from agents.da_merge_criteria import FAILED_MESSAGE, propose_merge
+from agents.da_rule_check_agent import run_rule_check
+from agents.da_rule_impact_ai import ai_check_rule
+from agents.da_safety_check import check_request
+from agents.da_tagger_try import try_tagger
 from agents.da_tester_agent import draft_test_case, write_test_plan
 from agents.da_understand_agent import interpret
+from agents.da_understand_assume import AssumeError, ask_assumptions
 from pydantic_classes.da_request_record_models import RequestRecord
 from tests.da_approach_samples import good_plan, good_test_plan, sample_discovery, sample_record
 from tests.da_stub_client import stub_reply
 from tests.test_da_discover_agent import demo_hits, good_reply
 from tests.test_da_discover_agent import record as discover_record
+from tests.test_da_g25_switch import ITEM
+from tests.test_da_g25_switch import _record as dd_record
 from tests.test_da_g36_merge import CRITERIA, GAP, GOOD, REQUEST
+from tests.test_da_rule_impact_ai import RULE, StubIndex
+from tests.test_da_tagger_try import _built
 
 TWICE = "The AI's answer was cut off at its length limit, twice. Raise DA_ONPREM_MAX_TOKENS."
 
@@ -39,7 +51,10 @@ class Cut:
 
     def complete(self, prompt, system=None):
         self.prompts.append(prompt)
-        text, cut = self.replies.pop(0)
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        text, cut = reply
         return LLMReply(text=text, provider="fake", model="m", cut=cut)
 
 
@@ -120,7 +135,64 @@ TWO_TRIES = {
     "group name": (_name, NAME, lambda r: r is not None),
     "group merge": (_join, JOIN, lambda r: [g.name for g in r] == ["Both"]),
 }
-CALLS = TWO_TRIES
+
+
+# --- the calls that try once, and the safety check ---
+
+
+def _assume(client, place):
+    record = RequestRecord(request_id="CVDA-2026-0001", rulebook_version=1)
+    try:
+        return ask_assumptions(client, ["Q?"], record)
+    except AssumeError as error:
+        return str(error)
+
+
+def _gap(client, place):
+    return plain_gap_answer(place.settings, "case", "What then?", "show an error", client)
+
+
+def _advise(client, place):
+    return run_advisor(place.settings, sample_record(), place.rulebook, [], client)
+
+
+def _reword(client, place):
+    return new_wording(place.settings, dd_record("A hardcoded limit"), ITEM, client)
+
+
+def _rules(client, place):
+    return run_rule_check(place.settings, sample_record(), place.rulebook, client)
+
+
+def _try_tagger(client, place):
+    policy, folder = _built(place.folder, lambda: place.settings)
+    return try_tagger(policy, place.settings, "m0.py", folder, client)
+
+
+def _impact(client, place):
+    index = StubIndex(["a.py"])
+    return ai_check_rule(place.settings, RULE, {"a.py": "x\n"}, index, client=client)
+
+
+def _safety(client, place):
+    return check_request(place.settings, "text", client)
+
+
+ASSUMED = {"assumptions": [{"text": "t", "given": "g", "when": "w", "then": "x"}]}
+CRITERION = {"criterion": "Given a blank file, when it is read, then an error is shown"}
+
+ONE_TRY = {
+    "assumptions": (_assume, ASSUMED, lambda r: isinstance(r, list)),
+    "gap answer": (_gap, CRITERION, lambda r: r[0] == "criterion"),
+    "gap answer, not needed": (_gap, {"not_needed": True}, lambda r: r[0] == "not_needed"),
+    "advisor": (_advise, {"advice": []}, lambda r: r.ran),
+    "advice reword": (_reword, {"wording": "A new limit"}, lambda r: r == "A new limit"),
+    "rule check": (_rules, {"conflicts": []}, lambda r: r.ran),
+    "try the tagger": (_try_tagger, TAG, lambda r: r.result is not None),
+    "rule impact": (_impact, {"breaks": "yes", "lines": [1]}, lambda r: bool(r["modules"])),
+}
+SAFETY = {"safety check": (_safety, {"verdict": "ok", "reason": "fine"}, lambda r: not r.ai_failed)}
+CALLS = TWO_TRIES | ONE_TRY | SAFETY
 
 
 def _trap(good) -> tuple[str, bool]:
@@ -161,6 +233,36 @@ def test_the_person_reads_that_the_reply_was_cut(place, name):
 
     assert result.message == TWICE and result.attempts == 2
     assert result.problems == ["The reply was cut off at the length limit."]
+
+
+@pytest.mark.parametrize("name", ONE_TRY)
+def test_a_bad_reply_that_was_not_cut_is_still_asked_once(place, name):
+    call, _, used = ONE_TRY[name]
+    client = Cut(("no json", False))
+
+    assert not used(call(client, place)) and len(client.prompts) == 1
+
+
+def test_the_single_calls_with_a_message_say_that_the_reply_was_cut(place):
+    assert _assume(Cut(_trap(ASSUMED), _trap(ASSUMED)), place).endswith(f"({TWICE})")
+    assert _try_tagger(Cut(_trap(TAG), _trap(TAG)), place).message == TWICE
+    stop = {"verdict": "stop", "reason": "sabotage"}
+    assert _safety(Cut(_trap(stop), _trap(stop)), place).problem == TWICE
+
+
+@pytest.mark.parametrize("first", [LLMClientError("down"), "no json"])
+def test_the_safety_check_never_makes_more_than_two_calls(place, first):
+    first = first if isinstance(first, Exception) else (first, False)
+    ok = {"verdict": "ok", "reason": "fine"}
+    client = Cut(first, _trap(ok), (json.dumps(ok), False))
+
+    verdict = _safety(client, place)
+
+    assert verdict.ai_failed and len(client.prompts) == 2
+    assert verdict.problem == TWICE.replace(", twice", "")
+
+    client = Cut(_trap(ok), LLMClientError("down"), (json.dumps(ok), False))
+    assert _safety(client, place).problem == "down" and len(client.prompts) == 2
 
 
 def test_a_bad_reply_after_a_cut_one_keeps_todays_message(place):

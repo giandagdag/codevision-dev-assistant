@@ -7,6 +7,7 @@ the words stops the request whatever the AI says: the AI can only make the check
 from dataclasses import dataclass
 from pathlib import Path
 
+from agents.da_cut_reply import CUT_NOTE, Tries
 from agents.da_llm_client import LLMClient, LLMClientError, LLMReply, get_llm_client
 from agents.da_reply_reader import read_json_object
 from agents.da_safety_gate import (
@@ -108,23 +109,28 @@ def build_prompt(request_text: str) -> str:
 def check_request(
     settings: Settings, request_text: str, client: LLMClient | None = None
 ) -> SafetyVerdict:
-    """Ask the AI, and once more after a failed call or an unreadable reply. Still no answer is
-    ai_failed: the caller lets the request wait (G40 B6)."""
-    client = client or get_safety_client(settings)
+    """Ask the AI, and once more after a failed call, an unreadable reply or a cut one. Still no
+    answer is ai_failed: the caller lets the request wait (G40 B6)."""
     prompt = build_prompt(request_text)
-    for _ in range(CHECK_TRIES):
-        verdict = _ask_once(client, prompt)
-        if not verdict.ai_failed:
+    sent = prompt
+    tries = Tries(client or get_safety_client(settings), "safety_check", CHECK_TRIES)
+    while tries.again():
+        try:
+            reply = tries.complete(sent)
+        except LLMClientError as error:
+            logger.warning("Safety check: the AI call failed")
+            verdict = SafetyVerdict("ok", ai_failed=True, problem=str(error))
+            continue
+        verdict = _read_verdict(reply)
+        if tries.accept(reply, not verdict.ai_failed):
             break
+        if tries.was_cut:
+            verdict = SafetyVerdict("ok", ai_failed=True, problem=tries.message)
+            sent = prompt + CUT_NOTE
     return verdict
 
 
-def _ask_once(client: LLMClient, prompt: str) -> SafetyVerdict:
-    try:
-        reply = client.complete(prompt)
-    except LLMClientError as error:
-        logger.warning("Safety check: the AI call failed")
-        return SafetyVerdict("ok", ai_failed=True, problem=str(error))
+def _read_verdict(reply: LLMReply) -> SafetyVerdict:
     data = read_json_object(reply.text)
     verdict = str(data.get("verdict", "")).strip().lower() if data else ""
     if verdict not in VERDICTS:

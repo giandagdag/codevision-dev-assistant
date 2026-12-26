@@ -7,6 +7,7 @@ The app decides: the reply is only a list of suggestions, and plain code keeps t
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agents.da_cut_reply import ask_whole
 from agents.da_llm_client import LLMClient, LLMClientError
 from agents.da_rejected_reply_log import write_rejected_reply
 from agents.da_reply_reader import read_json_object
@@ -72,20 +73,20 @@ def run_rule_check(
     plain = plain_conflicts(record, rulebook)
     try:
         client = client or get_understand_client(settings, STEP)
-        reply = client.complete(build_prompt(record, rulebook))
+        prompt = build_prompt(record, rulebook)
+        reply = ask_whole(client, prompt, STEP, lambda text: _read(text) is not None)
     except (ConfigError, LLMClientError):
         logger.warning("Rule check: the AI call failed")
         return RuleCheckResult(ran=False)
-    data = read_json_object(reply.text)
-    asked = data.get("conflicts") if data else None
-    if not isinstance(asked, list):
+    data = _read(reply.text)
+    if data is None:
         logger.warning("Rule check: the AI reply could not be read")
         write_rejected_reply(
             record.request_id, 1, reply.provider, reply.model, ["not a conflicts list"],
             reply.text, step=STEP,
         )  # fmt: skip
         return RuleCheckResult(ran=False)
-    from_ai = [_conflict(item) for item in asked if isinstance(item, dict)]
+    from_ai = [_conflict(item) for item in data["conflicts"] if isinstance(item, dict)]
     found = keep_real_conflicts([c for c in from_ai if c], record, rulebook)
     # No "uncovered" key (an older script or reply) means no gaps, never a failure.
     uncovered = data.get("uncovered")
@@ -98,6 +99,12 @@ def run_rule_check(
         conflicts=merge_same_fix(titled(_merge(plain, found), rulebook)),
         gaps=keep_real_gaps([g for g in gaps if g], record, rulebook, answered_gaps),
     )
+
+
+def _read(text: str) -> dict | None:
+    """The reply, or None when it holds no conflicts list."""
+    data = read_json_object(text) or {}
+    return data if isinstance(data.get("conflicts"), list) else None
 
 
 def _gap(item: dict) -> Gap | None:
