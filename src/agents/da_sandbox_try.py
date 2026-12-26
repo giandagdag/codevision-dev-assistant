@@ -86,17 +86,15 @@ def sandbox_lock_state(settings) -> str:
         if python.path not in _states:
             try:
                 _states[python.path] = _try(settings, python)
-            except (NoAnswer, OSError) as error:  # a slow or full server: not kept either
+            except (NoAnswer, SandboxStartError, OSError) as error:
+                # Not kept: it may be a server that is slow or full for a moment.
                 return NOT_WORKING + hide_sandbox(str(error))
         return _states[python.path]
 
 
 def _try(settings, python: TestPython) -> str:
-    try:
-        with tempfile.TemporaryDirectory(prefix="da_sandbox_", ignore_cleanup_errors=True) as base:
-            result, lock = _run_the_try(settings, python, Path(base))
-    except SandboxStartError as error:
-        return NOT_WORKING + hide_sandbox(str(error))
+    with tempfile.TemporaryDirectory(prefix="da_sandbox_", ignore_cleanup_errors=True) as base:
+        result, lock = _run_the_try(settings, python, Path(base))
     full = bool(lock.get("files") and lock.get("calls"))
     rows = {item.name: item for item in result.tests}
     if not {f"test_{name}" for name in ACTIONS} | {f"test_c_{name}" for name in ACTIONS} <= {*rows}:

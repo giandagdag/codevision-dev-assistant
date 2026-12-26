@@ -74,6 +74,18 @@ PATHS = {
 }  # fmt: skip
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
 
+# A path outside that is not there: nothing can leak or change, so the system gives its own error
+# ("no such file"), which many programs handle. What must be missing depends on the action.
+_ITSELF, _ITS_FOLDER, _NEVER = "the path itself", "the folder it would stand in", "no matter what"
+WHEN_MISSING = {  # for the first path; every other event: _ITSELF
+    "os.mkdir": _ITS_FOLDER, "sqlite3.connect": _ITS_FOLDER, "os.symlink": _NEVER,
+    "_winapi.CreateJunction": _NEVER, "_winapi.CreateFile": _NEVER,
+}  # fmt: skip
+
+# Kept from before the tested code loads: a stand-in for one of these in a test (mock.patch) must
+# not change what the lock sees.
+_real_path, _norm_case, _look_at = os.path.realpath, os.path.normcase, os.lstat
+
 
 def readable(extra=()) -> list[str]:
     """What the code may read besides its own folder: Python's library folders, a short list of
@@ -108,13 +120,15 @@ class Blocked:
 
 
 def _clean(path) -> str:
-    return os.path.normcase(os.path.realpath(path))
+    return _norm_case(_real_path(path))
 
 
-def _is_missing(path) -> bool:
+def _is_missing(path: str, what: str) -> bool:
     """Only when the system itself says so. Any other error counts as "it is there"."""
+    if what == _NEVER or (os.name == "nt" and path.replace("/", "\\").startswith("\\\\")):
+        return False  # two slashes on Windows: a pipe, a device or another computer
     try:
-        os.stat(path)
+        _look_at(path if what == _ITSELF else os.path.dirname(_real_path(path)))
     except (FileNotFoundError, NotADirectoryError):
         return True
     except (OSError, ValueError):
@@ -165,8 +179,11 @@ def _inside_socketpair(frame) -> bool:
 class Watch:
     """The audit hook. `folders` may be read, `root` may be read and changed, nothing else."""
 
-    def __init__(self, root: str, folders: list[str], blocked: Blocked):
+    def __init__(self, root: str, folders: list[str], blocked: Blocked, full: bool = False):
         self._home = _clean(root)
+        # Linux can open a path as seen from an open folder, and does not tell the hook. So without
+        # the full lock a relative path is never trusted to be missing.
+        self._trust_relative = full or os.open not in os.supports_dir_fd
         # The name of a code file is not resolved, so the folder is known by both of its names.
         self._names = {self._home, os.path.normcase(os.path.abspath(root))}
         self._reads = [self._home, *(_clean(folder) for folder in folders)]
@@ -202,25 +219,30 @@ class Watch:
 
     def _file_action(self, event: str, args: tuple) -> str:
         if event == "open":
-            return self._outside(args[0], _CHANGE if _is_write(args) else _READ)
+            if _is_write(args):
+                return self._outside(args[0], _CHANGE, _ITS_FOLDER)
+            return self._outside(args[0], _READ, _ITSELF)
+        missing = WHEN_MISSING.get(event, _ITSELF)
         if event == "sqlite3.connect":
-            return self._outside(_sqlite_path(args[0]), _DATABASE)
+            return self._outside(_sqlite_path(args[0]), _DATABASE, missing)
         first, second = PATHS[event]
         path = "." if args[0] is None and first == _LIST else args[0]
-        return self._outside(path, first) or (self._outside(args[1], second) if second else "")
+        found = self._outside(path, first, missing)
+        return found or (self._outside(args[1], second, _ITS_FOLDER) if second else "")
 
-    def _outside(self, path, what: str) -> str:
+    def _outside(self, path, what: str, missing: str) -> str:
         """The words for a path that is not allowed, "" for one that is."""
         if path is None or isinstance(path, int):  # an open file was checked when it was opened
             return ""
-        spot = _clean(os.fsdecode(path))
+        path = os.fsdecode(path)
+        spot = _clean(path)
         allowed = self._reads if what in (_READ, _LIST) else [self._home]
         if spot in self._devices or any(
             spot == folder or spot.startswith(folder.rstrip(os.sep) + os.sep) for folder in allowed
         ):
             return ""
-        if what in (_READ, _LIST) and _is_missing(path):
-            return ""  # the system says "no such file" by itself, which many programs handle
+        if (self._trust_relative or os.path.isabs(path)) and _is_missing(path, missing):
+            return ""
         name = " ".join(os.path.basename(spot).split())[:100]  # its name only, never its folder
         return f"{what} outside the test folder ({name})"
 
@@ -502,7 +524,7 @@ def start(root: str, extra, megabytes: int) -> tuple[dict, Blocked]:
         os.chmod = _through_the_open_file("os.chmod", os.chmod)
         os.utime = _through_the_open_file("os.utime", os.utime)
     blocked = Blocked(root)
-    watch = Watch(root, folders, blocked)
+    watch = Watch(root, folders, blocked, full=bool(state["files"] and state["calls"]))
     close_second_python(watch)
     sys.addaudithook(watch)
     return state, blocked

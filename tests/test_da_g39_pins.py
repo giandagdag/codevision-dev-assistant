@@ -169,6 +169,17 @@ WORKS["a file outside that does not exist"] = (  # found in code review: a commo
     "    open(missing)",
     "with self.assertRaises(FileNotFoundError):",
     "    os.listdir(missing)",
+    "with self.assertRaises(FileNotFoundError):",
+    "    open(missing, 'w')",
+    "with self.assertRaises(FileNotFoundError):",
+    "    os.remove(missing)",
+    "with self.assertRaises(FileNotFoundError):",
+    "    os.rename(missing, 'mine.csv')",
+    "with self.assertRaises(FileNotFoundError):",
+    "    open(os.path.join('..', 'no_such_folder', 'x.csv'))",
+    "import sqlite3",
+    "with self.assertRaises(sqlite3.OperationalError):",
+    "    sqlite3.connect(missing)",
 )
 WORKS["files of the program with common names"] = (
     "for name in ('lock.json', 'blocked.txt'):",
@@ -267,6 +278,47 @@ def test_a_command_line_finds_only_the_modules_next_to_it(path, message):
 
     assert (first.result, last.result) == ("pass", "pass")
     assert (script.result, script.message) == ("fail" if message else "pass", message)
+
+
+SCRIPTS = {
+    "its own output stream": (
+        "import io, sys",
+        "sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')",
+        "print('HELLO')",
+    ),
+    "its own log on the screen": (
+        "import logging, sys",
+        "logging.basicConfig(stream=sys.stdout, format='%(message)s', level=logging.INFO)",
+        "log = logging.getLogger('tool')",
+        "if not log.handlers:",
+        "    log.addHandler(logging.StreamHandler(sys.stdout))",
+        "    log.propagate = False",
+        "log.info('HELLO')",
+    ),
+    "a last line at the end of the program": (
+        "import atexit",
+        "atexit.register(print, 'HELLO')",
+    ),
+    "a thread that nobody waits for": (
+        "import threading, time",
+        "threading.Thread(target=lambda: (time.sleep(0.2), print('HELLO'))).start()",
+    ),
+    "another working folder": (
+        "import os",
+        "print('HELLO' if os.path.isdir('src') else 'WRONG FOLDER')",
+        "os.chdir('src')",
+        "os.environ['MADE_UP'] = '1'",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_two_runs_of_a_script_do_not_touch_each_other(name):
+    """Each run had a process of its own before G39; now they share one."""
+    code = {"src/tool.py": "\n".join(SCRIPTS[name]) + "\n"}
+    text, _found = required.check_file([command_line((), "HELLO", "0")] * 2, code)
+
+    assert [(t.result, t.message) for t in sandbox(text, code).tests] == [("pass", "")] * 2
 
 
 def test_a_required_result_of_a_function():

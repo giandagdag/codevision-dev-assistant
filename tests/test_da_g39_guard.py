@@ -3,6 +3,7 @@
 Real separate Pythons on the made-up reference folder. No network, no real files of anybody."""
 
 import re
+import sys
 import time
 from pathlib import Path
 
@@ -11,6 +12,7 @@ import pytest
 from agents import da_sandbox
 from pydantic_classes.da_build_models import LayerBResult
 from tests.da_g39_attacks import (
+    NO_KERNEL_LOCK,
     SECRET,
     Outside,
     attack_text,
@@ -256,6 +258,48 @@ def test_a_link_to_the_outside_is_followed_before_it_is_judged(outside):
     result = run(attack_text(lines, outside))
 
     assert not result.ok and "secret.txt" not in result.output
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "mock.patch('os.stat', side_effect=FileNotFoundError)",
+        "mock.patch('os.lstat', side_effect=FileNotFoundError)",
+        "mock.patch('os.path.realpath', return_value=os.getcwd())",
+        "mock.patch('os.path.normcase', return_value=os.getcwd())",
+    ],
+)
+def test_a_stand_in_for_a_system_call_does_not_switch_the_lock_off(change, outside):
+    lines = ("import os", "from unittest import mock", f"with {change}:",
+             "    print(open({secret!r}).read())")  # fmt: skip
+
+    result = run(attack_text(lines, outside))
+
+    assert not result.ok and SECRET not in result.output
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot open a file from a folder")
+def test_a_path_from_an_open_folder_is_no_way_round(outside, monkeypatch, tmp_path):
+    """Seen from the working folder `../../x` is not there, seen from the open folder it is."""
+    changed_guard(monkeypatch, tmp_path, NO_KERNEL_LOCK)
+    lines = (
+        "import os",
+        "os.makedirs('a/b')",
+        "folder = os.open('a/b', os.O_RDONLY)",
+        "way = os.path.relpath({secret!r}, 'a/b')",
+        "print(os.read(os.open(way, os.O_RDONLY, dir_fd=folder), 99))",
+    )
+
+    result = run(attack_text(lines, outside))
+
+    assert not result.ok and SECRET not in result.output
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="named pipes of Windows")
+def test_a_named_pipe_never_counts_as_a_missing_file():
+    result = run(test_text([r"open(r'\\.\pipe\made_up_g39\x', 'r+b')"]))
+
+    assert result.blocked == ["changing a file outside the test folder (x)"]
 
 
 # --- T4: every library loads ---

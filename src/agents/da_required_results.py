@@ -124,7 +124,7 @@ def check_file(
 ) -> tuple[str, dict[str, tuple[RequiredResult, str]]]:
     """Fix G9 B3: a small unittest file that runs each function pair once, and a map of test
     method -> (pair, code path). A failure message says what the code really did. A command-line
-    pair runs the script as a child process of this test (F3)."""
+    pair runs the script as a program of its own (F3), see _cli_method."""
     methods, found = [], {}
     for number, pair in enumerate(pairs):
         if pair.kind == "cli":
@@ -163,11 +163,12 @@ def _script_path(name: str, code: dict[str, str]) -> str:
 
 # Goes into the test file. `python tool.py` finds only the modules next to tool.py, and it starts
 # with none of them loaded. So the folders of the sandbox leave the import path while the script
-# runs, and the modules that came from them are put aside.
+# runs, and the modules that came from them are put aside. The other things that a process of its
+# own would give each run (output, log, folder, environment, last steps) are put back after it.
 RUN_SCRIPT = """
 
 def run_script(path, args):
-    import contextlib, io, os, runpy, sys, traceback
+    import atexit, contextlib, io, logging, os, runpy, sys, threading, traceback
     here = os.path.realpath(os.getcwd())
     folders = {here, os.path.join(here, 'src')}
     own = [p for p in sys.path if os.path.realpath(p or '.') in folders]
@@ -182,28 +183,66 @@ def run_script(path, args):
                 found[name] = module
         return found
 
-    raw, code, argv, search = io.BytesIO(), 0, sys.argv, list(sys.path)
+    class Kept(io.BytesIO):  # what was printed stays, also when the script closes its own stream
+        def close(self):
+            pass
+
+    def run():
+        try:
+            runpy.run_path(path, run_name='__main__')
+        except SystemExit as stop:
+            code = stop.code or 0
+            return code if isinstance(code, int) else 1  # sys.exit('text') ends with code 1
+        except Exception:
+            traceback.print_exc()
+            return 1
+        return 0
+
+    def at_exit(work, *args, **named):
+        last_steps.append((work, args, named))
+        return work
+
+    def end():  # what Python does when a program ends: threads, last steps, the rest of the output
+        for thread in threading.enumerate():
+            if thread not in threads and not thread.daemon:
+                thread.join()
+        while last_steps:
+            work, args, named = last_steps.pop()
+            try:
+                work(*args, **named)
+            except Exception:
+                traceback.print_exc()
+        try:
+            sys.stdout.flush()
+        except (AttributeError, OSError, ValueError):
+            pass  # the script closed it
+
+    raw, last_steps, threads = Kept(), [], threading.enumerate()
     printed = io.TextIOWrapper(raw, encoding='utf-8', write_through=True)
+    root, loggers = logging.root, logging.root.manager
+    before = (sys.argv, sys.__stdout__, atexit.register, os.getcwd(), dict(os.environ),
+              list(sys.path), root.handlers, root.level, loggers.loggerDict, loggers.disable)
     aside = from_the_sandbox()
     for name in aside:
         del sys.modules[name]
-    sys.argv = [path, *args]
-    sys.path[:] = [os.path.abspath(os.path.dirname(path)), *(p for p in search if p not in own)]
+    sys.argv, sys.__stdout__, atexit.register = [path, *args], printed, at_exit
+    sys.path[:] = [os.path.abspath(os.path.dirname(path)), *(p for p in sys.path if p not in own)]
+    root.handlers, loggers.loggerDict, loggers.disable = [], {}, 0
+    root.setLevel(logging.WARNING)
     try:
         with contextlib.redirect_stdout(printed):
-            runpy.run_path(path, run_name='__main__')
-    except SystemExit as stop:
-        code = stop.code or 0
-        if not isinstance(code, int):  # sys.exit('text') ends with code 1
-            code = 1
-    except Exception:
-        traceback.print_exc()
-        code = 1
+            code = run()
+            end()
     finally:
         for name in from_the_sandbox():
             del sys.modules[name]
         sys.modules.update(aside)
-        sys.argv, sys.path[:] = argv, search
+        (sys.argv, sys.__stdout__, atexit.register, folder, environ,
+         sys.path[:], root.handlers, level, loggers.loggerDict, loggers.disable) = before
+        root.setLevel(level)
+        os.chdir(folder)
+        os.environ.clear()
+        os.environ.update(environ)
     return raw.getvalue().decode('utf-8', 'replace'), code
 """
 
