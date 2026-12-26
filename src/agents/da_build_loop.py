@@ -923,7 +923,7 @@ class _Run:
         if not failing:
             return []
         result = judge_code_tests(self.client("tester"), self.context, code, text, failing)
-        if result.kind in ("unreachable", "too_big"):
+        if result.kind in agent.PAUSE_KINDS:
             raise _Paused("interrupted", result.message)
         verdicts = result.value or {}
         return [
@@ -950,7 +950,7 @@ class _Run:
         line = self._line("Tester writes code tests from the finished code", "running")
         code = {path: item.text for path, item in self.inp.code.items()}
         result = write_code_tests(self.client("tester"), self.context, contract, code)
-        if result.kind in ("unreachable", "too_big"):
+        if result.kind in agent.PAUSE_KINDS:
             raise _Paused("interrupted", result.message)
         ran: LayerBResult | None = None
         dropped: list[str] = []
@@ -1087,7 +1087,7 @@ class _Run:
         result = agent.write_code(
             self.client("generator"), self.context, prompt, action, contract
         )
-        if result.kind in ("unreachable", "too_big"):
+        if result.kind in agent.PAUSE_KINDS:
             raise _Paused(
                 "interrupted",
                 f"{result.message} ({path})" if result.kind == "too_big" else result.message,
@@ -1673,12 +1673,11 @@ class _Run:
         outcome = tester_agent.ReviewOutcome(model=getattr(client, "model", ""))
         if not check_one_failed:  # no need to ask the AI when the build ends anyway
             outcome = tester_agent.review_code(client, data, self.request_id)
-            if outcome.kind in ("unreachable", "too_big"):
-                reason = (
-                    "the change is too big for the Tester to review in one go."
-                    if outcome.kind == "too_big"
-                    else "the AI did not answer."
-                )
+            if outcome.kind in agent.PAUSE_KINDS:
+                reason = {
+                    "too_big": "the change is too big for the Tester to review in one go.",
+                    "unreachable": "the AI did not answer.",
+                }.get(outcome.kind, outcome.message)
                 raise _Paused("interrupted", f"{TESTER_PAUSE}: {reason}")
         capped: list = []
         ai_findings = (

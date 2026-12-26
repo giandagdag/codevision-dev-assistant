@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from agents import da_build_agent as build_agent
 from agents.da_approach_agent import load_json
+from agents.da_cut_reply import CUT_NOTE, CUT_PROBLEM, Tries
 from agents.da_llm_client import ContextTooLargeError, LLMClient, LLMClientError
 from agents.da_rejected_reply_log import write_rejected_reply
 from agents.da_tester_review import (
@@ -46,8 +47,8 @@ STEP = "tester_review"
 class ReviewOutcome:
     """The checked result of the whole AI side of one review."""
 
-    # "" when the findings can be used; else "unable" (unusable twice), "unreachable" (no answer)
-    # or "too_big" (not even one file fits).
+    # "" when the findings can be used; else "unable" (unusable twice), "unreachable" (no answer),
+    # "too_big" (not even one file fits) or "cut" (cut off at its length limit).
     kind: str = ""
     message: str = ""
     findings: list[ReplyFinding] = field(default_factory=list)
@@ -94,10 +95,11 @@ def _ask(client, prompt: str, data: ReviewInput, request_id: str, outcome: Revie
     """One call with retries. On success, adds its findings to the outcome and returns the reply.
     Otherwise sets outcome.kind and returns None."""
     sent, problems = prompt, []
-    for attempt in range(1, data.policy.tester_max_attempts + 1):
+    tries = Tries(client, STEP, data.policy.tester_max_attempts)
+    while tries.again():
         outcome.attempts += 1
         try:
-            reply = client.complete(sent)
+            reply = tries.complete(sent)
         except ContextTooLargeError as error:
             logger.warning("Tester review: the AI said the prompt is too big (%s).", error)
             outcome.kind, outcome.message = "too_big", TOO_BIG_FOR_TESTER
@@ -108,15 +110,20 @@ def _ask(client, prompt: str, data: ReviewInput, request_id: str, outcome: Revie
             return None
         outcome.model = reply.model or outcome.model
         parsed, problems = _check_reply(reply.text)
-        if parsed is not None:
+        if tries.accept(reply, parsed is not None):
             outcome.calls += 1
             outcome.prompt_chars += len(prompt)
             outcome.findings += parsed.findings
             return parsed
+        if tries.was_cut:
+            problems = [CUT_PROBLEM]
         write_rejected_reply(
-            request_id, attempt, reply.provider, reply.model, problems, reply.text, step=STEP
+            request_id, tries.number, reply.provider, reply.model, problems, reply.text, step=STEP
         )
-        sent = prompt + _retry_note(problems)
+        sent = prompt + (CUT_NOTE if tries.was_cut else _retry_note(problems))
+    if tries.was_cut:
+        outcome.kind, outcome.message = "cut", tries.message
+        return None
     outcome.kind = "unable"
     outcome.message = "The Tester's reply could not be used."
     return None

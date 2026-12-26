@@ -103,10 +103,11 @@ class Tries:
 
     def accept(self, reply: LLMReply, usable: bool) -> bool:
         """True when the reply may be used. `usable` = it passed the caller's own checks."""
-        if reply.cut:
+        cut = getattr(reply, "cut", False)  # small test clients have no such field
+        if cut:
             self._log(reply)
             usable = usable and not self.code and json_is_whole(reply.text)
-        self.was_cut = reply.cut and not usable
+        self.was_cut = cut and not usable
         if self.was_cut:
             self.cuts += 1
             self.client = longer(self.client)

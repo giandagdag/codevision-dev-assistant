@@ -229,7 +229,7 @@ def write_code_tests(
             return None, [NO_CODE_NOTE]
         return code, find_code_test_problems(code, contract, context.policy)
 
-    return _ask(client, prompt, check, context, "build_code_tests", RETRY_EXAMPLE)
+    return _ask(client, prompt, check, context, "build_code_tests", RETRY_EXAMPLE, code=True)
 
 
 # --- the fake provider (E13) ---

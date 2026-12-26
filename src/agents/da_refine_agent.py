@@ -27,6 +27,7 @@ from agents.da_build_checks import (
     case_ids_from_method,
     prompt_too_big,
 )
+from agents.da_cut_reply import CUT_NOTE, CUT_PROBLEM, Tries
 from agents.da_guidance import guidance_block
 from agents.da_llm_client import ContextTooLargeError, LLMClient, LLMClientError
 from agents.da_refine_checks import check_lane_suggestion
@@ -241,6 +242,7 @@ def explain_lanes(client: LLMClient, context: RefineContext, feedback: str, lane
         "refine_explain",
         context.policy.refine_lane_max_attempts,
         context.policy.build_max_prompt_chars,
+        code=True,
     )
 
 
@@ -278,6 +280,7 @@ def describe_bug(
         "refine_describe",
         context.policy.refine_lane_max_attempts,
         context.policy.build_max_prompt_chars,
+        code=True,
     )
 
 
@@ -346,6 +349,7 @@ def write_repro_test(
         "refine_repro",
         policy.refine_repro_max_attempts,
         policy.tester_max_prompt_chars,
+        code=True,
     )
 
 
@@ -433,15 +437,21 @@ def _errors(error: ValidationError) -> list[str]:
     return describe_validation_error(error)
 
 
-def _ask(client, prompt, check, request_id: str, step: str, attempts: int, limit: int) -> AIResult:
+def _ask(
+    client, prompt, check, request_id: str, step: str, attempts: int, limit: int,
+    code: bool = False,
+) -> AIResult:  # fmt: skip
     """Ask, check, retry with a note (`attempts` calls in all). Never raises for a bad reply or an
-    AI that does not answer: the result says why."""
+    AI that does not answer: the result says why. `code=True` for a reply that is code or plain
+    text: a cut one is never used (G40 D2). The others reply with JSON."""
     if prompt_too_big(prompt, limit):
         return AIResult(None, kind="too_big", message=TOO_BIG_MESSAGE)
     sent, provider, model, problems = prompt, "", "", []
-    for attempt in range(1, attempts + 1):
+    tries = Tries(client, step, attempts, code)
+    while tries.again():
+        attempt = tries.number
         try:
-            reply = client.complete(sent)
+            reply = tries.complete(sent)
         except ContextTooLargeError as error:
             logger.warning("Refine call %s: the AI said the prompt is too big (%s).", step, error)
             return AIResult(None, provider, model, attempt, "too_big", TOO_BIG_MESSAGE)
@@ -450,11 +460,15 @@ def _ask(client, prompt, check, request_id: str, step: str, attempts: int, limit
             return AIResult(None, provider, model, attempt, "unreachable", str(error))
         provider, model = reply.provider, reply.model
         value, problems = check(reply.text)
-        if value is not None and not problems:
+        if tries.accept(reply, value is not None and not problems):
             return AIResult(value, provider, model, attempt)
+        if tries.was_cut:
+            problems = [CUT_PROBLEM]
         write_rejected_reply(request_id, attempt, provider, model, problems, reply.text, step=step)
-        sent = prompt + _retry_note(problems)
-    return AIResult(None, provider, model, attempts, "bad_reply", problems=problems)
+        sent = prompt + (CUT_NOTE if tries.was_cut else _retry_note(problems))
+    if tries.was_cut:
+        return AIResult(None, provider, model, tries.number, "cut", tries.message, problems)
+    return AIResult(None, provider, model, tries.number, "bad_reply", problems=problems)
 
 
 def _retry_note(problems: list[str]) -> str:
