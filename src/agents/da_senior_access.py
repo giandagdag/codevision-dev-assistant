@@ -47,8 +47,8 @@ def is_inbox_admin(settings: Settings, user_id: str) -> bool:
 
 
 def can_open_inbox(settings: Settings, user_id: str) -> bool:
-    """Fix G29 (A-7): the Inbox is for Admins only. In a signed-in page request the role from
-    sign-in decides (W-2: removing an Admin from the file takes effect at their next sign-in).
+    """Fix G29 (A-7): the Inbox is for Admins only. In a signed-in page request the role of
+    the session decides (fix G40: the guard takes it away at the next click of a removed Admin).
     With no request (tests, background code) the Admin list answers for `user_id`."""
     if has_request_context() and not da_current_user.SIGN_IN_OFF_FOR_TESTS:
         user = da_current_user.current_user(settings)

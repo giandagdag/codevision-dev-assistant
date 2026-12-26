@@ -2,7 +2,7 @@
 
 AS400 picture: the job's user profile (`*USER`). The answer comes from the signed Flask session,
 which the sign-in code (`web/da_sign_in.py`) fills at sign-in. Nothing here reads the Admin list on
-a click: the role was worked out once at sign-in (W-2).
+a click: the guard there does, before the click, and takes the role away (fix G40 A3).
 """
 
 from flask import has_request_context, session

@@ -19,7 +19,7 @@ from web.da_sign_in import form_token, safe_next, start_session, token_is_good
 
 NAVY, BLUE, RED_TEXT = "#14284B", "#1F6FE0", "#B42318"
 TOKEN_MESSAGE = "This page timed out. Please try again."
-# Messages for `/login?m=<key>`, set when a session is ended at a page open (W-4).
+# Messages for `/login?m=<key>`, set when a session is ended (W-4, G40 A2).
 LOGIN_MESSAGES = {
     "disabled": "This account is disabled. Ask an Admin.",
     "reset": "Your password was reset by an Admin. Sign in with the temporary password.",

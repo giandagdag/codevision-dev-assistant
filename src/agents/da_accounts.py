@@ -276,7 +276,7 @@ def reject(settings, lan_id, admin, reason, admin_name="", now=None) -> ActionRe
 def disable(settings, lan_id, admin, admin_name="", now=None) -> ActionResult:
     if lan_id.strip().upper() == admin.strip().upper():
         return ActionResult(False, "You cannot disable your own account.")
-    # A disabled account is signed out at its next page open: session_version moves on (W-4).
+    # A disabled account is signed out at its next click: session_version moves on (W-4, G40).
     return _change_active(settings, lan_id, {"status": DISABLED}, admin, admin_name,
                           "account_disabled", "Disabled.", now, bump=True)
 

@@ -135,15 +135,15 @@ def test_w4_reset_password_signs_the_old_session_out(make_settings):
     assert client.get("/").headers["Location"] == "/login?m=reset"
 
 
-def test_a_dash_post_does_not_read_the_account_row(make_settings):
+def test_a_dash_post_reads_the_account_row_too(make_settings):
     settings = make_settings()
     make_account(settings)
     client = make_app(settings).test_client()
     client.get("/_test_sign_in?id=DEV001")
     da_accounts.disable(settings, "DEV001", "ADM001")
 
-    # W-4: the check runs when a page opens, not on every callback.
-    assert client.post("/_dash-update-component").status_code == 200
+    # Fix G40 A1: the check runs on every callback too, not only when a page opens (W-4).
+    assert client.post("/_dash-update-component").status_code == 401
 
 
 def test_form_token_and_next_address(make_settings):

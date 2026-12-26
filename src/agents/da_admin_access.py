@@ -19,3 +19,9 @@ def is_admin(settings: Settings, user_id: str) -> bool:
         return user_id.upper() in admins.lan_ids
     # File missing: DA_ADMIN_IDS; case ignored, because sign-in LAN IDs are always in capitals.
     return user_id.upper() in (admin.strip().upper() for admin in settings.admin_ids)
+
+
+def lost_admin_role(settings: Settings, lan_id: str) -> bool:
+    """Fix G40 A3: True when a signed-in Admin is no longer on the list. While the list cannot be
+    read, nobody loses the role."""
+    return not load_admin_list(settings).error and not is_admin(settings, lan_id)

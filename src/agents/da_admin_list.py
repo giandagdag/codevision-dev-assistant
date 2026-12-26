@@ -1,7 +1,7 @@
 """The Admin list file `da_admins.json` (fix G29, Z-1).
 
-AS400 comparison: a small authority list kept next to the database. It is read when someone signs
-in, when the senior dropdown opens and when the Users tab draws, never on every click.
+AS400 comparison: a small authority list kept next to the database. Since fix G40 every click of an
+Admin asks it, so the file is read again only when its time or size changed.
 
 Shape: [{"lan_id": "GDAG01", "name": "Gian Dagdag"}]. A bad file gives an empty list, one log line
 and an error text for the Users tab. A missing file falls back to DA_ADMIN_IDS (names = LAN IDs).
@@ -9,6 +9,7 @@ and an error text for the Users tab. A missing file falls back to DA_ADMIN_IDS (
 
 import json
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from configs.da_config import Settings
 from da_logging import get_logger
 
 ADMINS_FILE_NAME = "da_admins.json"
+SETTLE_NS = 2_000_000_000  # 2 seconds
 LAN_ID_PATTERN = re.compile(r"[A-Za-z0-9]{6}")
 
 
@@ -38,16 +40,42 @@ def admins_file_path(settings: Settings) -> Path:
     return settings.admins_file or settings.db_path.parent / ADMINS_FILE_NAME
 
 
+# Fix G40 A4: the last answer for each file, with the file's (time, size) when it was read.
+_kept: dict[Path, tuple[tuple[int, int] | None, AdminList]] = {}
+
+
 def load_admin_list(settings: Settings) -> AdminList:
     path = admins_file_path(settings)
-    if not path.exists():
+    try:
+        found = path.stat()
+        # A file saved a moment ago can be saved again within the same tick of its clock, and then
+        # it would look unchanged. So its answer is not kept yet.
+        settled = time.time_ns() - found.st_mtime_ns > SETTLE_NS
+        stamp = (found.st_mtime_ns, found.st_size) if settled else None
+        kept = _kept.get(path) if stamp else None
+        if kept and kept[0] == stamp:
+            return kept[1]
+        people = _parse(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, NotADirectoryError):
+        _kept.pop(path, None)
         people = tuple((i.strip().upper(), i.strip().upper()) for i in settings.admin_ids if i)
         return AdminList(people=people)
-    try:
-        return AdminList(people=_parse(path.read_text(encoding="utf-8")), from_file=True)
-    except (ValueError, OSError) as error:
+    except ValueError as error:
+        return _unreadable(path, stamp, error)
+    except OSError as error:  # no stamp: a repaired permission does not change the file's time
+        return _unreadable(path, None, error)
+    _kept[path] = (stamp, AdminList(people=people, from_file=True))
+    return _kept[path][1]
+
+
+def _unreadable(path: Path, stamp: tuple[int, int] | None, error: Exception) -> AdminList:
+    """An empty list with the reason. One log line for each new reason, not one per click."""
+    result = AdminList(error=str(error), from_file=True)
+    kept = _kept.get(path)
+    if kept is None or kept[1] != result:
         get_logger("da_admin_list").warning("The Admin list file could not be read: %s", error)
-        return AdminList(error=str(error), from_file=True)
+    _kept[path] = (stamp, result)
+    return result
 
 
 def is_on_admin_list(settings: Settings, lan_id: str) -> bool:
