@@ -20,7 +20,7 @@ Three steps, commit subjects "G43 step N". The PR goes into `main`; the chief me
 
 The smoke check file is slower today than the 240 seconds of the spec. After the change it still runs the smoke check 5 times (one shared, one in the database test, two in the "twice" test, one in the "whatever the provider" test), so about 120 seconds are expected.
 
-## Open question for Gian: WAITING #240
+## Question for Gian, #240: ANSWERED, option A as corrected (28 Dec)
 
 Criterion G43-6 says only `tests/` and `specs/` change. The house rules ask for a new "Current phase" line in `CLAUDE.md` as the first plan step. Both cannot be true.
 - A (recommended): only the Current phase lines of `CLAUDE.md` change (G43 in progress, G44 merged), as the one exception to G43-6.
@@ -118,7 +118,12 @@ After steps 1 and 2: the tests of the step, `ruff check .`, the smoke check, com
 
 **Code review round 1, on be12ae1: PASS, 0 Must fix, 0 Should fix, 2 FYI.** No round 2.
 - FYI: one green GitHub run is weak proof that the browser crash is gone. The runs of the later pushes and of the PR are read before the merge.
-- FYI: #240 has no answer yet. It stays visible in the PR.
+- FYI: #240 had no answer at that time. See the next part.
 
-No second full run: no test and no source file changed after run 1.
+**Answer of #240 (28 Dec): option A as corrected.** Only the three Current phase lines of `CLAUDE.md` changed: G43 in progress, G44 and G42 merged, G41 removed (at most 2 merged fixes). `APP_VERSION` stays "G44". This is the one allowed exception to G43-6.
+- `pytest tests/ops tests/test_da_g41_set.py`, which holds every test file that names `CLAUDE.md`: 905 passed.
+- `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+- This change came after code review round 1, so the reviewer has not seen it.
+
+No second full run on the laptop: no test and no source file changed after run 1. GitHub runs the whole suite on this push.
 
