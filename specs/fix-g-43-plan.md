@@ -116,3 +116,9 @@ After steps 1 and 2: the tests of the step, `ruff check .`, the smoke check, com
 
 **G43-6:** `git diff --stat origin/main...HEAD` lists three files in `specs/` and three in `tests/`, nothing else.
 
+**Code review round 1, on be12ae1: PASS, 0 Must fix, 0 Should fix, 2 FYI.** No round 2.
+- FYI: one green GitHub run is weak proof that the browser crash is gone. The runs of the later pushes and of the PR are read before the merge.
+- FYI: #240 has no answer yet. It stays visible in the PR.
+
+No second full run: no test and no source file changed after run 1.
+
