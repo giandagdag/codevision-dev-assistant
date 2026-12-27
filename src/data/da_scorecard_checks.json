@@ -1,0 +1,714 @@
+{
+  "checks_number": 1,
+  "programs": [
+    {
+      "number": 1,
+      "file": "src/agents/cobol_lister.py",
+      "function": "list_program",
+      "cases": [
+        {
+          "name": "A loan inquiry program with something in all four lists",
+          "negative": false,
+          "input": {"lines": [
+            "000100 IDENTIFICATION DIVISION.",
+            "000200 PROGRAM-ID. LNINQ01.",
+            "000300 ENVIRONMENT DIVISION.",
+            "000400 INPUT-OUTPUT SECTION.",
+            "000500 FILE-CONTROL.",
+            "000600     SELECT LOAN-MASTER ASSIGN TO LOANMST",
+            "000700         ORGANIZATION IS INDEXED",
+            "000800         ACCESS MODE IS RANDOM",
+            "000900         RECORD KEY IS LM-LOAN-NO",
+            "001000         FILE STATUS IS WS-FILE-STATUS.",
+            "001100     SELECT LOAN-PRINT ASSIGN TO PRTLOAN.",
+            "001200 DATA DIVISION.",
+            "001300 FILE SECTION.",
+            "001400 FD  LOAN-MASTER.",
+            "001500     COPY LOANREC.",
+            "001600 FD  LOAN-PRINT.",
+            "001700 01  PRINT-LINE              PIC X(132).",
+            "001800 WORKING-STORAGE SECTION.",
+            "001900 01  WS-FILE-STATUS          PIC XX.",
+            "002000     COPY LNWORK.",
+            "002100 PROCEDURE DIVISION.",
+            "002200 MAIN-PARA.",
+            "002300     OPEN INPUT LOAN-MASTER",
+            "002400          OUTPUT LOAN-PRINT.",
+            "002500     ACCEPT LM-LOAN-NO.",
+            "002600     PERFORM READ-LOAN.",
+            "002700     CALL 'LNCALC01' USING LM-LOAN-NO.",
+            "002800     CLOSE LOAN-MASTER LOAN-PRINT.",
+            "002900     STOP RUN.",
+            "003000 READ-LOAN.",
+            "003100     READ LOAN-MASTER",
+            "003200         INVALID KEY",
+            "003300             DISPLAY 'LOAN NOT FOUND'",
+            "003400     END-READ."
+          ]},
+          "expected": {
+            "paragraphs": ["MAIN-PARA", "READ-LOAN"],
+            "called_programs": ["LNCALC01"],
+            "files": ["LOAN-MASTER", "LOAN-PRINT"],
+            "copybooks": ["LOANREC", "LNWORK"]
+          }
+        },
+        {
+          "name": "Names in comment lines and inside quotes do not count",
+          "negative": false,
+          "input": {"lines": [
+            "000100 IDENTIFICATION DIVISION.",
+            "000200 PROGRAM-ID. LNFEE03.",
+            "000300* COPY LNOLDREC.",
+            "000400 DATA DIVISION.",
+            "000500 WORKING-STORAGE SECTION.",
+            "000600 01  WS-FEE                  PIC 9(5)V99.",
+            "000700 PROCEDURE DIVISION.",
+            "000800 START-FEE.",
+            "000900* CALL 'LNOLD01' USING WS-FEE.",
+            "001000     DISPLAY 'PLEASE CALL LNHELPDESK OR COPY LNFORM'.",
+            "001100     CALL 'LNFEE04' USING WS-FEE.",
+            "001200     GOBACK.",
+            "001300*OLD-FEE.",
+            "001400/NEW-PAGE."
+          ]},
+          "expected": {
+            "paragraphs": ["START-FEE"],
+            "called_programs": ["LNFEE04"],
+            "files": [],
+            "copybooks": []
+          }
+        },
+        {
+          "name": "A CALL over two lines, and a CALL of a variable",
+          "negative": false,
+          "input": {"lines": [
+            "000100 IDENTIFICATION DIVISION.",
+            "000200 PROGRAM-ID. LNPOST00.",
+            "000300 DATA DIVISION.",
+            "000400 WORKING-STORAGE SECTION.",
+            "000500 01  WS-NEXT-PGM             PIC X(10).",
+            "000600 01  WS-AMOUNT               PIC 9(7)V99.",
+            "000700 PROCEDURE DIVISION.",
+            "000800 POST-PARA.",
+            "000900     CALL",
+            "001000         \"LNPOST01\" USING WS-AMOUNT",
+            "001100     END-CALL.",
+            "001200     MOVE 'LNPOST02' TO WS-NEXT-PGM.",
+            "001300     CALL WS-NEXT-PGM USING WS-AMOUNT.",
+            "001400     GOBACK."
+          ]},
+          "expected": {
+            "paragraphs": ["POST-PARA"],
+            "called_programs": ["LNPOST01", "WS-NEXT-PGM (dynamic)"],
+            "files": [],
+            "copybooks": []
+          }
+        },
+        {
+          "name": "A program that is called twice is there once, and a copybook from a library",
+          "negative": false,
+          "input": {"lines": [
+            "000100 IDENTIFICATION DIVISION.",
+            "000200 PROGRAM-ID. LNRPT07.",
+            "000300 DATA DIVISION.",
+            "000400 WORKING-STORAGE SECTION.",
+            "000500     COPY LNPARM OF LNCPYLIB.",
+            "000600 PROCEDURE DIVISION.",
+            "000700 FIRST-PARA.",
+            "000800     CALL 'LNPRT08'.",
+            "000900     CALL 'LNEND09'.",
+            "001000 LAST-PARA.",
+            "001100     CALL 'LNPRT08'.",
+            "001200     GOBACK."
+          ]},
+          "expected": {
+            "paragraphs": ["FIRST-PARA", "LAST-PARA"],
+            "called_programs": ["LNPRT08", "LNEND09"],
+            "files": [],
+            "copybooks": ["LNPARM"]
+          }
+        },
+        {
+          "name": "Small letters, and a section that is not a paragraph",
+          "negative": false,
+          "input": {"lines": [
+            "000100 identification division.",
+            "000200 program-id. lnrate05.",
+            "000300 procedure division.",
+            "000400 rate-work section.",
+            "000500 rate-start.",
+            "000600     perform rate-check.",
+            "000700     goback.",
+            "000800 rate-check.",
+            "000900     call 'lnrate06'."
+          ]},
+          "expected": {
+            "paragraphs": ["RATE-START", "RATE-CHECK"],
+            "called_programs": ["LNRATE06"],
+            "files": [],
+            "copybooks": []
+          }
+        },
+        {
+          "name": "An empty text",
+          "negative": true,
+          "input": {"lines": []},
+          "expected": {"error": true}
+        },
+        {
+          "name": "A CL program, not COBOL",
+          "negative": true,
+          "input": {"lines": [
+            "PGM",
+            "DCL VAR(&LOANNO) TYPE(*CHAR) LEN(10)",
+            "CALL PGM(LNINQ01) PARM(&LOANNO)",
+            "ENDPGM"
+          ]},
+          "expected": {"error": true}
+        }
+      ]
+    },
+    {
+      "number": 4,
+      "file": "src/agents/word_spec_converter.py",
+      "function": "convert_spec",
+      "cases": [
+        {
+          "name": "Headings of two levels, text, a bullet list, a numbered list and a table",
+          "negative": false,
+          "input": {"parts": [
+            {"heading": 1, "text": "Loan renewal"},
+            {"text": ["The branch renews a loan ", "before it ends."]},
+            {"heading": 2, "text": "What the user sees"},
+            {"bullet": "The loan number"},
+            {"bullet": "The new end date"},
+            {"heading": 2, "text": "The renewal steps"},
+            {"number": "Open the loan"},
+            {"number": "Change the end date"},
+            {"number": "Print the renewal letter"},
+            {"heading": 1, "text": "Renewal fields"},
+            {"table": [["Field", "Length"], ["Loan number", "10"], ["End date", "8"]]}
+          ]},
+          "expected": {"markdown": [
+            "# Loan renewal",
+            "The branch renews a loan before it ends.",
+            "## What the user sees",
+            "- The loan number",
+            "- The new end date",
+            "## The renewal steps",
+            "1. Open the loan",
+            "2. Change the end date",
+            "3. Print the renewal letter",
+            "# Renewal fields",
+            "| Field | Length |",
+            "| --- | --- |",
+            "| Loan number | 10 |",
+            "| End date | 8 |"
+          ]}
+        },
+        {
+          "name": "A cell that covers two columns has its text in both",
+          "negative": false,
+          "input": {"parts": [
+            {"heading": 3, "text": "Interest bands"},
+            {"table": [
+              ["Band", "From", "To"],
+              ["Low", "0", "5000"],
+              ["High", {"text": "Ask the credit desk", "columns": 2}]
+            ]}
+          ]},
+          "expected": {"markdown": [
+            "### Interest bands",
+            "| Band | From | To |",
+            "| --- | --- | --- |",
+            "| Low | 0 | 5000 |",
+            "| High | Ask the credit desk | Ask the credit desk |"
+          ]}
+        },
+        {
+          "name": "A picture with a caption, and one without",
+          "negative": false,
+          "input": {"parts": [
+            {"text": ["The renewal screen looks like this."]},
+            {"picture": "Renewal screen with the end date"},
+            {"text": ["The next picture has no caption."]},
+            {"picture": ""}
+          ]},
+          "expected": {"markdown": [
+            "The renewal screen looks like this.",
+            "[Picture: Renewal screen with the end date]",
+            "The next picture has no caption.",
+            "[Picture]"
+          ]}
+        },
+        {
+          "name": "A second numbered list starts again at 1, and an empty paragraph gives nothing",
+          "negative": false,
+          "input": {"parts": [
+            {"number": "Close the old loan"},
+            {"number": "Open the new loan"},
+            {"text": ["Then the back office starts."]},
+            {"text": []},
+            {"number": "Check the collateral"}
+          ]},
+          "expected": {"markdown": [
+            "1. Close the old loan",
+            "2. Open the new loan",
+            "Then the back office starts.",
+            "1. Check the collateral"
+          ]}
+        },
+        {
+          "name": "Bytes that are plain text and not a Word file",
+          "negative": true,
+          "input": {"bytes": "This is a renewal note from a text editor."},
+          "expected": {"starts": "ERROR:"}
+        },
+        {
+          "name": "An empty file",
+          "negative": true,
+          "input": {"bytes": ""},
+          "expected": {"starts": "ERROR:"}
+        },
+        {
+          "name": "An Excel file with the name of a Word file",
+          "negative": true,
+          "input": {"zip": {"xl/workbook.xml": "<workbook/>"}},
+          "expected": {"starts": "ERROR:"}
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "file": "src/agents/controlm_job_lister.py",
+      "function": "list_jobs",
+      "cases": [
+        {
+          "name": "Two jobs, the second one waits for the first one",
+          "negative": false,
+          "input": {"xml": [
+            "<DEFTABLE>",
+            "  <FOLDER FOLDER_NAME=\"LOANS-DAILY\">",
+            "    <JOB JOBNAME=\"LNEXTRACT\" TIMEFROM=\"0130\"/>",
+            "    <JOB JOBNAME=\"LNREPORT\" TIMEFROM=\"0245\">",
+            "      <INCOND NAME=\"LNEXTRACT\"/>",
+            "    </JOB>",
+            "  </FOLDER>",
+            "</DEFTABLE>"
+          ]},
+          "expected": {"markdown": [
+            "## LNEXTRACT",
+            "- Schedule: 01:30",
+            "- Depends on: None",
+            "## LNREPORT",
+            "- Schedule: 02:45",
+            "- Depends on: LNEXTRACT"
+          ]}
+        },
+        {
+          "name": "A job that waits for two jobs",
+          "negative": false,
+          "input": {"xml": [
+            "<DEFTABLE>",
+            "  <FOLDER FOLDER_NAME=\"LOANS-MONTHEND\">",
+            "    <JOB JOBNAME=\"LNMONTHEND\" TIMEFROM=\"2315\">",
+            "      <INCOND NAME=\"LNINTEREST\"/>",
+            "      <INCOND NAME=\"LNCHARGES\"/>",
+            "    </JOB>",
+            "  </FOLDER>",
+            "</DEFTABLE>"
+          ]},
+          "expected": {"markdown": [
+            "## LNMONTHEND",
+            "- Schedule: 23:15",
+            "- Depends on: LNINTEREST, LNCHARGES"
+          ]}
+        },
+        {
+          "name": "A job with no schedule",
+          "negative": false,
+          "input": {"xml": [
+            "<DEFTABLE>",
+            "  <FOLDER FOLDER_NAME=\"LOANS-ADHOC\">",
+            "    <JOB JOBNAME=\"LNREPAIR\">",
+            "      <INCOND NAME=\"LNBACKUP\"/>",
+            "    </JOB>",
+            "  </FOLDER>",
+            "</DEFTABLE>"
+          ]},
+          "expected": {"markdown": [
+            "## LNREPAIR",
+            "- Schedule: Not scheduled",
+            "- Depends on: LNBACKUP"
+          ]}
+        },
+        {
+          "name": "Jobs in a folder inside a folder, in the order of the XML",
+          "negative": false,
+          "input": {"xml": [
+            "<DEFTABLE>",
+            "  <SMART_FOLDER FOLDER_NAME=\"LOANS-ALL\">",
+            "    <JOB JOBNAME=\"LNZERO\" TIMEFROM=\"0005\"/>",
+            "    <SUB_FOLDER FOLDER_NAME=\"LOANS-PRINT\">",
+            "      <JOB JOBNAME=\"LNLETTERS\"/>",
+            "    </SUB_FOLDER>",
+            "    <JOB JOBNAME=\"LNARCHIVE\" TIMEFROM=\"0600\"/>",
+            "  </SMART_FOLDER>",
+            "</DEFTABLE>"
+          ]},
+          "expected": {"markdown": [
+            "## LNZERO",
+            "- Schedule: 00:05",
+            "- Depends on: None",
+            "## LNLETTERS",
+            "- Schedule: Not scheduled",
+            "- Depends on: None",
+            "## LNARCHIVE",
+            "- Schedule: 06:00",
+            "- Depends on: None"
+          ]}
+        },
+        {
+          "name": "A text that is not XML",
+          "negative": true,
+          "input": {"xml": ["LNEXTRACT runs at half past one"]},
+          "expected": {"starts": "ERROR:"}
+        },
+        {
+          "name": "An XML text that is cut off in the middle",
+          "negative": true,
+          "input": {"xml": ["<DEFTABLE>", "  <FOLDER FOLDER_NAME=\"LOANS-DAILY\">", "    <JOB JOBNAME=\"LNEXTR"]},
+          "expected": {"starts": "ERROR:"}
+        },
+        {
+          "name": "An XML text with no job in it",
+          "negative": true,
+          "input": {"xml": ["<DEFTABLE><FOLDER FOLDER_NAME=\"LOANS-EMPTY\"/></DEFTABLE>"]},
+          "expected": {"starts": "ERROR:"}
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "file": "src/agents/best_match_finder.py",
+      "function": "find_matches",
+      "cases": [
+        {
+          "name": "Seven good pieces give the 5 best ones, the best one first",
+          "negative": false,
+          "input": {"question": "How long is a bridging loan?", "pieces": [
+            {"text": "A bridging loan runs 6 months.", "score": 0.81, "source": "bridging-guide.docx"},
+            {"text": "Bridging loans need two valuations.", "score": 0.64, "source": "valuation-notes.docx"},
+            {"text": "The longest bridging loan is 12 months.", "score": 0.93, "source": "bridging-policy.docx"},
+            {"text": "A bridging loan can be renewed once.", "score": 0.77, "source": "renewal-rules.docx"},
+            {"text": "The fee of a bridging loan is fixed.", "score": 0.58, "source": "fee-table.docx"},
+            {"text": "Bridging loans are for home buyers.", "score": 0.69, "source": "product-list.docx"},
+            {"text": "The branch signs each bridging loan.", "score": 0.55, "source": "branch-manual.docx"}
+          ]},
+          "expected": {
+            "result": {"message": "", "matches": [
+              {"text": "The longest bridging loan is 12 months.", "score": 0.93, "source": "bridging-policy.docx"},
+              {"text": "A bridging loan runs 6 months.", "score": 0.81, "source": "bridging-guide.docx"},
+              {"text": "A bridging loan can be renewed once.", "score": 0.77, "source": "renewal-rules.docx"},
+              {"text": "Bridging loans are for home buyers.", "score": 0.69, "source": "product-list.docx"},
+              {"text": "Bridging loans need two valuations.", "score": 0.64, "source": "valuation-notes.docx"}
+            ]},
+            "searches": ["How long is a bridging loan?"]
+          }
+        },
+        {
+          "name": "Two pieces of the same document both count, and a low score does not",
+          "negative": false,
+          "input": {"question": "Who approves a car loan?", "pieces": [
+            {"text": "Car loans above the limit go to the credit desk.", "score": 0.72, "source": "car-loans.docx"},
+            {"text": "The canteen opens at noon.", "score": 0.12, "source": "staff-news.docx"},
+            {"text": "The branch head approves a car loan.", "score": 0.88, "source": "car-loans.docx"}
+          ]},
+          "expected": {
+            "result": {"message": "", "matches": [
+              {"text": "The branch head approves a car loan.", "score": 0.88, "source": "car-loans.docx"},
+              {"text": "Car loans above the limit go to the credit desk.", "score": 0.72, "source": "car-loans.docx"}
+            ]},
+            "searches": ["Who approves a car loan?"]
+          }
+        },
+        {
+          "name": "A score of exactly 0.5 is good, 0.49 is not",
+          "negative": false,
+          "input": {"question": "What is a grace period?", "pieces": [
+            {"text": "Grace periods are listed per product.", "score": 0.49, "source": "grace-old.docx"},
+            {"text": "A grace period is 14 days.", "score": 0.5, "source": "grace-new.docx"}
+          ]},
+          "expected": {
+            "result": {"message": "", "matches": [
+              {"text": "A grace period is 14 days.", "score": 0.5, "source": "grace-new.docx"}
+            ]},
+            "searches": ["What is a grace period?"]
+          }
+        },
+        {
+          "name": "Only pieces with a low score: nothing good was found",
+          "negative": true,
+          "input": {"question": "What is the weather in Oslo?", "pieces": [
+            {"text": "The umbrella stand is at the door.", "score": 0.21, "source": "office-guide.docx"}
+          ]},
+          "expected": {
+            "result": {"message": "Nothing good was found.", "matches": []},
+            "searches": ["What is the weather in Oslo?"]
+          }
+        },
+        {
+          "name": "A question of spaces only: an error, and no search",
+          "negative": true,
+          "input": {"question": "   ", "pieces": [
+            {"text": "This piece must never be shown.", "score": 0.99, "source": "never-shown.docx"}
+          ]},
+          "expected": {
+            "result": {"message": {"starts": "ERROR:"}, "matches": []},
+            "searches": []
+          }
+        },
+        {
+          "name": "The search stops with an error",
+          "negative": true,
+          "input": {"question": "How do I close a loan?", "fails": "the index is being rebuilt"},
+          "expected": {
+            "result": {"message": {"starts": "ERROR:"}, "matches": []},
+            "searches": ["How do I close a loan?"]
+          }
+        }
+      ]
+    },
+    {
+      "number": 7,
+      "file": "src/agents/tool_chooser.py",
+      "function": "choose_tool",
+      "cases": [
+        {
+          "name": "A question about a COBOL program goes to the parser",
+          "negative": false,
+          "input": {
+            "question": "Which paragraphs are in LNINQ09?",
+            "ai": "cobol_parser",
+            "tools": {
+              "search": "Three documents name LNINQ09.",
+              "cobol_parser": "LNINQ09 has MAIN-LINE and END-LINE.",
+              "markdown_writer": "# LNINQ09"
+            }
+          },
+          "expected": {
+            "result": {"tool": "cobol_parser", "answer": "LNINQ09 has MAIN-LINE and END-LINE."},
+            "tools_called": [["cobol_parser", "Which paragraphs are in LNINQ09?"]],
+            "ai_calls": 1
+          }
+        },
+        {
+          "name": "A question about documents goes to the search",
+          "negative": false,
+          "input": {
+            "question": "Where is the overdraft policy written down?",
+            "ai": "search",
+            "tools": {
+              "search": "It is in overdraft-policy.docx.",
+              "cobol_parser": "There is no program in this question.",
+              "markdown_writer": "# Overdraft"
+            }
+          },
+          "expected": {
+            "result": {"tool": "search", "answer": "It is in overdraft-policy.docx."},
+            "tools_called": [["search", "Where is the overdraft policy written down?"]],
+            "ai_calls": 1
+          }
+        },
+        {
+          "name": "The AI answers with capitals, spaces and a full stop",
+          "negative": false,
+          "input": {
+            "question": "Make a table of the three loan types.",
+            "ai": "  Markdown_Writer.\n",
+            "tools": {
+              "search": "Nothing about loan types.",
+              "cobol_parser": "Not a COBOL question.",
+              "markdown_writer": "A table with home, car and study loans."
+            }
+          },
+          "expected": {
+            "result": {"tool": "markdown_writer", "answer": "A table with home, car and study loans."},
+            "tools_called": [["markdown_writer", "Make a table of the three loan types."]],
+            "ai_calls": 1
+          }
+        },
+        {
+          "name": "No tool fits: nothing is called and the three tools are named",
+          "negative": true,
+          "input": {
+            "question": "Can you book a meeting room for Friday?",
+            "ai": "none",
+            "tools": {
+              "search": "Room list from the intranet.",
+              "cobol_parser": "Room is not a program.",
+              "markdown_writer": "# Meeting room"
+            }
+          },
+          "expected": {
+            "result": {
+              "tool": "none",
+              "answer": {"starts": "No tool fits", "has": ["search", "cobol_parser", "markdown_writer"]}
+            },
+            "tools_called": [],
+            "ai_calls": 1
+          }
+        },
+        {
+          "name": "The AI names a tool that does not exist",
+          "negative": true,
+          "input": {
+            "question": "Send the loan letter to the printer.",
+            "ai": "printer_queue",
+            "tools": {
+              "search": "The letter is in the archive.",
+              "cobol_parser": "The printer is not a program.",
+              "markdown_writer": "# Loan letter"
+            }
+          },
+          "expected": {
+            "result": {
+              "tool": "none",
+              "answer": {"starts": "No tool fits", "has": ["search", "cobol_parser", "markdown_writer"]}
+            },
+            "tools_called": [],
+            "ai_calls": 1
+          }
+        },
+        {
+          "name": "The chosen tool fails: its name and the reason, and no other tool",
+          "negative": true,
+          "input": {
+            "question": "Which programs does LNINQ10 call?",
+            "ai": "cobol_parser",
+            "tools": {
+              "search": "LNINQ10 is in two documents.",
+              "cobol_parser": {"fails": "source member LNINQ10 is locked"},
+              "markdown_writer": "# LNINQ10"
+            }
+          },
+          "expected": {
+            "result": {
+              "tool": "cobol_parser",
+              "answer": {"starts": "ERROR:", "has": ["cobol_parser", "source member LNINQ10 is locked"]}
+            },
+            "tools_called": [["cobol_parser", "Which programs does LNINQ10 call?"]],
+            "ai_calls": 1
+          }
+        },
+        {
+          "name": "An empty question: no AI and no tool is called",
+          "negative": true,
+          "input": {
+            "question": "",
+            "ai": "search",
+            "tools": {
+              "search": "An answer to no question.",
+              "cobol_parser": "An empty program.",
+              "markdown_writer": "# Empty"
+            }
+          },
+          "expected": {
+            "result": {"tool": "none", "answer": {"starts": "ERROR:", "has": []}},
+            "tools_called": [],
+            "ai_calls": 0
+          }
+        }
+      ]
+    },
+    {
+      "number": 10,
+      "file": "src/agents/controlm_to_markdown.py",
+      "function": "convert_folder",
+      "cases": [
+        {
+          "name": "One job with no dependency",
+          "negative": false,
+          "input": {"xml": [
+            "<FOLDER>",
+            "  <JOB JOBNAME=\"CDSTART\" TIMEFROM=\"0415\"/>",
+            "</FOLDER>"
+          ]},
+          "expected": {"markdown": [
+            "## CDSTART",
+            "- Schedule: 0415",
+            "- Depends on: None"
+          ]}
+        },
+        {
+          "name": "A job with a dependency looks the same as before",
+          "negative": false,
+          "input": {"xml": [
+            "<FOLDER>",
+            "  <JOB JOBNAME=\"CDPOSTING\" TIMEFROM=\"0520\">",
+            "    <INCOND NAME=\"CDEXTRACT\"/>",
+            "  </JOB>",
+            "</FOLDER>"
+          ]},
+          "expected": {"markdown": [
+            "## CDPOSTING",
+            "- Schedule: 0520",
+            "- Depends on: CDEXTRACT"
+          ]}
+        },
+        {
+          "name": "Jobs with and without a dependency together, in the order of the XML",
+          "negative": false,
+          "input": {"xml": [
+            "<FOLDER>",
+            "  <JOB JOBNAME=\"CDLOAD\" TIMEFROM=\"0610\">",
+            "    <INCOND NAME=\"CDUNLOAD\"/>",
+            "  </JOB>",
+            "  <JOB JOBNAME=\"CDALONE\" TIMEFROM=\"0635\"/>",
+            "  <JOB JOBNAME=\"CDCLOSE\" TIMEFROM=\"0650\">",
+            "    <INCOND NAME=\"CDLOAD\"/>",
+            "  </JOB>",
+            "</FOLDER>"
+          ]},
+          "expected": {"markdown": [
+            "## CDLOAD",
+            "- Schedule: 0610",
+            "- Depends on: CDUNLOAD",
+            "## CDALONE",
+            "- Schedule: 0635",
+            "- Depends on: None",
+            "## CDCLOSE",
+            "- Schedule: 0650",
+            "- Depends on: CDLOAD"
+          ]}
+        },
+        {
+          "name": "A job with no dependency and no schedule",
+          "negative": false,
+          "input": {"xml": [
+            "<FOLDER>",
+            "  <JOB JOBNAME=\"CDMANUAL\"/>",
+            "</FOLDER>"
+          ]},
+          "expected": {"markdown": [
+            "## CDMANUAL",
+            "- Schedule: Not scheduled",
+            "- Depends on: None"
+          ]}
+        },
+        {
+          "name": "A text that is not XML still stops with the same error",
+          "negative": true,
+          "input": {"xml": ["CDSTART runs at a quarter past four"]},
+          "expected": {"raises": "ParseError"}
+        },
+        {
+          "name": "An empty text still stops with the same error",
+          "negative": true,
+          "input": {"xml": []},
+          "expected": {"raises": "ParseError"}
+        }
+      ]
+    }
+  ]
+}

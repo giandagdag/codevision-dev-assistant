@@ -93,7 +93,8 @@ def set_end_line(directory: Path | None, text: str) -> None:
 
 
 def set_fields(directory: Path | None, **fields) -> None:
-    """Fix G41: what only the AI scorecard shows (`item`: the request it is on, `paused`)."""
+    """Fix G41: what only the AI scorecard shows (`item`: the request it is on, `paused`,
+    and from Fix G42 `programs`: how many programs it builds after the tries)."""
     _write(directory, read_status(directory) | fields)
 
 
@@ -176,18 +177,24 @@ def step_title(status: dict) -> str:
 
 
 SCORECARD_MODE = "scorecard"
+BUILDING_STEP = 2  # Fix G42: the tries are done, and the programs are being built
 PAUSED = "Paused: a developer is using the AI"
 
 
 def _scorecard_line(status: dict, now: datetime | None) -> str:
     """Fix G41 D3: "12 of 60 done. Now: number 13, Make the parser better (try 1 of 3)", and after
-    20 also "About 40 min left"."""
-    done = f"{status.get('done', 0)} of {status.get('total', 0)} done"
+    20 also "About 40 min left". Fix G42: a full check adds ", then 6 programs to build", and later
+    says "2 of 6 programs built. Now: number 6, ..."."""
+    unit = "programs built" if status.get("step") == BUILDING_STEP else "done"
+    done = f"{status.get('done', 0)} of {status.get('total', 0)} {unit}"
     if status.get("paused"):
         return f"{PAUSED}. {done}"
     line = f"{done}. Now: {status['item']}" if status.get("item") else done
-    left = time_left(status, now)
-    return line if left is None else f"{line}. About {_duration_text(left)} left"
+    left = time_left(status, now)  # never for the programs: 6 are too few to measure a speed
+    if left is None:
+        return line
+    then = f", then {status['programs']} programs to build" if status.get("programs") else ""
+    return f"{line}. About {_duration_text(left)} left{then}"
 
 
 STAGE_WORDS = {"exact": "exact scan", "ai": "AI check"}

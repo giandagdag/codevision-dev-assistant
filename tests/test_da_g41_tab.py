@@ -115,9 +115,11 @@ def test_d2_with_an_earlier_run(settings, save):
 
 def test_start_and_stop_go_to_the_job(settings, monkeypatch):
     seen = []
-    monkeypatch.setattr(cb, "start_scorecard", lambda s, who: seen.append(who) or (True, "ok"))
+    monkeypatch.setattr(
+        cb, "start_scorecard", lambda s, who, full: seen.append(who) or (True, "ok")
+    )
     assert cb.start_run(settings) == "" and seen == [ADMIN]
-    monkeypatch.setattr(cb, "start_scorecard", lambda s, who: (False, sjob.ALREADY_RUNNING))
+    monkeypatch.setattr(cb, "start_scorecard", lambda s, who, full: (False, sjob.ALREADY_RUNNING))
     assert cb.start_run(settings) == sjob.ALREADY_RUNNING
     assert "Stopping" in cb.stop_run(settings)
     assert da_admin_job.stop_requested(sjob.folder_of(settings))

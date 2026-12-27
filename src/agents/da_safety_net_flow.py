@@ -14,7 +14,7 @@ production library as it is today; a test that fails there is a wrong test, not 
 
 import threading
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 
 from agents.da_build_agent import PAUSE_KINDS, AIResult, get_build_client
@@ -40,6 +40,7 @@ from agents.da_safety_net_checks import (
     proof_split,
 )
 from agents.da_sandbox import run_tests
+from agents.da_scorecard_space import current_space
 from agents.da_understand_checks import developer_message_problem
 from agents.da_workspace_checks import fingerprint
 from configs.da_config import ConfigError, Settings
@@ -92,17 +93,22 @@ def is_safety_net_running(request_id: str) -> bool:
 @contextmanager
 def _one_at_a_time(settings: Settings, request_id: str) -> Iterator[None]:
     """F2: one safety-net write or proof at a time for a request, and it takes a slot of the
-    shared pool (it uses the AI and the sandbox like a build)."""
+    shared pool (it uses the AI and the sandbox like a build).
+
+    Fix G42: a scorecard run has its own database, where a request can have the same number as a
+    developer's. So it gets a key of its own, and it already holds its slot (da_scorecard_build)."""
+    in_scorecard = current_space() is not None
+    key = f"scorecard {request_id}" if in_scorecard else request_id
     with _busy_lock:
-        if request_id in _busy:
+        if key in _busy:
             raise EnhanceError(BUSY_TEXT)
-        _busy.add(request_id)
+        _busy.add(key)
     try:
-        with safety_net_slot(settings, request_id):
+        with nullcontext() if in_scorecard else safety_net_slot(settings, request_id):
             yield
     finally:
         with _busy_lock:
-            _busy.discard(request_id)
+            _busy.discard(key)
 
 
 def sandbox_runner(settings: Settings, request_id: str, policy: Policy) -> ProofRunner:

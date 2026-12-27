@@ -4,19 +4,26 @@ run, its verdict and the fact lines of the tab in, PDF bytes out."""
 from agents.da_evidence_helper import hide_secret
 from agents.da_pdf_writer import PdfReport
 from agents.da_scorecard_scores import (
+    BUILD_COLUMNS,
+    FALSE_READY,
     Verdict,
+    build_row,
+    built_text,
+    compared_with,
     hand_line,
     outcome_word,
     red_numbers,
     request_score,
     total,
 )
-from pydantic_classes.da_scorecard_models import ScorecardRun, TryResult
+from pydantic_classes.da_scorecard_models import BuildResult, ScorecardRun, TryResult
 from web.da_web_components import format_singapore_time
 
 ROW_COLUMNS = [("No.", 5), ("Type", 13), ("Request", 38), ("This run", 18), ("Last run", 9),
                ("Change", 7), ("Questions", 10)]  # fmt: skip
 TRY_COLUMNS = [("No.", 5), ("Try", 5), ("Result", 10), ("Why", 80)]
+BUILD_WIDTHS = (5, 27, 11, 14, 7, 9, 9, 9, 9)
+BUILD_WHY_COLUMNS = [("No.", 5), ("Why", 95)]
 
 
 def pdf_file_name(run: ScorecardRun) -> str:
@@ -29,12 +36,16 @@ def scorecard_pdf(run: ScorecardRun, found: Verdict, facts: list[str]) -> bytes:
     pdf = PdfReport(title)
     pdf.heading(title)
     pdf.paragraph(f"{found.word}. Score: {total(run)} of {run.size}.", bold=True)
+    if run.full:
+        pdf.paragraph(f"Built and correct: {built_text(run)}.", bold=True)
     if found.why:
         pdf.paragraph(found.why)
     if found.earlier:
-        pdf.paragraph(f"Compared with {format_singapore_time(found.earlier.started)}.")
+        pdf.paragraph(compared_with(found))
     for line in facts:
         pdf.paragraph(line)
+    if run.full:
+        _programs(pdf, run, found)
     pdf.heading(f"The {len(run.rows)} requests")
     red = set(red_numbers(run))
     pdf.table(ROW_COLUMNS, [_row(run, found, row, row.number in red) for row in run.rows])
@@ -47,6 +58,22 @@ def scorecard_pdf(run: ScorecardRun, found: Verdict, facts: list[str]) -> bytes:
             TRY_COLUMNS, [[str(t.number), str(t.attempt), outcome_word(t), _why(t)] for t in look]
         )
     return pdf.to_bytes()
+
+
+def _programs(pdf: PdfReport, run: ScorecardRun, found: Verdict) -> None:
+    """Fix G42: the programs of a full check, and why one did not pass."""
+    pdf.heading(f"The {len(run.to_build)} programs")
+    columns = list(zip(BUILD_COLUMNS, BUILD_WIDTHS, strict=True))
+    pdf.table(columns, [build_row(run, found, number) for number in run.to_build])
+    failed = [build for build in run.builds if not build.passed]
+    if failed:
+        pdf.heading("Programs that did not pass")
+        pdf.table(BUILD_WHY_COLUMNS, [[str(b.number), _why_not_built(b)] for b in failed])
+
+
+def _why_not_built(build: BuildResult) -> str:
+    red = f"{FALSE_READY}. " if build.false_ready else ""
+    return hide_secret(f"{red}{build.reason}")
 
 
 def _row(run: ScorecardRun, found: Verdict, row, red: bool) -> list[str]:

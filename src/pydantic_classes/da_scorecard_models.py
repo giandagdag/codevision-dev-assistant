@@ -4,7 +4,7 @@ answers), later the saved results.
 AS400 picture: the record formats of the test case file and of the result file."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -50,6 +50,11 @@ class ScorecardRequest(_Strict):
     must_find: str = ""  # number 20: the file Discover should find
     target: str = ""  # Enhance and Bug: the program that changes
     functions: list[str] = Field(default_factory=list)  # and its functions in scope
+    # Fix G42 E2: the fixed file, function, input and output. Only the 6 that the full check builds
+    # have it, and only the build sees it, so the quick check keeps its texts.
+    contract: list[Annotated[str, Field(min_length=1, max_length=300)]] = Field(
+        default_factory=list
+    )
 
     @model_validator(mode="after")
     def _has_what_its_kind_needs(self):
@@ -140,6 +145,15 @@ class ScorecardRun(_Strict):
     models: dict[str, str] = Field(default_factory=dict)  # role -> name the server reported
     ai_settings: dict[str, str] = Field(default_factory=dict)  # as Admin shows them
     tries: list[TryResult] = Field(default_factory=list)
+    # Fix G42, the full check: the requests that are also built, and what came of them. All three
+    # are empty in a quick check and in a file from before G42.
+    to_build: list[int] = Field(default_factory=list)
+    checks_number: int | None = None  # of our own cases, see ScorecardChecks
+    builds: list[BuildResult] = Field(default_factory=list)
+
+    @property
+    def full(self) -> bool:
+        return bool(self.to_build)
 
     @property
     def size(self) -> int:
@@ -158,6 +172,15 @@ class ScorecardRun(_Strict):
             raise ValueError("The run is marked complete, but not all its tries are there.")
         return self
 
+    @model_validator(mode="after")
+    def _each_program_once(self):
+        made = [build.number for build in self.builds]
+        if len(set(made)) != len(made) or not set(made) <= set(self.to_build):
+            raise ValueError("A program is there twice, or this run did not have to build it.")
+        if self.status == "complete" and len(made) != len(self.to_build):
+            raise ValueError("The run is marked complete, but not all its programs are there.")
+        return self
+
 
 class ScorecardSet(_Strict):
     set_number: int = Field(ge=1)
@@ -168,3 +191,65 @@ class ScorecardSet(_Strict):
         if [r.number for r in self.requests] != list(range(1, len(self.requests) + 1)):
             raise ValueError("The request numbers must run 1, 2, 3 with no gaps.")
         return self
+
+
+# --- Fix G42 E3: our own cases for the 6 programs of the full check ---
+
+
+class CheckCase(_Strict):
+    """One case. What `input` and `expected` hold is different for each program: the harness
+    (agents/da_scorecard_harness.py) knows."""
+
+    name: str = Field(min_length=1)
+    negative: bool
+    input: dict[str, Any]
+    expected: dict[str, Any]
+
+
+class ProgramChecks(_Strict):
+    number: int = Field(ge=1)
+    file: str = Field(pattern=r"^src/.+\.py$")
+    function: str = Field(min_length=1)
+    cases: list[CheckCase] = Field(min_length=5)
+
+
+class ScorecardChecks(_Strict):
+    """The number goes up when a case changes: the 6 are then not compared with older runs."""
+
+    checks_number: int = Field(ge=1)
+    programs: list[ProgramChecks] = Field(min_length=1)
+
+
+class CheckResult(_Strict):
+    """What one of our cases said about a program."""
+
+    name: str
+    negative: bool
+    passed: bool
+    message: str = ""  # what was different, empty when it passed
+
+
+class BuildResult(_Strict):
+    """One of the 6 requests, built once and tested with our own cases (E5)."""
+
+    number: int = Field(ge=1)
+    passed: bool  # all our checks passed, whatever the label of the build is
+    reason: str
+    error: str = ""  # "App error": the short reason, as in TryResult
+    label: str = ""  # what the build itself said, empty when it never got that far
+    ready: bool = False  # the build ended as ready for review, so the Tester was satisfied
+    checks: list[CheckResult] = Field(default_factory=list)
+    rounds: int = 0
+    asked: list[Asked] = Field(default_factory=list)
+    requirement: str = ""
+    seconds: float = 0  # without the wait for a free slot
+    calls: int = 0
+    cut: int = 0
+    unusable: int = 0
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+
+    @property
+    def false_ready(self) -> bool:
+        """"The Tester said ready, but our checks failed": the most important thing to know."""
+        return self.ready and not self.passed and not self.error

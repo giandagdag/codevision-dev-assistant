@@ -9,11 +9,19 @@ import re
 
 from agents.da_advice_reword import MARKER as REWORD_MARKER
 from agents.da_advisor_agent import MARKER as ADVISOR_MARKER
+from agents.da_approach_agent import TASK_MARKERS
+from agents.da_build_agent import CODE_MARKER, CONTRACT_MARKER, TESTS_MARKER
+from agents.da_build_checks import public_items
+from agents.da_code_tests import CODE_TESTS_MARKER, scripted_code_tests_reply
 from agents.da_discover_agent import TASK_MARKER as DISCOVER_MARKER
-from agents.da_enhance_agent import TODAY_MARKER
+from agents.da_enhance_agent import NET_MARKER, TODAY_MARKER, scripted_enhance_reply
 from agents.da_rule_check_agent import MARKER as RULE_CHECK_MARKER
 from agents.da_safety_check import MARKER as SAFETY_MARKER
+from agents.da_scorecard_checks import checks_for
 from agents.da_scorecard_set import load_set
+from agents.da_tester_agent import PLAN_MARKER
+from agents.da_tester_review import REVIEW_MARKER
+from tests.da_scorecard_programs import RIGHT
 from tests.test_da_llm_client_onprem import reply_with
 
 NOTHING_NEW = {"updates": {}, "ambiguities": [], "hint": ""}
@@ -64,6 +72,109 @@ class ScriptedAI:
         if "The developer's opening statement and the answers" not in prompt:
             return NOTHING_NEW  # after a decision: nothing else to change
         return _good_record(number) if good else _bad_record()
+
+
+class ScriptedBuilder(ScriptedAI):
+    """Fix G42: the good AI that also plans, writes and tests the 6 programs. It keeps every prompt.
+
+    `programs` has the text of a program that must be another one than the right one. The other
+    switches make one thing go wrong; a test that needs more changes `_build_reply`."""
+
+    def __init__(self, programs=None, tests_pass=True, model="made-up-model"):
+        super().__init__("good", model)
+        self.programs = RIGHT | (programs or {})
+        self.tests_pass = tests_pass
+        self.number = 0  # the request it works on: not every prompt names it
+        self.prompts: list[str] = []
+
+    def reply(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        self.number = _request_in(prompt) or self.number
+        answer = self._build_reply(prompt)
+        return super().reply(prompt) if answer is None else answer
+
+    def _build_reply(self, prompt: str) -> str | None:
+        """None for a prompt of Understand: the good AI knows those."""
+        lines = set(prompt.splitlines())
+        if DISCOVER_MARKER in lines and self.number != 20:  # the good AI knows what 20 must find
+            return json.dumps({"findings": [], "limitations": []})
+        if lines & set(TASK_MARKERS.values()):
+            return json.dumps(self.plan())
+        if PLAN_MARKER in lines:
+            cases = [
+                {"criterion_id": name, "given": f"the situation of {name}",
+                 "expect": "the result is given back"}
+                for name in dict.fromkeys(re.findall(r'"id": "(AC-\d+)"', prompt))
+            ]  # fmt: skip
+            return json.dumps({"cases": cases})
+        if CONTRACT_MARKER in lines:
+            return json.dumps({"files": [{"path": self.file, "items": self._names()}]})
+        if TESTS_MARKER in lines:
+            return self._tests(prompt)
+        if CODE_MARKER in lines:
+            return self._code(prompt)
+        if CODE_TESTS_MARKER in lines:
+            return scripted_code_tests_reply(prompt, frozenset())
+        if REVIEW_MARKER in lines:
+            return json.dumps({"findings": []})
+        if NET_MARKER in lines:
+            return scripted_enhance_reply(prompt, frozenset())
+        return None
+
+    @property
+    def file(self) -> str:
+        return checks_for(self.number).file
+
+    def plan(self) -> dict:
+        action = "modify" if self.number == 10 else "create"
+        entry = {"path": self.file, "action": action, "purpose": "The program.", "reuses": []}
+        return {"summary": "One program.", "files": [entry], "design_choices": [], "libraries": []}
+
+    def _names(self) -> list[dict]:
+        names = public_items(self.programs[self.number])
+        return [
+            {"name": item.name, "kind": item.kind, "args": item.args, "summary": "As agreed.",
+             "error_contract": "returns a text"}
+            for item in names.values()
+        ]  # fmt: skip
+
+    def _tests(self, prompt: str) -> str:
+        """One test for each case, which only looks whether the function is there. So the Tester is
+        content with a wrong program too."""
+        function = checks_for(self.number).function
+        module = self.file.removeprefix("src/").removesuffix(".py").replace("/", ".")
+        lines = [
+            "import unittest", "", f"from {module} import {function}",
+            "from da_evidence import evidence", "", "", "class Checks(unittest.TestCase):",
+        ]  # fmt: skip
+        for test, criterion in re.findall(r"^- (T-\d+) \((AC-\d+)\): given", prompt, re.MULTILINE):
+            name = f"{test}_{criterion}".lower().replace("-", "")
+            lines += [
+                f"    def test_{name}_is_there(self):",
+                '        """The function is there."""',
+                f'        evidence(self, "there", "the program", True, callable({function}))',
+                f"        self.assertEqual(callable({function}), {self.tests_pass})",
+                "",
+            ]
+        return "\n".join(lines)
+
+    def _code(self, prompt: str) -> str:
+        text = self.programs[self.number]
+        if "Action: modify" not in prompt:
+            return text
+        # The whole function in one edit block, so any changed program can be written with it.
+        start = "def job_part(job):"
+        current = prompt.split("## The current text of this file")[1]
+        find = start + current.split(start)[1].split("\n\n## ")[0]
+        replace = start + text.split(start)[1].split("\n\n\n")[0]
+        return f"<<<<<<< FIND\n{find}\n=======\n{replace}\n>>>>>>> REPLACE\n"
+
+    def _reply(self, prompt: str) -> dict:
+        """The contract is in the last box of the form. A good AI writes it down word for word."""
+        reply, contract = super()._reply(prompt), load_set().requests[self.number - 1].contract
+        if reply.get("updates") and contract and contract[0] in prompt:
+            reply["updates"]["constraints"] = list(contract)
+        return reply
 
 
 _JSON_ADVICE = {
