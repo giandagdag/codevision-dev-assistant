@@ -68,6 +68,12 @@ AGENT_MAX_TURNS = {"chief": 60, "spec-writer": 80, "builder": 400, "status-diges
                    "plan-reviewer": 80, "code-reviewer": 80}
 MAX_WORKER_HOURS = 6  # D-B: a worker running longer than this is stopped by the tick
 LAUNCH_GRACE_SECONDS = 60  # running.json is written just before the pid is known
+# Fix G44: never a second worker while the first one is still alive.
+RUNNER_PID_WAIT = 30  # seconds the runner waits for its own pid in the note before claude starts
+STOP_WAIT = 10  # seconds the tick waits to see that a stopped worker is really gone
+UNREADABLE_LIMIT = 3  # ticks in a row with an unreadable running.json before Gian is asked
+UNREADABLE_TITLE = "G44: running.json cannot be read"
+NOT_STOPPED_TITLE = "G44: a worker over the time limit could not be stopped"
 # Windows creation flags (F1): detached, own process group, no window. Plain numbers, because
 # the subprocess module only has these names on Windows.
 DETACHED_PROCESS, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW = 0x8, 0x200, 0x08000000
@@ -90,7 +96,7 @@ class WorkerResult:
     stderr: str = ""
 
 
-Launcher = Callable[[str, str], WorkerResult]  # (prompt, agent)
+Launcher = Callable[..., WorkerResult]  # (prompt, agent), and on_start= from the runner (G44)
 
 
 def run_gh(args: list[str]) -> str:
@@ -413,7 +419,7 @@ def _tick(reader, gh, launcher, status_file, now, preflight, alive, killer, git=
     tick goes on, so the chief wakes up and acts on the result.
     """
     now = time.time() if now is None else now
-    queue = check_queue(reader, status_file, now, alive, killer, git)
+    queue = check_queue(reader, status_file, now, alive, killer, git, gh)
     if git is not None:  # watchers on: a stale Next must not show WAITING while the team works
         _fix_stale_next_safely(status_file, gh, now)
     if queue == "busy":
@@ -879,43 +885,87 @@ def _read_note(path: Path) -> dict | None:
 
 
 def _write_note(path: Path, data: dict) -> None:
-    """Write whole or not at all, so a reader never sees half a file."""
+    """Write whole or not at all, so a reader never sees half a file.
+
+    Windows refuses to replace a file that another process is reading at that moment. Since G44 the
+    runner and `launch` both use running.json, so a refusal is tried again for about a second.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".tmp")
     temp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    for _ in range(20):
+        try:
+            os.replace(temp, path)
+            return
+        except PermissionError:
+            time.sleep(0.05)
     os.replace(temp, path)
 
 
-def pid_alive(pid: int, platform: str | None = None) -> bool:
-    """Does this process id exist? (On Windows os.kill(pid, 0) would KILL it, so ask the API.)"""
+def pid_check(pid: int, platform: str | None = None) -> tuple[str, str]:
+    """(state, reason). The state is 'alive', 'gone' or 'unknown'; the reason goes into the Log.
+
+    'gone' only when the system says so (G44): on Windows "no such process" or an exit code. Any
+    other failure is 'unknown', and unknown means busy. (On Windows os.kill(pid, 0) would KILL the
+    process, so ask the API.)
+    """
     if (platform or sys.platform) == "win32":
         import ctypes
-        kernel = ctypes.windll.kernel32
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        kernel.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
         handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if not handle:
-            return False
-        code = ctypes.c_ulong()
+            error = ctypes.get_last_error()
+            if error == 87:  # ERROR_INVALID_PARAMETER: there is no process with this id
+                return "gone", "no such process"
+            return "unknown", f"Windows error {error}"
+        code = wintypes.DWORD()
         ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+        error = 0 if ok else ctypes.get_last_error()  # before CloseHandle can change it
         kernel.CloseHandle(handle)
-        return bool(ok) and code.value == 259  # STILL_ACTIVE
+        if not ok:
+            return "unknown", f"no exit code, Windows error {error}"
+        if code.value == 259:  # STILL_ACTIVE
+            return "alive", ""
+        return "gone", f"exit code {code.value}"
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
-        return False
+        return "gone", "no such process"
     except PermissionError:
-        return True
-    return True
+        pass
+    return "alive", ""
 
 
-def stop_tree(pid: int, platform: str | None = None, run=None, killpg=None) -> None:
-    """Stop the runner and everything it started (claude and its tools)."""
+def pid_state(pid: int, platform: str | None = None) -> str:
+    """'alive', 'gone' or 'unknown'."""
+    return pid_check(pid, platform)[0]
+
+
+def pid_alive(pid: int, platform: str | None = None) -> bool:
+    """False only when the process is certainly gone."""
+    return pid_state(pid, platform) != "gone"
+
+
+def stop_tree(pid: int, platform: str | None = None, run=None, killpg=None,
+              group: int | None = None) -> None:
+    """Stop a process and everything it started (claude and its tools).
+
+    `group` is for claude off Windows: it leads no process group there, so it is stopped through
+    the group of its runner. Windows does not need it.
+    """
     if (platform or sys.platform) == "win32":
         (run or subprocess.run)(["taskkill", "/PID", str(pid), "/T", "/F"],
                                 capture_output=True, check=False)
         return
     try:  # the runner leads its own session (start_new_session), so its pid is the group id
         # SIGKILL does not exist on Windows; the tests still run this branch there with a fake.
-        (killpg or os.killpg)(pid, getattr(signal, "SIGKILL", 9))
+        (killpg or os.killpg)(group or pid, getattr(signal, "SIGKILL", 9))
     except (ProcessLookupError, PermissionError):
         pass
 
@@ -971,10 +1021,38 @@ def start_background(agent, prompt, stage, phase, reader, gh, status_file, now,
     return f"started {agent}"
 
 
+def _wait_for_runner_pid() -> bool:
+    """Wait until `launch` has written the runner's pid. Two processes write running.json, so
+    claude's pid is added only after that and neither write can wipe out the other (G44, W3)."""
+    give_up = time.monotonic() + RUNNER_PID_WAIT
+    while not (_read_note(running_path()) or {}).get("pid"):
+        if time.monotonic() >= give_up:
+            return False
+        time.sleep(0.5)
+    return True
+
+
+def _save_claude_pid(pid: int) -> None:
+    note = _read_note(running_path())
+    if note is None:  # stopped by hand in the meantime, or damaged: claude must not run unseen
+        raise OSError("running.json cannot be read")
+    _write_note(running_path(), {**note, "claude_pid": pid})
+
+
 def run_worker(agent: str, prompt: str, launcher: Launcher | None = None) -> None:
-    """F2: the runner. Run `claude -p` like the foreground launcher, then write the end message."""
+    """F2: the runner. Run `claude -p` like the foreground launcher, then write the end message.
+
+    Only the runner saves claude's pid (G44, W2). The chief's own run must not: at that moment
+    running.json belongs to the builder it has just started.
+    """
+    launcher = launcher or real_launcher
     try:
-        result = (launcher or real_launcher)(prompt, agent)
+        if not running_path().exists():
+            result = launcher(prompt, agent)
+        elif _wait_for_runner_pid():
+            result = launcher(prompt, agent, on_start=_save_claude_pid)
+        else:
+            result = WorkerResult(-1, "", "claude not started: no runner pid in running.json")
     except Exception as crash:  # noqa: BLE001 - the end message must still be written
         result = WorkerResult(-1, "", type(crash).__name__)
     finished = time.time()
@@ -998,17 +1076,106 @@ def _record_without_result(running: dict, text: str, outcome: str, reader, statu
             outcome, now, {})
 
 
-def check_queue(reader, status_file, now, alive=None, killer=None, git=None) -> str | None:
+# ---- is the worker still there? (Fix G44) ----
+# AS400 comparison: before the scheduler submits a job again, it looks at the submitting job AND at
+# the job that was submitted (the runner and claude).
+
+def unreadable_path() -> Path:
+    return usage_guard.state_path().parent / "unreadable_note.json"
+
+
+def _checker(alive) -> Callable[[int], tuple[str, str]]:
+    """`pid_check`, or the same answers made from a given alive(pid) -> bool."""
+    if alive is None:
+        return pid_check
+    return lambda pid: ("alive", "") if alive(pid) else ("gone", "no such process")
+
+
+def _worker_pids(running: dict) -> list[int]:
+    """The runner first, then claude. A note from before G44 has no claude pid."""
+    return [pid for pid in (running.get("pid"), running.get("claude_pid")) if pid]
+
+
+def _still_there(running: dict, check) -> list[int]:
+    """The pids that are not certainly gone: 'unknown' counts as still there."""
+    return [pid for pid in _worker_pids(running) if check(pid)[0] != "gone"]
+
+
+def _vanished_text(running: dict, check) -> str:
+    """W10: the Log text. chief.md looks for the words before the colon, so they never change."""
+    parts = []
+    for name, key in (("runner", "pid"), ("claude", "claude_pid")):
+        pid = running.get(key)
+        parts.append(f"{name} {pid} gone ({check(pid)[1]})" if pid else f"{name} pid not saved")
+    return "ended without a result (vanished): " + ", ".join(parts)
+
+
+def _stop_worker_processes(running: dict, check, killer) -> None:
+    """W8: stop the runner's tree, then claude if it is still there. Never a pid that is gone."""
+    for pid in _worker_pids(running):
+        if check(pid)[0] == "gone":
+            continue
+        if killer is not None:
+            killer(pid)
+        elif pid == running.get("pid"):
+            stop_tree(pid)
+        else:
+            stop_tree(pid, group=running.get("pid"))
+
+
+def _gone_after_stop(running: dict, check) -> bool:
+    """W9: look again for up to STOP_WAIT seconds."""
+    give_up = time.monotonic() + STOP_WAIT
+    while _still_there(running, check):
+        if time.monotonic() >= give_up:
+            return False
+        time.sleep(0.5)
+    return True
+
+
+def _ask_gian(title: str, body: str, gh: Gh | None, now: float) -> None:
+    """One issue per title. A failing `gh` is logged; the next tick tries again."""
+    try:
+        open_gian_issue(title, body, "needs-gian", gh or run_gh)
+    except Exception as problem:  # noqa: BLE001 - the tick must still answer "busy"
+        status_board.log_failure(problem, now)
+
+
+def _count_unreadable(gh: Gh | None, now: float) -> None:
+    """W6: count the ticks in a row that could not read running.json, and ask Gian at the third."""
+    ticks = 1
+    try:
+        ticks += int((_read_note(unreadable_path()) or {}).get("ticks", 0))
+        _write_note(unreadable_path(), {"ticks": ticks})
+    except (OSError, TypeError, ValueError) as problem:
+        status_board.log_failure(problem, now)
+    if ticks >= UNREADABLE_LIMIT:
+        _ask_gian(UNREADABLE_TITLE,
+                  "ops/state/running.json cannot be read, so the tick does not know if a worker "
+                  "still runs. It starts nothing until this is solved.\n\n"
+                  "1. Look in Task Manager. If claude.exe of a worker still runs, let it finish or "
+                  "end it there.\n"
+                  "2. Then run: .venv\\Scripts\\python ops\\chief_tick.py stop\n\n"
+                  "(`chief_tick.py stop` removes the damaged file. It cannot stop a process, "
+                  "because the pid is unknown.) Then close this issue.", gh, now)
+
+
+def check_queue(reader, status_file, now, alive=None, killer=None, git=None,
+                gh: Gh | None = None) -> str | None:
     """F4 to F6: look at the running worker. Returns 'busy' (touch nothing) or None.
 
     None means there is nothing to wait for any more: a finished, vanished or over-time worker
-    was recorded (one Log line, one ledger line) and both notes are gone.
+    was recorded (one Log line, one ledger line) and both notes are gone. Since G44 a worker is
+    vanished only when its runner AND its claude are gone; anything not certain means 'busy'.
     """
-    alive, killer = alive or pid_alive, killer or stop_tree
-    if not running_path().exists() and not done_path().exists():
-        return None
-    # A damaged running.json reads as {} and falls through to "vanished" below.
-    running, done = _read_note(running_path()) or {}, _read_note(done_path())
+    check = _checker(alive)
+    running, done = _read_note(running_path()), _read_note(done_path())
+    unreadable = running is None and running_path().exists()
+    if not unreadable:
+        unreadable_path().unlink(missing_ok=True)
+        if running is None and not done_path().exists():
+            return None
+    running = running or {}
     if done is not None:
         _forget_notes()  # first, so a second call can never record the same worker twice
         status.clear_running(status_file)
@@ -1021,20 +1188,29 @@ def check_queue(reader, status_file, now, alive=None, killer=None, git=None) -> 
                       done.get("reply_file", ""))
         check_unpushed(running, git, status_file, now)
         return None
-    age, pid = now - float(running.get("started") or 0), running.get("pid")
-    limit = MAX_WORKER_HOURS * 3600
-    if age <= limit and ((pid and alive(pid)) or (pid is None and age < LAUNCH_GRACE_SECONDS)):
+    if unreadable:
+        _count_unreadable(gh, now)
         return "busy"
-    status.clear_running(status_file)
-    if age > limit and pid and alive(pid):
-        killer(pid)
-        _forget_notes()
-        _record_without_result(running, "stopped: over the time limit",
-                               "stopped: over the time limit", reader, status_file, now)
+    age, there = now - float(running.get("started") or 0), _still_there(running, check)
+    over_limit = age > MAX_WORKER_HOURS * 3600
+    if not over_limit and (there or (running.get("pid") is None and age < LAUNCH_GRACE_SECONDS)):
+        return "busy"
+    text = outcome = "stopped: over the time limit"
+    if there:
+        _stop_worker_processes(running, check, killer)
+        if not _gone_after_stop(running, check):
+            pids = ", ".join(str(pid) for pid in _still_there(running, check))
+            _ask_gian(NOT_STOPPED_TITLE,
+                      f"The {running.get('agent', 'worker')} ran longer than {MAX_WORKER_HOURS} "
+                      f"hours and is still there after the stop (process id {pids}). No new worker "
+                      "starts while it is there.\n\nEnd that process in Task Manager. The next "
+                      "tick then goes on by itself. Then close this issue.", gh, now)
+            return "busy"
     else:
-        _forget_notes()
-        _record_without_result(running, "ended without a result (vanished)", "vanished",
-                               reader, status_file, now)
+        text, outcome = _vanished_text(running, check), "vanished"
+    status.clear_running(status_file)
+    _forget_notes()
+    _record_without_result(running, text, outcome, reader, status_file, now)
     check_unpushed(running, git, status_file, now)
     return None
 
@@ -1063,23 +1239,30 @@ def check_unpushed(running: dict, git, status_file: Path, now: float) -> None:
 
 def stop_worker(reader, status_file, now, alive=None, killer=None) -> str:
     """For Gian: stop the running worker and record it like the time limit does (F6, AF-12)."""
-    killer = killer or stop_tree
+    if _read_note(done_path()) is not None and running_path().exists():
+        return "already finished; the next tick records it"
     running = _read_note(running_path())
     if running is None:
-        return "nothing running"
-    if _read_note(done_path()) is not None:
-        return "already finished; the next tick records it"
-    alive = alive or pid_alive
-    pid = running.get("pid")
+        if not running_path().exists():
+            return "nothing running"
+        try:  # G44, W7: the way out of an unreadable note
+            running_path().unlink(missing_ok=True)
+        except OSError as problem:
+            raise RuntimeError(f"running.json cannot be removed: {problem}") from problem
+        unreadable_path().unlink(missing_ok=True)
+        status.clear_running(status_file)
+        return ("removed the unreadable running.json; no process was stopped, because its pid is "
+                "unknown (look in Task Manager)")
+    check = _checker(alive)
+    there = _still_there(running, check)  # a dead pid may now belong to a stranger: never kill it
+    text = "stopped: by hand" if there else _vanished_text(running, check)
     _forget_notes()
     status.clear_running(status_file)
-    if pid and alive(pid):  # a dead pid may now belong to a stranger: never kill it
-        killer(pid)
-        _record_without_result(running, "stopped: by hand", "stopped: by hand",
-                               reader, status_file, now)
+    if there:
+        _stop_worker_processes(running, check, killer)
+        _record_without_result(running, text, text, reader, status_file, now)
         return f"stopped {running.get('agent', 'worker')}"
-    _record_without_result(running, "ended without a result (vanished)", "vanished",
-                           reader, status_file, now)
+    _record_without_result(running, text, "vanished", reader, status_file, now)
     return "worker was already gone (recorded as vanished)"
 
 
@@ -1095,14 +1278,29 @@ def worker_command(prompt: str, agent: str = "chief", model: str = "sonnet") -> 
     ]
 
 
-def real_launcher(prompt: str, agent: str = "chief", platform: str | None = None) -> WorkerResult:
+def real_launcher(prompt: str, agent: str = "chief", platform: str | None = None,
+                  on_start: Callable[[int], None] | None = None) -> WorkerResult:
+    """Run claude and wait for its end. `on_start` gets its pid; when that fails, claude is stopped
+    and the error goes on, so no claude runs that the tick does not know about (G44, W1, W3)."""
     # S5: the runner has no console, so on Windows its `claude` child would open a black window
     # (which could be closed by mistake). CREATE_NO_WINDOW keeps it hidden.
-    extra = {"creationflags": CREATE_NO_WINDOW} if (platform or sys.platform) == "win32" else {}
-    done = subprocess.run(worker_command(prompt, agent, model_for(agent)), capture_output=True,
-                          text=True, env=worker_env(agent, quick=is_quick_fix(prompt)),
-                          cwd=ROOT, check=False, **extra)
-    return WorkerResult(done.returncode, done.stdout, stderr=done.stderr)
+    windows = (platform or sys.platform) == "win32"
+    extra = {"creationflags": CREATE_NO_WINDOW} if windows else {}
+    process = subprocess.Popen(worker_command(prompt, agent, model_for(agent)),
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                               env=worker_env(agent, quick=is_quick_fix(prompt)), cwd=ROOT, **extra)
+    try:
+        if on_start is not None:
+            on_start(process.pid)
+        stdout, stderr = process.communicate()
+    except BaseException:
+        if windows:
+            stop_tree(process.pid)
+        else:  # not the group: that is the runner's, and it must still write the end message
+            process.kill()
+        process.wait()
+        raise
+    return WorkerResult(process.returncode, stdout, stderr=stderr)
 
 
 def main(argv: list[str] | None = None, gh: Gh | None = None) -> int:

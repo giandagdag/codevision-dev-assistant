@@ -564,7 +564,9 @@ def read_status(path: Path) -> tuple[str, list[str]]:
 
 
 def read_running(alive: Callable[[int], bool] | None, now: float) -> dict | None:
-    """running.json when it is a live worker; damaged or dead means None."""
+    """running.json when it is a live worker; damaged or dead means None.
+
+    Live means the runner or its claude is there, the same rule as the tick (G44, W11)."""
     try:
         data = json.loads((usage_guard.state_path().parent / "running.json")
                           .read_text(encoding="utf-8"))
@@ -575,7 +577,8 @@ def read_running(alive: Callable[[int], bool] | None, now: float) -> dict | None
     pid = data.get("pid")
     if pid is None:
         return data if now - float(data.get("started") or 0) < 60 else None
-    return data if (alive is None or alive(pid)) else None
+    pids = [p for p in (pid, data.get("claude_pid")) if p]
+    return data if (alive is None or any(alive(p) for p in pids)) else None
 
 
 def read_usage(now: float) -> tuple[usage_guard.Usage | None, bool]:
