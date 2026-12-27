@@ -142,3 +142,8 @@ Every one of these is on the team's own side. Nothing in `src/` uses them.
 - Should fix, done: `_write_note` tries again for about a second when Windows refuses to replace the file (`PermissionError`). Claude chat added this in step 3, because the runner and `launch` now both use `running.json`; the spec and this plan did not name it. New test: `test_g44_7_a_note_that_windows_refuses_for_a_moment_is_written_again`. It was never red, because the code was there first.
 - FYI, done: the lost space in `NOW =` in `test_ops_chief_tick.py` is back.
 - FYI, not built: three rare cases in `ops/chief_tick.py`, now G44-a in `specs/parked-items.md`.
+- No round 2: round 1 had 0 Must fix, and after it only one test, one space and texts changed.
+
+**Full run 2, 28 Dec, laptop, on 85f0e1e.** `tests/ops` 774 (just before the commit, the same files); `a*` 931 (1 skipped); `[b-d]*` 723 (and 2 "xpassed"); `[e-f]*` 345; `g1*` 409; `g2*` 418; `g3*` 965 (71 skipped); the other `g*` 1076; `[h-q]*` 398; `[r-s]*` 1109; `[t-z]*` with `test_db*` 741. **Total 7889 passed, 72 skipped, 2 "xpassed", 0 failed**: one more than run 1, the new test of review round 1. Ruff clean, smoke check passed. The GitHub push run 52135944647 on 85f0e1e is green.
+
+**Seen on the laptop during step 4.** `running.json` of this builder holds both pids (2820 and 19692). The builder ran for more than 4 hours with long test batches, and STATUS.md got no "vanished" line. The ticks themselves leave no line when they answer "busy", so Gian or Claude chat still does the check of spec section 7 after the merge.
