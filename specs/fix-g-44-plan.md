@@ -26,24 +26,26 @@ Recommended (A): only the fake changes, it says "gone" after the stop, and the a
 
 1. **How the tests look at Windows.** The spec names the Windows calls exactly (W4), so the tests replace `ctypes.WinDLL` and `ctypes.get_last_error` with fakes and set `sys.platform`. The tests then do not depend on the inside of `chief_tick.py`.
 2. **A gh failure at the 3rd unreadable tick.** The tick still says "busy", and the next tick tries again. `open_gian_issue` already refuses a second open issue with the same title, so there is still one issue. Without this a single failed `gh` call would leave the team busy and nobody told.
-3. **`stop` by hand does not look again after the stop.** W9 speaks of the time limit only, and `test_af12` (which must not change) has a worker that says "alive" for ever and expects "stopped builder". Known limit: when a stop by hand fails, the note is gone and the next tick can start a worker. Named in the PR for Gian.
+3. **`stop` by hand does not look again after the stop.** W9 speaks of the time limit only, and `test_af12` (which must not change) has a worker that says "alive" for ever and expects "stopped builder". Known limit: when a stop by hand fails, the note is gone and the next tick can start a worker. Told to Gian in #236 and in the PR.
 4. **`CLAUDE.md` changes too** (the three "Current phase" lines). Spec section 7 does not list it, but the house rules ask for it in every fix. Nothing else in that file changes.
 5. **`tests/ops/conftest.py` gets a `Popen` that raises, and `PIPE`.** It is the safety net that stops a test from starting a real process. Today it covers `subprocess.run` only, and W1 moves the start of claude to `Popen`.
+6. **Known limit, accepted.** While the note is unreadable, the tick can still rewrite a stale "wait for Gian on #N" line (`_fix_stale_next`, `chief_tick.py:544`) to "decide the next step", as if no worker runs. No worker starts from it, because the tick says "busy".
+7. **Off Windows some fakes do not exist.** `ctypes.WinDLL` and `ctypes.get_last_error` are missing on Linux, so the tests set them with `raising=False`.
 
 ## What step 3 must offer (the tests of step 2 rely on this)
 
 | Piece | Name and behaviour |
 |---|---|
-| W1 | `real_launcher(prompt, agent="chief", platform=None, on_start=None)`. It starts claude with `subprocess.Popen(...)`, looked up on `chief_tick.subprocess`, then calls `on_start(process.pid)`, then `communicate()`. When `on_start` raises, it stops the process it just started and lets the error go on, so `run_worker` writes the end message |
-| W2, W3 | `run_worker` gives `on_start=` to the launcher **only when `running.json` exists**. Without a note it calls `launcher(prompt, agent)` as today (three old tests rely on it) |
+| W1 | `real_launcher(prompt, agent="chief", platform=None, on_start=None)`. It starts claude with `subprocess.Popen(...)`, looked up on `chief_tick.subprocess`, then calls `on_start(process.pid)`, then `communicate()`. When `on_start` raises, it stops the process it just started and lets the error go on, so `run_worker` writes the end message. How it stops it: `stop_tree(process.pid)` on Windows, the process's own `process.kill()` elsewhere. Never the runner's group there: that would end the runner before it writes the end message |
+| W2, W3 | `run_worker` gives `on_start=` to the launcher **only when `running.json` exists**. Without a note it calls `launcher(prompt, agent)` as today (three old tests rely on it). `claude_pid` is saved with `_write_note` |
 | W3 | No pid after 30 seconds: the launcher is not called, and `worker_done.json` has an exit code other than 0 and the reason in `crash`, with the word "pid" in it |
 | Waiting | W3 and W9 wait with `time.sleep` and measure with `time.monotonic` or by counting. The tests replace both, so no test really waits |
-| W4 | `pid_state(pid, platform=None)` returns "alive", "gone" or "unknown". `pid_alive(pid, platform=None)` is "not gone" |
-| Fakes | The `alive` argument of `tick`, `check_queue`, `stop_worker` and `read_running` stays a function that returns True or False: False means "gone". `killer` stays a function that gets the pid to stop: first the runner, then claude, and never a pid that is "gone" |
+| W4 | `pid_state(pid, platform=None)` returns "alive", "gone" or "unknown". `pid_alive(pid, platform=None)` is "not gone". Both use one helper, `pid_check(pid, platform=None)`, which returns the state and the reason for W10. `ctypes` is imported and `WinDLL` is called inside the function (Linux has no `WinDLL`), and the exit code is read through `ctypes.byref`, as today |
+| Fakes | The `alive` argument of `tick`, `check_queue`, `stop_worker` and `read_running` stays a function that returns True or False: False means "gone" with the reason `no such process`. When `alive` is given, the real process list is never asked. `killer` stays a function that gets one value, the pid to stop: first the runner, then claude, and never a pid that is "gone" |
 | W6 | `ops/state/unreadable_note.json`. The tick passes `gh` to `check_queue` as a new argument with a default, because `test_ops_stall.py:88` calls it without. A `running.json` that does not exist also sets the count back |
 | W7 | A `worker_done.json` that is there still gives "already finished", before the unreadable note is looked at. The text of `stop` contains "no process" and "pid" |
-| W8, Linux | `stop_tree(pid, platform=None, run=None, killpg=None, group=None)`: off Windows it ends the group `group or pid`. For claude the tick and `stop` pass `group=<runner pid>`. On Windows `group` is not used |
-| W9 | At most 10 seconds of waiting. The title is "G44: a worker over the time limit could not be stopped". A gh failure is logged and the tick still says "busy" |
+| W8, Linux | `stop_tree(pid, platform=None, run=None, killpg=None, group=None)`: off Windows it ends the group `group or pid`. For claude the tick and `stop` pass `group=<runner pid>`, but only to `stop_tree` itself: a `killer` that is given gets the pid alone. On Windows `group` is not used |
+| W9 | At most 10 seconds of waiting. The title is "G44: a worker over the time limit could not be stopped". A gh failure goes to the board log and the tick still says "busy". STATUS.md does not change, so there is no new Log line every 30 minutes |
 | W10 | `runner 4242 gone (no such process), claude 5151 gone (exit code 1)`, or `claude pid not saved`, or `runner pid not saved`. `stop` on a worker that is gone writes the same line. Off Windows the reason is `no such process` |
 
 ## Callers
@@ -51,11 +53,17 @@ Recommended (A): only the fake changes, it says "gone" after the stop, and the a
 | Changed piece | Used at | Needs a change |
 |---|---|---|
 | `real_launcher` | `chief_tick.py:977` (`run_worker`), `:1148` (`tick --launch`) | `:977` yes (W2); `:1148` no, it must not get the callback |
+| | tests: `test_ops_chief_tick.py:207`, `:387`, `:579-580`, `:596`, `test_ops_status_board.py:506`, `:512` | yes, the fake under it becomes `Popen` |
+| | test: `test_ops_background.py:178` (replaced by a function with two arguments) | no, there is no note, so no callback |
 | `run_worker` | `chief_tick.py:1161` | no |
-| `pid_alive` | `chief_tick.py:1007`, `:1072`, `:1144` (board) | the first two also need the reason (W10); the board no |
+| | tests: `test_ops_background.py:161`, `:172` | no, there is no note |
+| `pid_alive` | `chief_tick.py:1007`, `:1072`, `:1144` (board) | the first two use `pid_check` (W10); the board no |
+| | tests: `test_ops_background.py:436-437` | no |
 | `stop_tree` | `chief_tick.py:967`, `:1007`, `:1066` | `:967` no; the other two pass the group |
+| | tests: `test_ops_background.py:427-431`, replaced at `:328` | no, `group` has a default |
 | `check_queue` | `chief_tick.py:416`, `test_ops_stall.py:88` | `:416` passes `gh`; the test no |
-| `stop_worker` | `chief_tick.py:1163`, `test_ops_background.py`, `test_ops_fix4_running.py:79` | no |
+| `stop_worker` | `chief_tick.py:1163`, tests `test_ops_background.py:298`, `:303`, `:309`, `:337`, `test_ops_fix4_running.py:79` | no |
+| `read_running` | `status_board.py:625` (`gather`); the tests reach it through `gather` (`test_ops_status_board.py:114`, `test_ops_fix7_standing_orders.py:147`) | no, same arguments |
 | `running.json` | read at `chief_tick.py:511`, `:544`, `:948`, `:1011`, `:1067`, `status_board.py:566`; existence only at `:573`, `:609` | `:1011`, `:1067` and the board yes; the others only use `agent` or the existence, no |
 
 Every one of these is on the team's own side. Nothing in `src/` uses them.
@@ -65,7 +73,7 @@ Every one of these is on the team's own side. Nothing in `src/` uses them.
 | Step | Files |
 |---|---|
 | 1 | `specs/fix-g-44.md`, this plan, `CLAUDE.md` |
-| 2 | `tests/ops/test_ops_background.py`, `tests/ops/conftest.py`, `tests/ops/test_ops_chief_tick.py` (4 fakes), `tests/ops/test_ops_status_board.py` (1 fake), this plan |
+| 2 | `tests/ops/test_ops_background.py`, new `tests/ops/fake_claude.py` (the pretend claude process, used by three test files), `tests/ops/conftest.py`, `tests/ops/test_ops_chief_tick.py` (4 fakes), `tests/ops/test_ops_status_board.py` (1 fake), this plan |
 | 3 (Claude chat) | `ops/chief_tick.py`, `ops/status_board.py` |
 | 4 | `docs/automation.md`, this plan; `test_ops_stall.py` and `test_ops_fix4_running.py` after the answer on #236 |
 
@@ -75,8 +83,8 @@ Every one of these is on the team's own side. Nothing in `src/` uses them.
 
 1. **Spec, plan, plan review.** The checks above. Proof: the plan reviewer says 0 Must fix.
 2. **The tests, pushed red.** G44-1 to G44-11 in `test_ops_background.py`. The old tests that change on purpose, exactly as spec section 5 lists them: the damaged note is now "busy" (renamed to say so), the fake of `test_af6` says "gone" after the stop, and the fakes under `real_launcher` replace `Popen`. Proof: the run of these three files is pasted below; every failure is one of these tests, and all other tests in `tests/ops` still pass. Then the `needs-gian` issue "G44: Claude chat must now edit ops/ (step 3)", and the run ends. No PR.
-3. **Claude chat: W1 to W11** in the two `ops/` files. The chief commits them alone. Proof: the tests of step 2 are green.
-4. **Docs, full checks, code review, PR.** `docs/automation.md`: what "vanished" means now, the second pid, the unreadable note, the failed stop, and `stop`. Then the 5 test batches, ruff, the smoke check, code review (max 3 rounds) and the PR. A finding in `ops/` goes to Claude chat through a `needs-gian` issue. The PR body says that Gian merges it. Proof: the counts below and a green GitHub run.
+3. **Claude chat: W1 to W11** in the two `ops/` files. Also the `Launcher` type line (`chief_tick.py:93`), because `run_worker` can now pass `on_start=`. Tried in the cloud first with Python 3.14 against this branch's tests, then put on the laptop **only while no worker runs**, because the next tick uses the new code at once. The chief commits the two files alone, subject "G44 step 3: one worker at a time (ops)". Proof: the tests of step 2 are green. Expected red until #236 is answered: the two tests named there.
+4. **Docs, full checks, code review, PR.** `docs/automation.md`: what "vanished" means now, the second pid, the unreadable note, the failed stop, and `stop`. Then the 5 test batches (a second time before the PR only when source or tests changed after the first), ruff, the smoke check, code review (max 3 rounds) and the PR. A finding in `ops/` goes to Claude chat through a `needs-gian` issue. The PR body says that Gian merges it, and holds the check after the merge (spec section 7, last line). Gian or Claude chat does that check on the laptop during the next builder run: `ops/state/running.json` holds both pids, and a tick during a long test batch leaves the builder alone. Proof: the counts below and a green GitHub run.
 
 ## Test coverage of the spec
 
@@ -96,4 +104,12 @@ Every one of these is on the team's own side. Nothing in `src/` uses them.
 
 ## Results
 
-(filled in per step)
+**Plan review round 1:** 1 Must fix (test callers and `read_running` missing in the caller table), 3 Should fix, 4 FYI. All handled above.
+**Plan review round 2:** APPROVE, 0 Must fix. 1 Should fix and 3 FYI (the conditions of step 3, the two red tests, the second full run, the `Launcher` type), handled above.
+
+**Step 2, red on purpose (27 Dec 20:32, laptop).** `pytest tests/ops`: 43 failed, 730 passed. `ruff check .`: all checks passed. Smoke check: passed.
+- 37 failures in `test_ops_background.py`: the G44 tests and `test_a_damaged_running_note_means_busy`. The first ones say `assert 'ran' == 'busy'`: the tick woke the chief while claude was still alive, which is the fault of 27 Dec. The others say that `pid_state` does not exist, or that no `claude_pid` was saved.
+- 6 failures in the tests under `real_launcher` (4 in `test_ops_chief_tick.py`, 2 in `test_ops_status_board.py`): the code still starts claude with `subprocess.run`, which the safety net refuses.
+- Two G44 tests pass already, because they guard what must stay: the runner alone alive is "busy", and an end message next to an unreadable note is recorded first.
+- `test_af6` passes before and after: with one process that is gone after the stop, today's code is right too.
+- **Not proven yet:** the G44 tests have never been green, because the code of step 3 does not exist. A test that stays red after step 3 can be a mistake in the test. Then Claude chat says which one in the issue, and the builder corrects it in step 4.

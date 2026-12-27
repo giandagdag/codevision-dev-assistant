@@ -10,7 +10,9 @@ import chief_tick as c
 import pytest
 import usage_guard as g
 
-NOW = 1_800_000_000.0
+from tests.ops.fake_claude import FakeClaude
+
+NOW =1_800_000_000.0
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -195,15 +197,11 @@ def test_worker_command_keeps_hooks_on_and_mcp_off():
 def test_real_launcher_sets_the_worker_variable(monkeypatch):
     seen = {}
 
-    def fake_run(cmd, **kwargs):
+    def fake_popen(cmd, **kwargs):
         seen["env"] = kwargs["env"]
+        return FakeClaude()
 
-        class Done:
-            returncode, stdout, stderr = 0, "{}", ""
-
-        return Done()
-
-    monkeypatch.setattr(c.subprocess, "run", fake_run)
+    monkeypatch.setattr(c.subprocess, "Popen", fake_popen)
     c.real_launcher("hi", "builder")
     assert seen["env"]["DA_WORKER"] == "1"
     assert seen["env"]["DA_AGENT"] == "builder"
@@ -373,15 +371,11 @@ def test_fix5e_the_builder_forces_opus_on_its_reviewers():
 def test_fix5_real_launcher_passes_the_dated_model(monkeypatch):
     seen = {}
 
-    def fake_run(cmd, **kwargs):
+    def fake_popen(cmd, **kwargs):
         seen["cmd"] = cmd
+        return FakeClaude()
 
-        class Done:
-            returncode, stdout, stderr = 0, "{}", ""
-
-        return Done()
-
-    monkeypatch.setattr(c.subprocess, "run", fake_run)
+    monkeypatch.setattr(c.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(c.time, "time", lambda: c.FABLE_FROM + 60)
     monkeypatch.setattr(c, "fable_bar_percent", lambda raw_path=None: 0.0)
     c.real_launcher("hi", "spec-writer")
@@ -567,15 +561,11 @@ def test_quick_fix_review_runs_on_sonnet_and_full_fixes_keep_opus():
 def test_real_launcher_picks_the_review_model_from_the_prompt(monkeypatch):
     seen = []
 
-    def fake_run(cmd, **kwargs):
+    def fake_popen(cmd, **kwargs):
         seen.append(kwargs["env"]["CLAUDE_CODE_SUBAGENT_MODEL"])
+        return FakeClaude()
 
-        class Done:
-            returncode, stdout, stderr = 0, "{}", ""
-
-        return Done()
-
-    monkeypatch.setattr(c.subprocess, "run", fake_run)
+    monkeypatch.setattr(c.subprocess, "Popen", fake_popen)
     c.real_launcher("Gian: quick fix, rename the Export label", "builder")
     c.real_launcher("builder continue Phase G24 from step 1", "builder")
     assert seen == ["sonnet", "claude-opus-5-6"]
@@ -584,15 +574,11 @@ def test_real_launcher_picks_the_review_model_from_the_prompt(monkeypatch):
 def test_real_launcher_uses_the_worker_env(monkeypatch):
     seen = {}
 
-    def fake_run(cmd, **kwargs):
+    def fake_popen(cmd, **kwargs):
         seen["env"] = kwargs["env"]
+        return FakeClaude(stderr="warn")
 
-        class Done:
-            returncode, stdout, stderr = 0, "{}", "warn"
-
-        return Done()
-
-    monkeypatch.setattr(c.subprocess, "run", fake_run)
+    monkeypatch.setattr(c.subprocess, "Popen", fake_popen)
     result = c.real_launcher("hi", "builder")
     assert seen["env"]["DA_AGENT"] == "builder" and result.stderr == "warn"
 
