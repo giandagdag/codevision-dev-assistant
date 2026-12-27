@@ -84,8 +84,8 @@ def done():
                                   "stderr": ""})
 
 
-def queue(status_file, git, alive=lambda pid: False):
-    return c.check_queue(usage, status_file, NOW, alive, lambda pid: None, git)
+def queue(status_file, git, alive=lambda pid: False, killer=lambda pid: None):
+    return c.check_queue(usage, status_file, NOW, alive, killer, git)
 
 
 def test_as4_a_finished_builder_with_two_unpushed_commits_is_logged(tmp_path):
@@ -119,7 +119,8 @@ def test_vanished_and_over_time_workers_are_checked_too(tmp_path, kind):
         queue(f, FakeGit({"auto/phase-8": 3}))
     else:
         running(started=NOW - 7 * 3600)
-        queue(f, FakeGit({"auto/phase-8": 3}), alive=lambda pid: True)
+        there = {4242}  # G44, W9: the worker is gone after the stop
+        queue(f, FakeGit({"auto/phase-8": 3}), alive=there.__contains__, killer=there.remove)
     assert "UNPUSHED: 3 commits on auto/phase-8" in log_text(f)
 
 

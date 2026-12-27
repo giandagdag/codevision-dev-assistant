@@ -11,6 +11,8 @@ import status_board as sb
 import usage_guard as g
 from status_board import refresh as real_refresh  # imported before conftest turns it off
 
+from tests.ops.fake_claude import FakeClaude
+
 NOW = 1_800_000_000.0  # 2027-01-15 08:00 UTC = 16:00 SGT
 
 
@@ -489,15 +491,11 @@ def test_as10_main_refreshes_the_board_after_tick_launch_and_stop(monkeypatch, t
 def _capture_run(monkeypatch):
     seen = {}
 
-    def fake_run(cmd, **kwargs):
+    def fake_popen(cmd, **kwargs):
         seen.update(kwargs)
+        return FakeClaude()
 
-        class Done:
-            returncode, stdout, stderr = 0, "{}", ""
-
-        return Done()
-
-    monkeypatch.setattr(c.subprocess, "run", fake_run)
+    monkeypatch.setattr(c.subprocess, "Popen", fake_popen)
     return seen
 
 

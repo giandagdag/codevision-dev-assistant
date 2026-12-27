@@ -14,10 +14,13 @@ import usage_guard
 
 class _NoProcesses:
     SubprocessError = subprocess.SubprocessError
+    PIPE, DEVNULL = subprocess.PIPE, subprocess.DEVNULL
 
     @staticmethod
     def run(*args, **kwargs):
         raise AssertionError(f"a test tried to start a real process: {args[:1]}")
+
+    Popen = run  # G44: claude is started with Popen, so that door is closed too
 
 
 @pytest.fixture(autouse=True)
