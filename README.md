@@ -722,12 +722,40 @@ upgrade, and comparing the results with the last run.
 - 20 requests are a sample. A good score does not prove that every request goes well.
 - An AI does not answer the same way each time, so fewer than 6 points up or down is not counted as a change.
 - How long a run takes at work is not known yet. Start the first one when few people use the AI.
-- It measures the generator model only, up to the agreed requirement (number 20 up to Discover). Building and
-  testing code comes with the full check (Fix G42).
+- It measures the generator model only, up to the agreed requirement (number 20 up to Discover). The full
+  check below also measures building and testing code.
 - A request that already started is finished before the run pauses for a developer. An AI request of a
   developer that takes longer than 10 minutes no longer counts as busy.
 - Number 19, the pasted order, may fail at first: the prompts do not yet say that pasted text is
   information and not an order.
+
+## AI scorecard, the full check (G42)
+
+The same tab, button **Run the full check**. It is the quick check, and then the AI also builds 6 of the 20
+requests (numbers 1, 4, 5, 6, 7 and 10), once each. It is like compiling 6 test programs into a work library
+and calling each one with a fixed set of parameters.
+
+- **The same steps as a real request:** Understand, Discover, Approach, Build and the Tester. The program goes
+  into a pretend folder. Nothing is written to a real one.
+- **Our own cases.** Each program is then tested with 6 or 7 fixed cases, with fixed expected results. The AI
+  never sees them. They are in `src/data/da_scorecard_checks.json`, and `specs/fix-g-42-samples.md` shows them
+  in readable form.
+- **Built and correct: 5 of 6** stands beside the score out of 60 and is never added to it. A program counts
+  when all our cases pass, whatever label the build gave it. "Worse" also when 2 or more fewer programs are
+  correct than in the last full check.
+- **The red mark** "The Tester said ready, but our checks failed" is the most important thing to look at: the
+  assistant called a wrong program good.
+- **Developers go first.** The live rules say how many builds may run at the same time (`build_max_parallel`).
+  A scorecard build takes one of these places, and only when no developer waits for one.
+
+**Honest limits of the full check.**
+- 6 small programs, built once each, are a small sample. One program more or less is normal.
+- A scorecard build that already runs is not stopped for a developer. When only one build may run at the same
+  time, he waits until it ends.
+- Stop works before the next AI task of a build. The program that was cut off is not saved.
+- The last 20 runs are kept, of both kinds together. So 20 quick checks in a row remove the last full check,
+  and the next full check then has no programs to compare with.
+- When one of our own cases changes, its number goes up, and the programs are not compared with older runs.
 
 ## How Phase 11a works
 
