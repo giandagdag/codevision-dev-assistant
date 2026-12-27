@@ -1,7 +1,7 @@
-"""Fix G42 step 5: the full check in a real browser at 1366 and 1920 px: the question, the progress of
-the builds, the count beside the score, the red mark, the cases of one program, and Stop during a
-build. The scripted AI answers, so nothing goes over the network, and the programs run in the real
-sandbox. Skipped when Playwright or its browser is missing. Pictures go to
+"""Fix G42 step 5: the full check in a real browser at 1366 and 1920 px: the question, the
+progress of the builds, the count beside the score, the red mark, the cases of one program, and
+Stop during a build. The scripted AI answers, so nothing goes over the network, and the programs run
+in the real sandbox. Skipped when Playwright or its browser is missing. Pictures go to
 logs/admin-screens/g42 (Git ignores logs)."""
 
 import threading
