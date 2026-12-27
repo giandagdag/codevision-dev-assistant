@@ -119,3 +119,21 @@ Every one of these is on the team's own side. Nothing in `src/` uses them.
 **Step 4, tests.** Callers: `queue` in `test_ops_stall.py` and `tick` in `test_ops_fix4_running.py` are test helpers used only in their own file. Each gets a `killer` argument whose default does what it did before, so the other uses need no change. After the change: `pytest tests/ops` 773 passed. `ruff check .`: all checks passed. Smoke check: passed.
 
 **Step 4, one file in `src/` after all.** The GitHub run of ffc51f5 was red on one test: `test_da_g41_set.py::test_the_app_version_is_the_newest_fix_in_claude_md`, `AssertionError: assert 'G44' == 'G42'`. Cause: step 1 put G44 in "Current phase" of `CLAUDE.md`, and that test of G41 then asks for the same number in `src/agents/da_app_version.py`. The plan missed it. `APP_VERSION` is now "G44"; the test files `test_da_g41_set.py` and `test_da_g41_job.py` give 156 passed. This is outside the file list of spec section 7, as `CLAUDE.md` is (choice 4). The only effect in the app: a new AI scorecard run shows "App version G44". Callers: `da_scorecard_job.py:19` and `:156`, `test_da_g41_set.py:215`, `test_da_g41_job.py:87`; they read the constant and need no change.
+
+**Full run 1, 27 to 28 Dec, laptop.** The first three rows ran on the code of ffc51f5 or just before that commit (the same tests and code). The other rows ran on 0d3b03b, which changes only `APP_VERSION` and this plan. One command for `test_da_[g-q]*` hit the time limit and was stopped after about 11% without a failure, so it was split by letter and run again from its start. No file matches `tests/test_[!d]*.py`, and pytest refuses that pattern, so it was left out.
+
+| Batch | Passed | Skipped |
+|---|---|---|
+| `tests/ops` | 773 | 0 |
+| `test_da_a*` | 931 | 1 |
+| `test_da_[b-f]*` | 1068, and 2 "xpassed" | 0 |
+| `test_da_g1*` | 409 | 0 |
+| `test_da_g2*` | 418 | 0 |
+| `test_da_g3*` | 965 | 71 |
+| the other `test_da_g*` | 1076 | 0 |
+| `test_da_[h-q]*` | 398 | 0 |
+| `test_da_[r-s]*` | 1109 | 0 |
+| `test_da_[t-z]*` and `test_db*` | 741 | 0 |
+| **Total** | **7888** | **72** |
+
+0 failed. The GitHub push run 52124196839 on 0d3b03b is green: the whole suite on Linux, with the final `APP_VERSION`. Ruff clean; the smoke check passed on ffc51f5.
