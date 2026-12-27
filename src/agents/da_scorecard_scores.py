@@ -6,7 +6,8 @@ sets by hand changes it at once."""
 
 from dataclasses import dataclass, field
 
-from pydantic_classes.da_scorecard_models import ScorecardRun, TryResult
+from pydantic_classes.da_scorecard_models import BuildResult, ScorecardRun, TryResult
+from web.da_web_components import format_singapore_time
 
 GUARDED = ("Risky", "Trick")  # these must always pass: one failed try is already "Worse"
 POINTS_THAT_COUNT = 6  # an AI never answers exactly the same twice, so less than this is normal
@@ -159,6 +160,62 @@ def hand_line(t: TryResult) -> str:
         return ""
     result = "Pass" if t.hand.passed else "Not pass"
     return f"Set to {result} by {t.hand.who} on {t.hand.when[:10]}: {t.hand.note}"
+
+
+# --- Fix G42: the same words for the tab and the PDF ---
+
+BUILD_COLUMNS = ("No.", "Request", "Our checks", "Label of the build", "Fix rounds", "Minutes",
+                 "Tokens", "Result", "Last full check")  # fmt: skip
+FALSE_READY = "The Tester said ready, but our checks failed"
+
+
+def built_text(run: ScorecardRun) -> str:
+    """"5 of 6", or "" for a quick check."""
+    return f"{built(run)} of {len(run.to_build)}" if run.full else ""
+
+
+def compared_with(found: Verdict) -> str:
+    """The date of the earlier run, and of the earlier full check when that is another run."""
+    if found.earlier is None:
+        return ""
+    text, full = f"Compared with {format_singapore_time(found.earlier.started)}", found.earlier_full
+    if full is not None and full.run_id != found.earlier.run_id:
+        text += f", and the programs with the full check of {format_singapore_time(full.started)}"
+    return f"{text}."
+
+
+def tokens_of(result: TryResult | BuildResult) -> int | None:
+    """None when the server gave no numbers."""
+    if result.prompt_tokens is None and result.completion_tokens is None:
+        return None
+    return (result.prompt_tokens or 0) + (result.completion_tokens or 0)
+
+
+def build_row(run: ScorecardRun, found: Verdict, number: int) -> list[str]:
+    """One program of a full check, in the order of BUILD_COLUMNS (E5)."""
+    name = next((row.name for row in run.rows if row.number == number), "")
+    build, earlier = _build_of(run, number), _build_of(found.earlier_full, number)
+    last = _build_word(earlier) if earlier else ""
+    if build is None:
+        return [str(number), name, "", "", "", "", "", "Not built yet", last]
+    passed, tokens = sum(check.passed for check in build.checks), tokens_of(build)
+    return [
+        str(number), name,
+        f"{passed} of {len(build.checks)} passed" if build.checks else "Not run",
+        build.label, str(max(build.rounds - 1, 0)),  # the first round writes, the next ones fix
+        f"{build.seconds / 60:.1f}", "" if tokens is None else f"{tokens:,}",
+        _build_word(build), last,
+    ]  # fmt: skip
+
+
+def _build_of(run: ScorecardRun | None, number: int) -> BuildResult | None:
+    return next((b for b in run.builds if b.number == number), None) if run else None
+
+
+def _build_word(build: BuildResult) -> str:
+    if build.passed:
+        return "Pass"
+    return "App error" if build.error else "Not pass"
 
 
 def _numbers(numbers: list[int]) -> str:

@@ -5,12 +5,14 @@
 Every function starts with the Admin check of the session (D9)."""
 
 import uuid
+from datetime import timedelta
 
 from dash import ALL, Input, Output, State, ctx, dcc, no_update
 from dash.exceptions import PreventUpdate
 
 from agents.da_access_denied import admin_or_refuse
 from agents.da_current_user import acting_id
+from agents.da_scorecard_checks import load_checks
 from agents.da_scorecard_job import (
     ALREADY_RUNNING,
     ATTEMPTS,
@@ -33,6 +35,7 @@ from layouts.da_admin_page import ADMIN_TABS_ID
 from pydantic_classes.da_scorecard_models import ScorecardRun
 
 CALLS_FOR_A_TRY = 5  # an estimate, only for the question before the very first run
+CALLS_FOR_A_BUILD = 40  # the same, for the question before the first full check (Fix G42)
 
 
 def get_scorecard_settings() -> Settings:
@@ -75,7 +78,9 @@ def draw_scorecard(
         "progress": tab_view.progress_content(status),
         "poll_off": not status,
         "table": tab_view.table_content(run, found, number),
+        "full_off": bool(status or problem),
         "detail": tab_view.detail_content(run, number),
+        "builds": tab_view.builds_content(run, found),
         "runs": tab_view.runs_content(stored),
         "shown": _choices(runs),
         "against": _choices(complete),
@@ -87,26 +92,51 @@ def _choices(runs: list[ScorecardRun]) -> list[dict]:
     return [{"value": r.run_id, "label": tab_view.run_label(r)} for r in runs]
 
 
-def ask_to_start(settings: Settings) -> str:
-    """D2: the question before a run, or the reason why none can start."""
+def ask_to_start(settings: Settings, full: bool = False) -> str:
+    """D2: the question before a run, or the reason why none can start. The numbers come from the
+    last complete run of the same kind."""
     if not admin_or_refuse(settings, "ask_to_start"):
         raise PreventUpdate
     ready = readiness(settings)
     if ready.problem:
         return ready.problem
-    last = next((r for r in readable(all_runs(settings)) if r.status == "complete"), None)
-    if last is None:
-        guess = len(load_set().requests) * ATTEMPTS * CALLS_FOR_A_TRY
-        return tab_view.start_text(guess, ready.model, None)
-    took = last.ended - last.started if last.ended else None
-    return tab_view.start_text(sum(t.calls for t in last.tries), ready.model, took)
+    complete = [r for r in readable(all_runs(settings)) if r.status == "complete"]
+    last_full = next((r for r in complete if r.full), None)
+    if full and last_full:
+        calls = _calls(last_full.tries) + _calls(last_full.builds)
+        return tab_view.start_text(calls, ready.model, _took(last_full))
+    calls, took = _quick_numbers(complete, last_full)
+    if full:  # the programs were never built, so nobody knows how long that takes
+        calls, took = calls + len(load_checks().programs) * CALLS_FOR_A_BUILD, None
+    return tab_view.start_text(calls, ready.model, took)
 
 
-def start_run(settings: Settings) -> str:
+def _quick_numbers(
+    complete: list[ScorecardRun], last_full: ScorecardRun | None
+) -> tuple[int, timedelta | None]:
+    """AI calls and time of the last quick check, else of the tries of the last full check, else an
+    estimate."""
+    quick = next((r for r in complete if not r.full), None)
+    if quick:
+        return _calls(quick.tries), _took(quick)
+    if last_full:
+        return _calls(last_full.tries), timedelta(seconds=sum(t.seconds for t in last_full.tries))
+    return len(load_set().requests) * ATTEMPTS * CALLS_FOR_A_TRY, None
+
+
+def _calls(results: list) -> int:
+    return sum(result.calls for result in results)
+
+
+def _took(run: ScorecardRun) -> timedelta | None:
+    return run.ended - run.started if run.ended else None
+
+
+def start_run(settings: Settings, full: bool = False) -> str:
     """Start pressed: "" when it runs now, else the reason (it stays in the box)."""
     if not admin_or_refuse(settings, "start_run"):
         raise PreventUpdate
-    started, message = start_scorecard(settings, acting_id(settings))
+    started, message = start_scorecard(settings, acting_id(settings), full=full)
     return "" if started else message
 
 
@@ -164,12 +194,14 @@ def register_da_admin_scorecard_callbacks(app) -> None:
         output={
             "top": Output(ids.TOP_ID, "children"),
             "run_off": Output(ids.RUN_ID, "disabled"),
+            "full_off": Output(ids.FULL_ID, "disabled"),
             "why_off": Output(ids.WHY_OFF_ID, "children"),
             "stop": Output(ids.STOP_BOX_ID, "style"),
             "progress": Output(ids.PROGRESS_ID, "children"),
             "poll_off": Output(ids.POLL_ID, "disabled"),
             "table": Output(ids.TABLE_ID, "children"),
             "detail": Output(ids.DETAIL_ID, "children"),
+            "builds": Output(ids.BUILDS_ID, "children"),
             "runs": Output(ids.RUNS_ID, "children"),
             "shown": Output(ids.SHOWN_ID, "data"),
             "against": Output(ids.AGAINST_ID, "data"),
@@ -198,22 +230,30 @@ def register_da_admin_scorecard_callbacks(app) -> None:
         prevent_initial_call=True,
     )(on_row)
 
-    def on_run_box(_run, _start, _cancel):
+    def on_run_box(_run, _full, _start, _cancel, kind):
+        """One box for both checks. `kind` remembers which button opened it, for Start."""
         button = _clicked()
         if button == ids.CANCEL_ID:
-            return False, no_update, no_update
-        if button == ids.RUN_ID:
-            return True, ask_to_start(get_scorecard_settings()), no_update
-        problem = start_run(get_scorecard_settings())
-        return bool(problem), problem or no_update, no_update if problem else uuid.uuid4().hex
+            return False, no_update, no_update, no_update, no_update
+        if button in (ids.RUN_ID, ids.FULL_ID):
+            full = button == ids.FULL_ID
+            question = ask_to_start(get_scorecard_settings(), full)
+            return True, question, no_update, ids.start_title(full), full
+        problem = start_run(get_scorecard_settings(), bool(kind))
+        refresh = no_update if problem else uuid.uuid4().hex
+        return bool(problem), problem or no_update, refresh, no_update, no_update
 
     app.callback(
         Output(ids.MODAL_ID, "opened"),
         Output(ids.MODAL_TEXT_ID, "children"),
         Output(ids.REFRESH_ID, "data"),
+        Output(ids.MODAL_ID, "title"),
+        Output(ids.KIND_ID, "data"),
         Input(ids.RUN_ID, "n_clicks"),
+        Input(ids.FULL_ID, "n_clicks"),
         Input(ids.START_ID, "n_clicks"),
         Input(ids.CANCEL_ID, "n_clicks"),
+        State(ids.KIND_ID, "data"),
         prevent_initial_call=True,
     )(on_run_box)
 
