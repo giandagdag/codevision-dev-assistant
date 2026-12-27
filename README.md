@@ -755,6 +755,8 @@ and calling each one with a fixed set of parameters.
 - Stop works before the next AI task of a build. The program that was cut off is not saved.
 - The last 20 runs are kept, of both kinds together. So 20 quick checks in a row remove the last full check,
   and the next full check then has no programs to compare with.
+- A program with "App error" (the AI server or the sandbox failed) counts as not correct. So 2 of them can give
+  "Worse" without a worse model: look at the reasons under the 6 programs before you blame the model.
 - When one of our own cases changes, its number goes up, and the programs are not compared with older runs.
 
 ## How Phase 11a works

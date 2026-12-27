@@ -15,6 +15,7 @@ from agents.da_scorecard_person import RunStopped
 from agents.da_scorecard_set import load_set
 from agents.da_scorecard_space import in_space
 from agents.da_scorecard_try import make_space, starter_rulebook
+from agents.da_tester_review import REVIEW_MARKER
 from db_table_functions.db_tbl_da_rulebook import save_new_version
 from pydantic_classes.da_build_models import LayerBResult
 from tests.da_scorecard_ai import ScriptedBuilder
@@ -78,6 +79,21 @@ def test_g42_2_a_program_that_the_tester_calls_ready_but_that_is_wrong(run):
     result = run(5, ScriptedBuilder({5: text}))
     assert result.ready and not result.passed and result.false_ready
     assert "1 of our 7 checks failed: A job that waits for two jobs" in result.reason
+
+
+def test_a_tester_review_that_is_not_usable_is_checked_and_gives_no_red_mark(run):
+    """Choice 9 and 11: the build has a program but the Tester said "Unable to assess", not ready.
+    The status of the request is the same as for a ready build, so only the label tells it."""
+
+    class NoReview(ScriptedBuilder):
+        def _build_reply(self, prompt):
+            bad = REVIEW_MARKER in prompt.splitlines()
+            return "words" if bad else super()._build_reply(prompt)
+
+    result = run(5, NoReview({5: wrong(5, "shows the first dependency only")}))
+    assert result.label == "Unable to assess" and not result.passed
+    assert len(result.checks) == len(checks_for(5).cases)
+    assert not result.ready and not result.false_ready
 
 
 def test_a_build_that_ends_not_passing_is_still_checked(run):

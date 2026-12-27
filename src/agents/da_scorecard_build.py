@@ -34,8 +34,8 @@ from db_table_functions.db_tbl_da_approach import ApproachError
 from db_table_functions.db_tbl_da_audit import list_audit_events
 from db_table_functions.db_tbl_da_rulebook import get_active_version
 from db_table_functions.db_tbl_da_understand import get_session
-from pydantic_classes.da_build_models import LABEL_UNABLE
-from pydantic_classes.da_models import STATUS_READY_FOR_REVIEW, STATUS_READY_TO_BUILD
+from pydantic_classes.da_build_models import LABEL_READY, LABEL_UNABLE, LABEL_WITH_WARNINGS
+from pydantic_classes.da_models import STATUS_READY_TO_BUILD
 from pydantic_classes.da_rulebook_models import Rulebook
 from pydantic_classes.da_scorecard_models import BuildResult, ScorecardRequest
 from web.da_fake_browser_folder import FakeBrowserFolder
@@ -226,7 +226,8 @@ class _Build:
                 raise CheckFailed(message)
             raise _NotPassed(f"The build did not end. {message}")
         self.made["label"] = shown.label
-        self.made["ready"] = shown.request_status == STATUS_READY_FOR_REVIEW
+        # Not the status: that is the same when the Tester's review could not be used.
+        self.made["ready"] = shown.label in (LABEL_READY, LABEL_WITH_WARNINGS)
         revision = build.get_revision(settings, request_id)
         report = folder.run_job(build.prepare_write(settings, request_id, revision))
         build.save_write(settings, request_id, report, revision)

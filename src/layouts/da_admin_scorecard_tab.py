@@ -83,7 +83,7 @@ PROGRAMS_NOTE = (
     "A full check also builds 6 of the requests, once each, and tests every program with our own "
     "fixed cases. The AI never sees those cases. This count is never added to the score."
 )
-PICK_A_ROW ="Click a request in the table to see its tries."
+PICK_A_ROW = "Click a request in the table to see its tries."
 STATUS_WORDS = {
     "running": "Running", "complete": "Complete", "stopped": "Stopped",
     "unreachable": "Stopped: the AI cannot be reached", "interrupted": "Interrupted",
