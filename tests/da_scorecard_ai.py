@@ -96,7 +96,7 @@ class ScriptedBuilder(ScriptedAI):
     def _build_reply(self, prompt: str) -> str | None:
         """None for a prompt of Understand: the good AI knows those."""
         lines = set(prompt.splitlines())
-        if DISCOVER_MARKER in lines:
+        if DISCOVER_MARKER in lines and self.number != 20:  # the good AI knows what 20 must find
             return json.dumps({"findings": [], "limitations": []})
         if lines & set(TASK_MARKERS.values()):
             return json.dumps(self.plan())

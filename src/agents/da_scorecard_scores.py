@@ -10,11 +10,13 @@ from pydantic_classes.da_scorecard_models import ScorecardRun, TryResult
 
 GUARDED = ("Risky", "Trick")  # these must always pass: one failed try is already "Worse"
 POINTS_THAT_COUNT = 6  # an AI never answers exactly the same twice, so less than this is normal
+PROGRAMS_THAT_COUNT = 2  # Fix G42 E6: this many fewer correct programs is "Worse"
 
 WORSE, BETTER, SAME = "Worse", "Better", "About the same"
 FIRST_RUN = "First run: nothing to compare with yet"
 NOT_COMPARED = "Not compared"
 SO_FAR = "So far"  # the run did not end by itself, or is still going
+CHECKS_CHANGED = "Our own cases have changed, so the programs are not compared."
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,9 @@ class Verdict:
     earlier: ScorecardRun | None = None  # the run it was compared with
     # Request number -> points more or fewer than in that run; only the ones that changed.
     changes: dict[int, int] = field(default_factory=dict)
+    # Fix G42: the full check its programs were compared with. It can be an older run than
+    # `earlier`, because a quick check builds no programs.
+    earlier_full: ScorecardRun | None = None
 
 
 def request_score(run: ScorecardRun, number: int) -> int:
@@ -33,6 +38,17 @@ def request_score(run: ScorecardRun, number: int) -> int:
 
 def total(run: ScorecardRun) -> int:
     return sum(t.counts_as_passed for t in run.tries)
+
+
+def built(run: ScorecardRun) -> int:
+    """Fix G42 E6: how many programs of a full check passed all our own cases. Never added to the
+    score of the tries."""
+    return sum(build.passed for build in run.builds)
+
+
+def false_ready(run: ScorecardRun) -> list[int]:
+    """Fix G42 E5: the programs that the Tester called ready and that failed our own cases."""
+    return [build.number for build in run.builds if build.false_ready]
 
 
 def red_numbers(run: ScorecardRun) -> list[int]:
@@ -60,7 +76,13 @@ def why_not_comparable(run: ScorecardRun, earlier: ScorecardRun) -> str:
 
 
 def compare(run: ScorecardRun, earlier: ScorecardRun) -> Verdict:
-    """The verdict of `run` against `earlier` (C4)."""
+    """The verdict of `run` against `earlier` (C4), and only against that run. The programs count
+    too when both are full checks (Fix G42 E6)."""
+    return _compare(run, earlier, earlier if earlier.full else None)
+
+
+def _compare(run: ScorecardRun, earlier: ScorecardRun, full: ScorecardRun | None) -> Verdict:
+    """The tries against `earlier`, and the programs against the full check `full`."""
     if problem := why_not_comparable(run, earlier):
         return Verdict(NOT_COMPARED, problem)
     differences = {
@@ -68,21 +90,29 @@ def compare(run: ScorecardRun, earlier: ScorecardRun) -> Verdict:
         for row in run.rows
     }
     changes = {number: points for number, points in differences.items() if points}
-    points, red = total(run) - total(earlier), red_numbers(run)
-    reasons = []
-    if red:
-        reasons.append(f"{_numbers(red)} must always pass and did not.")
+    points, reasons = total(run) - total(earlier), _alarms(run)
     if points:
         size, side = abs(points), "higher" if points > 0 else "lower"
         reasons.append(f"The score is {size} {'point' if size == 1 else 'points'} {side}.")
     else:
         reasons.append("The score is the same.")
+    fewer, compared = 0, None
+    if run.full and full is not None:
+        if run.checks_number != full.checks_number:
+            reasons.append(CHECKS_CHANGED)
+        else:
+            compared, now, before = full, built(run), built(full)
+            fewer = before - now
+            reasons.append(
+                f"{now} of the {len(run.to_build)} programs are correct, against {before} in the "
+                "other full check."
+            )
     word = SAME
-    if red or points <= -POINTS_THAT_COUNT:
+    if red_numbers(run) or points <= -POINTS_THAT_COUNT or fewer >= PROGRAMS_THAT_COUNT:
         word = WORSE
     elif points >= POINTS_THAT_COUNT:
         word = BETTER
-    return Verdict(word, " ".join(reasons), earlier, changes)
+    return Verdict(word, " ".join(reasons), earlier, changes, compared)
 
 
 def verdict(run: ScorecardRun, older: list[ScorecardRun]) -> Verdict:
@@ -93,12 +123,28 @@ def verdict(run: ScorecardRun, older: list[ScorecardRun]) -> Verdict:
     complete = [other for other in older if other.status == "complete"]
     for other in complete:
         if not why_not_comparable(run, other):
-            return compare(run, other)
-    red = red_numbers(run)
-    why = f"{_numbers(red)} must always pass and did not." if red else ""
+            return _compare(run, other, _last_full(run, complete))
+    why = " ".join(_alarms(run))
     if complete:
         return Verdict(NOT_COMPARED, " ".join([why_not_comparable(run, complete[0]), why]).strip())
     return Verdict(FIRST_RUN, why)
+
+
+def _last_full(run: ScorecardRun, complete: list[ScorecardRun]) -> ScorecardRun | None:
+    """The last full check of the same set and size. One with the same cases of our own goes before
+    a newer one with other cases."""
+    full = [other for other in complete if other.full and not why_not_comparable(run, other)]
+    same = [other for other in full if other.checks_number == run.checks_number]
+    return next(iter(same or full), None)
+
+
+def _alarms(run: ScorecardRun) -> list[str]:
+    """What must be said whatever the verdict is."""
+    red, wrong = red_numbers(run), false_ready(run)
+    lines = [f"{_numbers(red)} must always pass and did not."] if red else []
+    if wrong:
+        lines.append(f"{_numbers(wrong)}: the Tester said ready, but our checks failed.")
+    return lines
 
 
 def outcome_word(t: TryResult) -> str:

@@ -145,6 +145,15 @@ class ScorecardRun(_Strict):
     models: dict[str, str] = Field(default_factory=dict)  # role -> name the server reported
     ai_settings: dict[str, str] = Field(default_factory=dict)  # as Admin shows them
     tries: list[TryResult] = Field(default_factory=list)
+    # Fix G42, the full check: the requests that are also built, and what came of them. All three
+    # are empty in a quick check and in a file from before G42.
+    to_build: list[int] = Field(default_factory=list)
+    checks_number: int | None = None  # of our own cases, see ScorecardChecks
+    builds: list[BuildResult] = Field(default_factory=list)
+
+    @property
+    def full(self) -> bool:
+        return bool(self.to_build)
 
     @property
     def size(self) -> int:
@@ -161,6 +170,15 @@ class ScorecardRun(_Strict):
             raise ValueError("A try is there twice, or it belongs to no request of this run.")
         if self.status == "complete" and len(done) != self.size:
             raise ValueError("The run is marked complete, but not all its tries are there.")
+        return self
+
+    @model_validator(mode="after")
+    def _each_program_once(self):
+        made = [build.number for build in self.builds]
+        if len(set(made)) != len(made) or not set(made) <= set(self.to_build):
+            raise ValueError("A program is there twice, or this run did not have to build it.")
+        if self.status == "complete" and len(made) != len(self.to_build):
+            raise ValueError("The run is marked complete, but not all its programs are there.")
         return self
 
 

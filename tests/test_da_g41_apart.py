@@ -16,7 +16,7 @@ from agents.da_escalation_routing import configure_admins
 from agents.da_installed_packages import configure as configure_packages
 from agents.da_rejected_reply_log import write_rejected_reply
 from tests.da_old_shapes import build_old_data_pack
-from tests.da_scorecard_ai import ScriptedAI
+from tests.da_scorecard_ai import ScriptedAI, ScriptedBuilder
 from tests.test_da_llm_client_onprem import onprem_settings
 
 
@@ -49,7 +49,7 @@ def _files(folder, but):
     }
 
 
-@pytest.mark.parametrize("mind", ["good", "bad", "useless"])
+@pytest.mark.parametrize("mind", ["good", "bad", "useless", "full"])
 def test_t2_everything_else_is_the_same_byte_for_byte(installation, monkeypatch, tmp_path, mind):
     class Useless(ScriptedAI):
         """Its answers are not usable, so the app writes them to a log."""
@@ -65,10 +65,13 @@ def test_t2_everything_else_is_the_same_byte_for_byte(installation, monkeypatch,
     before = _files(tmp_path, scorecard)
     assert {"test.db", f"index/{PIECES_NAME}", "logs/rejected.log"} <= set(before)
 
-    monkeypatch.setattr(requests, "post", (Useless if mind == "useless" else ScriptedAI)(mind))
-    assert sjob.start_scorecard(installation, "admin-0001", wait=True)[0]
+    full = mind == "full"  # Fix G42: the run that also builds 6 programs
+    ai = ScriptedBuilder() if full else (Useless if mind == "useless" else ScriptedAI)(mind)
+    monkeypatch.setattr(requests, "post", ai)
+    assert sjob.start_scorecard(installation, "admin-0001", wait=True, full=full)[0]
     run = sjob.all_runs(installation)[0].run
     assert (run.status, len(run.tries)) == ("complete", 20)
+    assert [b.passed for b in run.builds] == [True] * (6 if full else 0)
     if mind == "useless":
         assert sum(t.unusable for t in run.tries) > 20
 
