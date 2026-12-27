@@ -42,9 +42,9 @@ def running_lines(status_file):
     return [x for x in status_file.read_text(encoding="utf-8").splitlines() if "Running:" in x]
 
 
-def tick(status_file, alive=lambda pid: True):
+def tick(status_file, alive=lambda pid: True, killer=lambda pid: None):
     return c.tick(lambda: usage(), FakeGh(), None, status_file, NOW, lambda: None, alive,
-                  lambda pid: None)
+                  killer)
 
 
 def test_as1_launch_writes_the_line_from_the_real_start_time(status_file):
@@ -70,7 +70,8 @@ def test_the_line_is_gone_when_a_worker_ran_over_time(status_file):
     start(status_file)
     c._write_note(c.running_path(), {**json.loads(c.running_path().read_text()),
                                      "started": NOW - 7 * 3600})
-    tick(status_file)
+    there = {4242}  # G44, W9: the worker is gone after the stop
+    tick(status_file, alive=there.__contains__, killer=there.remove)
     assert running_lines(status_file) == []
 
 

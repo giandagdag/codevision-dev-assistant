@@ -25,26 +25,42 @@ its own detached process (`chief_tick.py run-worker`, not for you or the chief),
 `started <agent>` and returns. The chief writes "Running: <agent> since <time>" in STATUS.md and
 stops. The chief itself still runs in the foreground from `tick`.
 
-Two notes in `ops/state/` (local, Git ignores them):
+Notes in `ops/state/` (local, Git ignores them):
 | File | Written by | Holds |
 |---|---|---|
-| `running.json` | `launch` | agent, stage, phase, first 200 characters of the prompt, process id, start time, usage before |
+| `running.json` | `launch`, then the runner | agent, stage, phase, first 200 characters of the prompt, start time, usage before, and two process ids: the runner (`pid`, from `launch`) and claude (`claude_pid`, from the runner) |
 | `worker_done.json` | the runner | exit code, finish time, the reply (the reply also goes to `logs/workers/`) |
+| `unreadable_note.json` | the tick | how many ticks in a row could not read `running.json` |
+
+**Two processes per worker (Fix G44).** The runner is our small Python program; it starts claude and
+waits for it. AS400 comparison: the submitting job and the job it submitted. The tick looks at both.
+Each one is `alive`, `gone` or `unknown` (Windows gives no clear answer). Unknown counts as still there.
 
 What the tick does first on every wake-up (zero tokens while a worker runs):
-- **`busy`**: the worker is alive and younger than 6 hours (`MAX_WORKER_HOURS`). Nothing changes.
+- **`busy`**: the runner or claude is still there, and the worker is younger than 6 hours
+  (`MAX_WORKER_HOURS`). Nothing changes.
   `launch` also says `busy <agent>` while `running.json` exists: one worker at a time.
 - **Finished** (`worker_done.json`): one Log line, one ledger line, both notes removed, then the
   normal tick goes on and the chief wakes up.
-- **Vanished** (process gone, no `worker_done.json`, for example the laptop restarted): Log says
-  `ended without a result (vanished)`, ledger outcome `vanished`. The chief relaunches once with
+- **Vanished** (the runner AND claude are gone, no `worker_done.json`, for example the laptop
+  restarted): Log says `ended without a result (vanished): runner 4242 gone (no such process), claude
+  5151 gone (exit code 1)`, ledger outcome `vanished`. `claude pid not saved` in that line means that
+  only the runner was checked. The chief relaunches once with
   "continue from your last commit"; a second time it opens a `needs-gian` issue.
-- **Over the time limit**: the tick stops the whole process tree and logs `stopped: over the time
-  limit`. Same relaunch rule.
+- **Over the time limit**: the tick stops the runner and claude with everything they started, looks
+  again for up to 10 seconds, and logs `stopped: over the time limit`. Same relaunch rule. If one is
+  still there after 10 seconds, the tick stays `busy`, starts nothing, and opens the `needs-gian`
+  issue `G44: a worker over the time limit could not be stopped`. End the process in Task Manager;
+  the next tick then goes on by itself.
+- **`running.json` cannot be read** (damaged or locked): `busy`, because a worker may still run. At
+  the third tick in a row the tick opens the `needs-gian` issue `G44: running.json cannot be read`.
+  Check in Task Manager that no worker runs, then run `stop` (below). It removes the damaged note and
+  the count. It cannot stop a process, because the process id is unknown.
 
 **Stop a running worker by hand:** `.venv\Scripts\python ops\chief_tick.py stop` (Log says
 `stopped: by hand`, the chief does not relaunch), or end `python.exe` and `claude.exe` in Task
-Manager (the tick then logs it as vanished). Task Scheduler: keep "do not start a new instance".
+Manager (the tick then logs it as vanished; while one of the two still runs it stays `busy`).
+`stop` does not look again afterwards, so check in Task Manager that both are gone. Task Scheduler: keep "do not start a new instance".
 Turns per worker are in `AGENT_MAX_TURNS` (builder 400, chief 60). Inside a worker a Bash command may
 run 15 minutes (30 at most), because the full pytest run takes about 8.5 minutes.
 

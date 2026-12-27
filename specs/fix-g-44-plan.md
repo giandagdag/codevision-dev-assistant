@@ -16,11 +16,11 @@ Four steps, commit subjects "G44 step N". The builder does steps 1, 2 and 4. **C
 
 ## Open question for Gian
 
-**WAITING #236: two more old tests need the same change as `test_af6`.** Spec section 5 says which old tests change "and no others", but W9 also breaks these two. In both, the fake says "alive" for ever, also after the stop, so the tick must now answer "busy" and keep the note:
+**ANSWERED #236 (27 Dec): option A, only the pretend worker of these two tests changes. Two more old tests need the same change as `test_af6`.** Spec section 5 says which old tests change "and no others", but W9 also breaks these two. In both, the fake says "alive" for ever, also after the stop, so the tick must now answer "busy" and keep the note:
 - `test_ops_stall.py:114` `test_vanished_and_over_time_workers_are_checked_too[over-time]`
 - `test_ops_fix4_running.py:69` `test_the_line_is_gone_when_a_worker_ran_over_time`
 
-Recommended (A): only the fake changes, it says "gone" after the stop, and the asserts stay. Until the answer they are not edited. They are green now and turn red with step 3. Nothing in step 2 waits on this; the full green run of step 4 does.
+Recommended (A): only the fake changes, it says "gone" after the stop, and the asserts stay. They were changed in step 4, after the answer.
 
 ## Choices this plan makes where the spec leaves room
 
@@ -113,3 +113,7 @@ Every one of these is on the team's own side. Nothing in `src/` uses them.
 - Two G44 tests pass already, because they guard what must stay: the runner alone alive is "busy", and an end message next to an unreadable note is recorded first.
 - `test_af6` passes before and after: with one process that is gone after the stop, today's code is right too.
 - **Not proven yet:** the G44 tests have never been green, because the code of step 3 does not exist. A test that stays red after step 3 can be a mistake in the test. Then Claude chat says which one in the issue, and the builder corrects it in step 4.
+
+**Step 3 (Claude chat, commit 882fb3e).** `pytest tests/ops` on the laptop at the start of step 4: 2 failed, 771 passed. The 2 failures are exactly the two tests of #236. Every G44 test of step 2 is green, and no test of step 2 needed a correction.
+
+**Step 4, tests.** Callers: `queue` in `test_ops_stall.py` and `tick` in `test_ops_fix4_running.py` are test helpers used only in their own file. Each gets a `killer` argument whose default does what it did before, so the other uses need no change. After the change: `pytest tests/ops` 773 passed. `ruff check .`: all checks passed. Smoke check: passed.
