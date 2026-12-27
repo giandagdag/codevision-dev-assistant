@@ -148,6 +148,27 @@ Callers: none, no source change.
 - **Three details of step 3 that the plan did not say.** (1) The sentence of a verdict always starts with the red mark ("Number 10: the Tester said ready, but our checks failed."), also for a first run, so it is never hidden behind "About the same". The word of the verdict does not change by it, because E6 does not say so. (2) When the only earlier full check used another number of our own cases, the sentence says that the programs are not compared. (3) `Verdict.why` holds no dates: the tab adds "Compared with <date>" today. So the second date, of `earlier_full`, is step 4 (the tab and the PDF).
 - **Step 4, done 27 Dec.** The tab has "Run the full check", one question box for both buttons (`da-score-kind` remembers which one), the card "The 6 programs" and the column "Built" in the list of runs. The PDF has the same table and the reasons. The words of one program row (`build_row`, `BUILD_COLUMNS`) and of the comparison (`compared_with`, with the second date of choice 3) are in `da_scorecard_scores.py`, so the tab and the PDF use the same ones. Tests: `test_da_g42_tab.py` (with one browser test of the box), the G41 tests of the tab, Overview, PDF, scores, store and browser, the Admin gates, the label scan and the Admin page: all pass. Ruff clean, smoke check passed.
 - **Four details of step 4 that the plan did not say.** (1) "Fix rounds" is the rounds minus the first one, as on Admin Overview, because the first round writes the program. (2) The card follows the box "Run", as the table of 20 does. For a quick check it says so, and how to see the programs of a full check. (3) The choice boxes name the count too ("60 of 60, built 5 of 6"), so a full check can be found there. (4) The badge of the verdict is also red when the Tester said ready and our checks failed; its word does not change.
+- **Gian's answer on #232, 27 Dec: option A.** All 6 sample programs and expected results are right. The PR no longer waits for him.
+- **Step 5, done 27 Dec.** The browser test at 1366 and 1920 wide and the README. The GitHub run of 1b2679b was red: no test failed, and `ruff` on the laptop refused one line of the browser test that was too long. The line is wrapped in f16865f (words only, no code), and the GitHub run of f16865f is green (push run 52072239781, the whole suite on Linux).
+- **Full run 1, 27 Dec, on the code of f16865f** (the first two rows ran just before that commit, which changes only a docstring). Two batches hit the 30 minutes limit of one command, so they are split by letter.
+  | Batch | Passed | Skipped | Note |
+  |---|---|---|---|
+  | `tests/ops` | 735 | 0 | |
+  | `test_da_a*` | 931 | 1 | |
+  | `test_da_[b-d]*` | 723 | 0 | and 2 "xpassed". The command was stopped by the time limit after these files, so pytest printed no summary: counted from its progress lines, no failure |
+  | `test_da_[e-f]*` | 345 | 0 | |
+  | `test_da_g1` to `g38` | 1497 | 1 | also stopped by the time limit after these files: counted from the progress lines, no failure |
+  | `test_da_g39*` | 295 | 70 | |
+  | `test_da_g40*`, `g4_*`, `g5` to `g9`, `g_*`, `gi*` to `gu*` | 610 | 0 | |
+  | `test_da_g41*` | 322 | 0 | |
+  | `test_da_g42*` | 143 | 0 | |
+  | `test_da_[h-q]*` | 398 | 0 | |
+  | `test_da_[r-s]*` | 1109 | 0 | |
+  | `test_da_[t-z]*` | 621 | 0 | |
+  | `test_db*` | 120 | 0 | |
+  | **Total** | **7849** | **72** | and 2 "xpassed", 0 failed |
+
+  Ruff clean, smoke check passed.
 - **Z1:** see above.
 - **Plan review round 1: CHANGES NEEDED, 2 Must fix, 8 Should fix, 5 FYI.** All taken. Must fix: the callers of `run_try` in the browser test of G41 (step 2), and those of `draw_scorecard`, `scorecard_pdf`, `facts`, `top_content` and `runs_content` by line (step 4). Should fix: what "no text of our checks" means (step 1), the PR only after Gian's yes, the table of endings (choice 9), Stop in the build loop (choice 14), the sign of life while waiting for a slot (choice 12), the shared box and its numbers (step 4), and the places that make a `ScorecardRun` (step 3). FYI: choice 1 is in Gian's issue, the joined contract is tested, step 2 has two commits, the panel list names what stays, and the README names the 20 runs.
 - **Plan review round 2: CHANGES NEEDED, 1 Must fix, 3 Should fix, 4 FYI.** Must fix: the callers of `scorecard_shell` were not listed (step 4). The reviewer checked them, and none needs a change. The one fix round of the plan review is used, so by the house rules Gian decides: **WAITING #231, no step may start before his answer.** The findings are already in the plan text above, but no reviewer has seen these last changes: the callers of `scorecard_shell`, `_start_box` and `verdict_line`; the endings `unable` and `interrupted` (choice 9); the place of "Built and correct: 5 of 6" (step 4); the two earlier runs of a verdict (choice 3); who waits for a slot (step 2); the plain Python of the harness (step 1); the bar for the 6 (choice 15).
