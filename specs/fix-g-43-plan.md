@@ -81,3 +81,18 @@ After steps 1 and 2: the tests of the step, `ruff check .`, the smoke check, com
 - G43-3: each of the 8 tests was run alone, in 8 commands: 1 passed each time, about 25 seconds each.
 - `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
 
+**Step 2, Part B (28 Dec, laptop).**
+- The two map files with their three neighbours (`test_da_map_wait_rule.py`, `test_da_g31_map_browser.py`, `test_da_admin_catalog_look_browser.py`): 15 passed, no FLAKY line.
+
+| Test | Before | After |
+|---|---|---|
+| `test_g11_17_levels_2_and_3_...` | 120 seconds | 7 seconds |
+| `test_click_on_empty_space_clears_the_focus` | 48 seconds | 2 seconds |
+| `test_g2_4_dense_capability_picture` | 31 seconds | 3 seconds |
+| `test_g1_8_capability_map_pictures` | 26 seconds | 4 seconds |
+| The two map files together | 310 seconds | 85 seconds |
+
+- G43-5: the two files 5 times in a row, without an `xfail` mark: 11 passed each time (85, 116, 85, 84 and 85 seconds), no FLAKY line.
+- The 116 seconds of the second run come from one setup of 30 seconds, in `test_g4_15_...`. That test sends no map event and this fix does not change it. The cause was not looked for; it did not come back in the three runs after it.
+- `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+
