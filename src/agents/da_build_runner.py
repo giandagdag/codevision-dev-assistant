@@ -168,6 +168,28 @@ def safety_net_slot(settings: Settings, request_id: str) -> Iterator[None]:
             _condition.notify_all()
 
 
+# Fix G42 E7: a build of the AI scorecard. Its request lives in a temporary database, where the
+# numbers start at 0001 again, so its key is not a request number that a developer can have.
+SCORECARD_KEY: Key = ("scorecard", 0)
+
+
+def take_scorecard_slot(limit: int) -> bool:
+    """A slot for the scorecard, only when no developer's build waits and one is free. It never
+    stands in the queue, so a developer who comes later still goes first. False: look again later.
+    """
+    with _condition:
+        if _waiting or len(_active) >= limit:
+            return False
+        _active.add(SCORECARD_KEY)
+        return True
+
+
+def free_scorecard_slot() -> None:
+    with _condition:
+        _active.discard(SCORECARD_KEY)
+        _condition.notify_all()
+
+
 def _leave_queue(key: Key) -> None:
     with _condition:
         if key in _waiting:
