@@ -137,3 +137,8 @@ Every one of these is on the team's own side. Nothing in `src/` uses them.
 | **Total** | **7888** | **72** |
 
 0 failed. The GitHub push run 52124196839 on 0d3b03b is green: the whole suite on Linux, with the final `APP_VERSION`. Ruff clean; the smoke check passed on ffc51f5.
+
+**Code review round 1, on b991a7d: PASS, 0 Must fix.** 1 Should fix, 4 FYI.
+- Should fix, done: `_write_note` tries again for about a second when Windows refuses to replace the file (`PermissionError`). Claude chat added this in step 3, because the runner and `launch` now both use `running.json`; the spec and this plan did not name it. New test: `test_g44_7_a_note_that_windows_refuses_for_a_moment_is_written_again`. It was never red, because the code was there first.
+- FYI, done: the lost space in `NOW =` in `test_ops_chief_tick.py` is back.
+- FYI, not built: three rare cases in `ops/chief_tick.py`, now G44-a in `specs/parked-items.md`.

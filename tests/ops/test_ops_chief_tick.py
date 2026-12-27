@@ -12,7 +12,7 @@ import usage_guard as g
 
 from tests.ops.fake_claude import FakeClaude
 
-NOW =1_800_000_000.0
+NOW = 1_800_000_000.0
 ROOT = Path(__file__).resolve().parents[2]
 
 

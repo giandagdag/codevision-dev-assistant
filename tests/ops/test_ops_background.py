@@ -805,6 +805,23 @@ def test_g44_7_claude_is_stopped_when_its_pid_cannot_be_saved(clock, monkeypatch
     assert json.loads(c.done_path().read_text(encoding="utf-8"))["exit_code"] != 0
 
 
+def test_g44_7_a_note_that_windows_refuses_for_a_moment_is_written_again(clock, monkeypatch):
+    # Windows refuses to replace a file that another process is reading at that moment.
+    started, refusals = claude_starts(monkeypatch), [PermissionError(), PermissionError()]
+    write_running()
+    real_replace = c.os.replace
+
+    def replace(source, target):
+        if Path(target) == c.running_path() and refusals:
+            raise refusals.pop()
+        real_replace(source, target)
+
+    monkeypatch.setattr(c.os, "replace", replace)
+    c.run_worker("builder", "go")
+    assert refusals == [] and note()["claude_pid"] == CLAUDE
+    assert len(started) == 1 and not started[0].killed
+
+
 def test_g44_8_the_chiefs_own_run_never_writes_its_pid_into_the_builders_note(
     status_file, ledger_rows, monkeypatch
 ):
