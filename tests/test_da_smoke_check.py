@@ -1,15 +1,28 @@
 import tempfile
 
 import anthropic
+import pytest
 
 from da_smoke_check import main, run_smoke_check
 from tests.test_da_llm_client import FakeAnthropic, claude_settings
 
+_KEPT_RUN: list[tuple[int, str]] = []  # filled by the first test that uses fake_run
 
-def test_fake_provider_prints_the_approach_items_19_to_21(make_settings, capsys):
-    exit_code = run_smoke_check(make_settings())
 
-    output = capsys.readouterr().out
+@pytest.fixture
+def fake_run(make_settings, capsys):
+    """G43: one smoke check run (about 24 seconds) for all tests that only read its text.
+
+    Not scope="module": that would run before the safety fixtures of conftest.py. A run that raises
+    is not kept, so the next test tries again."""
+    if not _KEPT_RUN:
+        exit_code = run_smoke_check(make_settings())
+        _KEPT_RUN.append((exit_code, capsys.readouterr().out))
+    return _KEPT_RUN[0]
+
+
+def test_fake_provider_prints_the_approach_items_19_to_21(fake_run):
+    exit_code, output = fake_run
     assert exit_code == 0
     assert "19. CVDA-" in output
     assert "Approach with the fake provider reached READY_TO_BUILD" in output
@@ -19,10 +32,8 @@ def test_fake_provider_prints_the_approach_items_19_to_21(make_settings, capsys)
     assert "21. The Tester's prompt held all 7 criteria and none of the 2 planned" in output
 
 
-def test_fake_provider_prints_the_workspace_items_22_and_23(make_settings, capsys):
-    exit_code = run_smoke_check(make_settings())
-
-    output = capsys.readouterr().out
+def test_fake_provider_prints_the_workspace_items_22_and_23(fake_run):
+    exit_code, output = fake_run
     assert exit_code == 0
     assert "22. CVDA-" in output and "workspace ready in folder codevision-copy" in output
     assert "1 baselines taken, nothing written (tests stay in the app)" in output
@@ -30,10 +41,8 @@ def test_fake_provider_prints_the_workspace_items_22_and_23(make_settings, capsy
     assert "(src/agents/upload_validator.py); the step stays ws_ready" in output
 
 
-def test_fake_provider_prints_the_build_items_24_and_25(make_settings, capsys):
-    exit_code = run_smoke_check(make_settings())
-
-    output = capsys.readouterr().out
+def test_fake_provider_prints_the_build_items_24_and_25(fake_run):
+    exit_code, output = fake_run
     assert exit_code == 0, output
     assert "24. CVDA-" in output and "reached READY_FOR_REVIEW (Ready with warnings)" in output
     assert "in 3 rounds" in output and "frozen tests passing" in output
@@ -44,10 +53,8 @@ def test_fake_provider_prints_the_build_items_24_and_25(make_settings, capsys):
     assert "the old Layer C warning is gone" in output
 
 
-def test_fake_provider_prints_the_first_four_items(make_settings, capsys):
-    exit_code = run_smoke_check(make_settings())
-
-    output = capsys.readouterr().out
+def test_fake_provider_prints_the_first_four_items(fake_run):
+    exit_code, output = fake_run
     assert exit_code == 0
     assert "1. Active AI provider: fake" in output
     assert "2. New request created: CVDA-" in output
@@ -58,10 +65,8 @@ def test_fake_provider_prints_the_first_four_items(make_settings, capsys):
     assert "Smoke check passed." in output
 
 
-def test_fake_provider_prints_the_four_rulebook_items(make_settings, capsys):
-    exit_code = run_smoke_check(make_settings())
-
-    output = capsys.readouterr().out
+def test_fake_provider_prints_the_four_rulebook_items(fake_run):
+    exit_code, output = fake_run
     assert exit_code == 0
     assert "5. Rulebook v1 published from the seed file" in output
     assert "6. Request CVDA-2026-0001 is pinned to v1" in output
@@ -90,10 +95,8 @@ def test_runs_twice_in_a_row_and_cleans_up(make_settings, capsys, tmp_path, monk
     assert list(temp_root.iterdir()) == []
 
 
-def test_fake_provider_prints_the_onprem_items_13_and_14(make_settings, capsys):
-    exit_code = run_smoke_check(make_settings())
-
-    output = capsys.readouterr().out
+def test_fake_provider_prints_the_onprem_items_13_and_14(fake_run):
+    exit_code, output = fake_run
     assert exit_code == 0
     assert "13. Ping with onprem against the pretend server: OK in" in output
     assert "(model fake-qwen, server 127.0.0.1)" in output
@@ -102,10 +105,8 @@ def test_fake_provider_prints_the_onprem_items_13_and_14(make_settings, capsys):
     assert output.index("12. ") < output.index("13. ") < output.index("14. ")
 
 
-def test_fake_provider_prints_the_discover_items_15_to_17(make_settings, capsys):
-    exit_code = run_smoke_check(make_settings())
-
-    output = capsys.readouterr().out
+def test_fake_provider_prints_the_discover_items_15_to_17(fake_run):
+    exit_code, output = fake_run
     assert exit_code == 0
     assert "15. Pretend index loaded; exact search found UploadValidator.check_type" in output
     assert "meaning search found" in output and "safety filter dropped" in output
@@ -167,10 +168,8 @@ def test_invalid_provider_lists_allowed_values(monkeypatch, capsys):
     assert "fake, claude, onprem" in output
 
 
-def test_fake_provider_prints_the_four_understand_items(make_settings, capsys):
-    exit_code = run_smoke_check(make_settings())
-
-    output = capsys.readouterr().out
+def test_fake_provider_prints_the_four_understand_items(fake_run):
+    exit_code, output = fake_run
     assert exit_code == 0
     assert (
         "9. Loader: Rulebook v1 published. "

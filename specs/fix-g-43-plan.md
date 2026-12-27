@@ -74,3 +74,10 @@ After steps 1 and 2: the tests of the step, `ruff check .`, the smoke check, com
 **Plan review round 1:** 1 Must fix (the wrong fact in #240, the app version), 2 Should fix (the touch list of step 3 had no place for the answer of #240 and for the parked items), 4 FYI. All handled above.
 **Plan review round 2:** APPROVE, 0 Must fix. 1 Should fix (the silent second try of browser tests) and 1 FYI (the exception in the G43-6 check), handled above.
 
+**Step 1, Part A (28 Dec, laptop).**
+- G43-1, G43-4: `pytest tests/test_da_smoke_check.py`: 16 passed in 123 seconds. Before: 290 seconds, so 167 seconds less. The diff removes no `assert` line.
+- G43-2, by hand: item 5 in `src/da_smoke_check.py` got a wrong text. 1 failed (`test_fake_provider_prints_the_four_rulebook_items`), 15 passed. The file is back as it was: `git diff --stat -- src` is empty.
+- A3, by hand: the first use of the fixture raised an error. 1 error (the first test), the 7 others passed. The extra lines are out again.
+- G43-3: each of the 8 tests was run alone, in 8 commands: 1 passed each time, about 25 seconds each.
+- `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+
