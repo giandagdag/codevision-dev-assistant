@@ -96,3 +96,23 @@ After steps 1 and 2: the tests of the step, `ruff check .`, the smoke check, com
 - The 116 seconds of the second run come from one setup of 30 seconds, in `test_g4_15_...`. That test sends no map event and this fix does not change it. The cause was not looked for; it did not come back in the three runs after it.
 - `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
 
+**Step 3, GitHub.** Push run 52163301687 on 3bf48df: green, no failure line, no FLAKY line from `ops/ci_failures.py`. That tool also shows nothing when it cannot read the FLAKY notes, and a worker may not read them another way, so this is good but not perfect proof. CI-1a and CI-1b are closed in `specs/parked-items.md`; the PR run is looked at too (B4 still applies).
+
+**Step 3, full run 1, 28 Dec, laptop, on 3bf48df.** Batches 4 and 5 were split by letter, because they do not fit in one command. `tests/test_[!d]*.py` and `tests/test_da[!_]*.py` match no file, so they were left out.
+
+| Batch | Passed | Skipped |
+|---|---|---|
+| `tests/ops` | 774 | 0 |
+| `test_da_a*` | 931 | 1 |
+| `test_da_[b-f]*` | 1070 | 0 |
+| `test_da_g[12]*` | 827 | 0 |
+| `test_da_g3*` | 965 | 71 |
+| the other `test_da_g*`, and `test_da_[h-q]*` | 1474 | 0 |
+| `test_da_[r-s]*` | 1109 | 0 |
+| `test_da_[t-z]*` and `test_db*` | 741 | 0 |
+| **Total** | **7891** | **72** |
+
+0 failed, no FLAKY line. The last run of G44 had 7889 passed, 2 "xpassed" and 72 skipped: the same 7891 tests, and the two are now normal passes.
+
+**G43-6:** `git diff --stat origin/main...HEAD` lists three files in `specs/` and three in `tests/`, nothing else.
+
