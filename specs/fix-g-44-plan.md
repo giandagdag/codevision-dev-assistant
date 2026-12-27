@@ -1,0 +1,99 @@
+# Fix G44 plan: never start a second worker while the first one is still alive
+
+Spec: `specs/fix-g-44.md` (v1.0, approved 27 Dec). Branch `phase-g-fix-44`, cut from `origin/main` at 1541032 (the merge of G42, PR #234).
+Four steps, commit subjects "G44 step N". The builder does steps 1, 2 and 4. **Claude chat does step 3**, because builders cannot edit `ops/`. The PR goes into `main` and **Gian merges it, not the chief**. No new library, no app change, no setting.
+
+## Checks at branch start
+
+**Green before the start (Z1).** The last merged PR is #234 (`phase-g-fix-42`). `ops/ci_failures.py phase-g-fix-42` at cb066ee: pull_request run 52097394119 success, push run 52097345083 success. No laptop baseline is needed.
+
+**Board check (spec section 3).** Both listed items exist: the WORKING line is `status_board.top_line` (`ops/status_board.py:449-454`), the Log rows are in `build_body` (`:528-529`, cut at 160 characters). The longest normal vanished line (two pids, two reasons, date in front) is about 135 characters, so the board shows it whole. Everything else on the board stays. That includes a damaged `running.json`: the board shows no worker for it, as today (`test_ops_status_board.py:326`), while the tick says "busy". The issue of W6 then appears in the list of questions.
+
+**Facts of spec section 1, checked against the ledger and the logs.** The worker note is no longer on disk (the start of this builder removed it); its first line is in STATUS.md.
+- The three "vanished" ledger lines (12:51, 13:21, 13:51) are there, as the spec says, and one of 14 Nov.
+- **New:** the builder of 13:51 ended normally at 18:50, with a reply file (`20261227-105037-builder.json`) and a ledger line "ok". So its runner lived for 5 hours, started by the same code. The three others were gone at their first tick, at most 30 minutes after their start. The cause is therefore not something that always happens. What it is stays unknown.
+- Nothing in the logs names what ended the runners. The logs record no process ids. That is what W10 adds.
+
+## Open question for Gian
+
+**WAITING #236: two more old tests need the same change as `test_af6`.** Spec section 5 says which old tests change "and no others", but W9 also breaks these two. In both, the fake says "alive" for ever, also after the stop, so the tick must now answer "busy" and keep the note:
+- `test_ops_stall.py:114` `test_vanished_and_over_time_workers_are_checked_too[over-time]`
+- `test_ops_fix4_running.py:69` `test_the_line_is_gone_when_a_worker_ran_over_time`
+
+Recommended (A): only the fake changes, it says "gone" after the stop, and the asserts stay. Until the answer they are not edited. They are green now and turn red with step 3. Nothing in step 2 waits on this; the full green run of step 4 does.
+
+## Choices this plan makes where the spec leaves room
+
+1. **How the tests look at Windows.** The spec names the Windows calls exactly (W4), so the tests replace `ctypes.WinDLL` and `ctypes.get_last_error` with fakes and set `sys.platform`. The tests then do not depend on the inside of `chief_tick.py`.
+2. **A gh failure at the 3rd unreadable tick.** The tick still says "busy", and the next tick tries again. `open_gian_issue` already refuses a second open issue with the same title, so there is still one issue. Without this a single failed `gh` call would leave the team busy and nobody told.
+3. **`stop` by hand does not look again after the stop.** W9 speaks of the time limit only, and `test_af12` (which must not change) has a worker that says "alive" for ever and expects "stopped builder". Known limit: when a stop by hand fails, the note is gone and the next tick can start a worker. Named in the PR for Gian.
+4. **`CLAUDE.md` changes too** (the three "Current phase" lines). Spec section 7 does not list it, but the house rules ask for it in every fix. Nothing else in that file changes.
+5. **`tests/ops/conftest.py` gets a `Popen` that raises, and `PIPE`.** It is the safety net that stops a test from starting a real process. Today it covers `subprocess.run` only, and W1 moves the start of claude to `Popen`.
+
+## What step 3 must offer (the tests of step 2 rely on this)
+
+| Piece | Name and behaviour |
+|---|---|
+| W1 | `real_launcher(prompt, agent="chief", platform=None, on_start=None)`. It starts claude with `subprocess.Popen(...)`, looked up on `chief_tick.subprocess`, then calls `on_start(process.pid)`, then `communicate()`. When `on_start` raises, it stops the process it just started and lets the error go on, so `run_worker` writes the end message |
+| W2, W3 | `run_worker` gives `on_start=` to the launcher **only when `running.json` exists**. Without a note it calls `launcher(prompt, agent)` as today (three old tests rely on it) |
+| W3 | No pid after 30 seconds: the launcher is not called, and `worker_done.json` has an exit code other than 0 and the reason in `crash`, with the word "pid" in it |
+| Waiting | W3 and W9 wait with `time.sleep` and measure with `time.monotonic` or by counting. The tests replace both, so no test really waits |
+| W4 | `pid_state(pid, platform=None)` returns "alive", "gone" or "unknown". `pid_alive(pid, platform=None)` is "not gone" |
+| Fakes | The `alive` argument of `tick`, `check_queue`, `stop_worker` and `read_running` stays a function that returns True or False: False means "gone". `killer` stays a function that gets the pid to stop: first the runner, then claude, and never a pid that is "gone" |
+| W6 | `ops/state/unreadable_note.json`. The tick passes `gh` to `check_queue` as a new argument with a default, because `test_ops_stall.py:88` calls it without. A `running.json` that does not exist also sets the count back |
+| W7 | A `worker_done.json` that is there still gives "already finished", before the unreadable note is looked at. The text of `stop` contains "no process" and "pid" |
+| W8, Linux | `stop_tree(pid, platform=None, run=None, killpg=None, group=None)`: off Windows it ends the group `group or pid`. For claude the tick and `stop` pass `group=<runner pid>`. On Windows `group` is not used |
+| W9 | At most 10 seconds of waiting. The title is "G44: a worker over the time limit could not be stopped". A gh failure is logged and the tick still says "busy" |
+| W10 | `runner 4242 gone (no such process), claude 5151 gone (exit code 1)`, or `claude pid not saved`, or `runner pid not saved`. `stop` on a worker that is gone writes the same line. Off Windows the reason is `no such process` |
+
+## Callers
+
+| Changed piece | Used at | Needs a change |
+|---|---|---|
+| `real_launcher` | `chief_tick.py:977` (`run_worker`), `:1148` (`tick --launch`) | `:977` yes (W2); `:1148` no, it must not get the callback |
+| `run_worker` | `chief_tick.py:1161` | no |
+| `pid_alive` | `chief_tick.py:1007`, `:1072`, `:1144` (board) | the first two also need the reason (W10); the board no |
+| `stop_tree` | `chief_tick.py:967`, `:1007`, `:1066` | `:967` no; the other two pass the group |
+| `check_queue` | `chief_tick.py:416`, `test_ops_stall.py:88` | `:416` passes `gh`; the test no |
+| `stop_worker` | `chief_tick.py:1163`, `test_ops_background.py`, `test_ops_fix4_running.py:79` | no |
+| `running.json` | read at `chief_tick.py:511`, `:544`, `:948`, `:1011`, `:1067`, `status_board.py:566`; existence only at `:573`, `:609` | `:1011`, `:1067` and the board yes; the others only use `agent` or the existence, no |
+
+Every one of these is on the team's own side. Nothing in `src/` uses them.
+
+## Touch list (Z3)
+
+| Step | Files |
+|---|---|
+| 1 | `specs/fix-g-44.md`, this plan, `CLAUDE.md` |
+| 2 | `tests/ops/test_ops_background.py`, `tests/ops/conftest.py`, `tests/ops/test_ops_chief_tick.py` (4 fakes), `tests/ops/test_ops_status_board.py` (1 fake), this plan |
+| 3 (Claude chat) | `ops/chief_tick.py`, `ops/status_board.py` |
+| 4 | `docs/automation.md`, this plan; `test_ops_stall.py` and `test_ops_fix4_running.py` after the answer on #236 |
+
+**Not in any commit:** `docs/*.png` that older browser tests rewrite, `ops/work_queue.json`, the stray `specs/parked-items.md.add`.
+
+## Steps
+
+1. **Spec, plan, plan review.** The checks above. Proof: the plan reviewer says 0 Must fix.
+2. **The tests, pushed red.** G44-1 to G44-11 in `test_ops_background.py`. The old tests that change on purpose, exactly as spec section 5 lists them: the damaged note is now "busy" (renamed to say so), the fake of `test_af6` says "gone" after the stop, and the fakes under `real_launcher` replace `Popen`. Proof: the run of these three files is pasted below; every failure is one of these tests, and all other tests in `tests/ops` still pass. Then the `needs-gian` issue "G44: Claude chat must now edit ops/ (step 3)", and the run ends. No PR.
+3. **Claude chat: W1 to W11** in the two `ops/` files. The chief commits them alone. Proof: the tests of step 2 are green.
+4. **Docs, full checks, code review, PR.** `docs/automation.md`: what "vanished" means now, the second pid, the unreadable note, the failed stop, and `stop`. Then the 5 test batches, ruff, the smoke check, code review (max 3 rounds) and the PR. A finding in `ops/` goes to Claude chat through a `needs-gian` issue. The PR body says that Gian merges it. Proof: the counts below and a green GitHub run.
+
+## Test coverage of the spec
+
+| Spec | Test |
+|---|---|
+| W5, G44-1 | runner gone and claude alive, and the other way round: "busy", note kept, Log unchanged, no chief |
+| W10, G44-2 | both gone, with the reasons read from the fake Windows calls |
+| W4, G44-3 | errors 5 and 87, exit codes 259 and 1, a failed `GetExitCodeProcess`; the tick with an unknown claude |
+| W6, G44-4 | not JSON, not an object, cannot be opened; the count; the good read; a failed gh; the end message first |
+| W8, G44-5 | both alive; only claude alive; the Linux group; `stop` by hand |
+| W9, G44-6 | still there: "busy", note kept, one issue in two ticks; gone after a few seconds: recorded |
+| W1, W3, G44-7 | launch first; runner first; no pid at all; saving claude's pid fails |
+| W2, G44-8 | the chief's foreground run with the real launcher and a fake `Popen` |
+| Section 4, G44-9 | a note without `claude_pid`: "busy", vanished, over the limit, the board |
+| W7, G44-10 | `stop` with an unreadable note |
+| W11, G44-11 | the top line of the board |
+
+## Results
+
+(filled in per step)
