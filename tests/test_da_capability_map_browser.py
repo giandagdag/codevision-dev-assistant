@@ -145,10 +145,6 @@ def check_no_overlap(page, size, level) -> int:
     return len(nodes)
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="Chromium tab crashes ('Target crashed') on the GitHub runner, parked CI-1a",
-)
 def test_g11_17_levels_2_and_3_have_no_overlap_at_1366_and_1920(make_live_page, live):
     OUT.mkdir(parents=True, exist_ok=True)
     for size in SIZES:  # a fresh page per screen size
@@ -165,7 +161,8 @@ def check_levels_g11_17(page, size) -> None:
     wait_for_map_ready(page, min_nodes=10)
     cy = "document.getElementById('da-map-graph')._cyreg.cy"
     wait_for_tap_hook(page)
-    page.evaluate(f"() => {cy}.getElementById('ingestion').emit('tap')")  # focus ...
+    # G43: the braces keep the script from giving back the whole map, which Playwright would copy
+    page.evaluate(f"() => {{ {cy}.getElementById('ingestion').emit('tap'); }}")  # focus ...
     page.get_by_text("Open", exact=True).first.click()  # ... and open: level 2
     page.wait_for_function(
         "() => { const el = document.getElementById('da-map-graph');"
@@ -173,12 +170,11 @@ def check_levels_g11_17(page, size) -> None:
         " return !!(c && c.getElementById('ingestion').empty() && c.nodes().length >= 2); }",
         timeout=10000)
     assert check_no_overlap(page, size, 2) >= 2
-    page.evaluate(f"() => {cy}.nodes()[0].emit('tap')")  # a program: level 3
+    page.evaluate(f"() => {{ {cy}.nodes()[0].emit('tap'); }}")  # a program: level 3
     wait_for_map_ready(page, min_nodes=2)
     check_no_overlap(page, size, 3)
 
 
-@pytest.mark.xfail(strict=False, reason="CI-1b: Chromium tab crash on the runner (Target crashed)")
 def test_click_on_empty_space_clears_the_focus(make_live_page, live):  # G6 C4, parked item G6-a
     page = make_live_page(live)
     try:
@@ -194,11 +190,11 @@ def check_empty_click(page) -> None:
     wait_for_map_ready(page, min_nodes=10)
     cy = "document.getElementById('da-map-graph')._cyreg.cy"
     wait_for_tap_hook(page)  # G11 W8: the tap hook must be set before the first tap
-    page.evaluate(f"() => {cy}.nodes()[0].emit('tap')")
+    page.evaluate(f"() => {{ {cy}.nodes()[0].emit('tap'); }}")
     page.wait_for_function(
         "() => { const el = document.getElementById('da-map-graph');"
         " return !!(el && el._cyreg && el._cyreg.cy.nodes('.faded').length > 0); }", timeout=10000)
-    page.evaluate(f"() => {cy}.emit('tap')")  # the target is the picture itself: empty space
+    page.evaluate(f"() => {{ {cy}.emit('tap'); }}")  # the target is the picture itself: empty space
     page.wait_for_function(
         "() => { const el = document.getElementById('da-map-graph');"
         " return !!(el && el._cyreg && el._cyreg.cy.nodes('.faded').length === 0); }",
