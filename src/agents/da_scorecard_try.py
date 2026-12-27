@@ -115,13 +115,30 @@ def run_try(
 ) -> TryResult:
     """One try. The caller has set `space` with in_space. RunStopped is the only error that comes
     out; every other one is saved as "App error" (B6)."""
+    fields = in_own_database(
+        space, settings, rulebook, item, lambda own, talk: _run(own, item, stop, talk), clock
+    )
+    twice = asked_twice([a.question for a in fields["asked"]])
+    return TryResult(attempt=attempt, asked_twice=twice, **fields)
+
+
+def in_own_database(
+    space: Space,
+    settings: Settings,
+    rulebook: Rulebook,
+    item: ScorecardRequest,
+    work: Callable[[Settings, Talk], dict],
+    clock: Callable[[], float],
+) -> dict:
+    """The frame of one try and of one build (Fix G42): a database of its own, the errors, and what
+    was counted. `work` gives the fields that are its own."""
     space.counts, started, talk = Counts(), clock(), Talk()
     result = {"passed": False, "reason": "", "error": ""}
     with TemporaryDirectory(prefix="da_scorecard_") as folder:
         own = settings_for(settings, Path(folder) / "try.db")
         try:
             publish_first_version(own.db_path, rulebook, PERSON, "The starter rules of the app")
-            result |= _run(own, item, stop, talk)
+            result |= work(own, talk)
         except RunStopped:
             raise
         except PLAIN_ERRORS as error:
@@ -132,17 +149,29 @@ def run_try(
     if result["error"]:
         result["reason"] = f"App error: {result['error']}"
     counts = space.counts
-    return TryResult(
-        number=item.number, attempt=attempt, seconds=round(clock() - started, 1),
-        asked=talk.asked, asked_twice=asked_twice([a.question for a in talk.asked]),
-        calls=counts.calls, cut=counts.cut, unusable=counts.unusable,
-        prompt_tokens=counts.prompt_tokens, completion_tokens=counts.completion_tokens, **result,
-    )  # fmt: skip
+    return {
+        "number": item.number, "seconds": round(clock() - started, 1), "asked": talk.asked,
+        "calls": counts.calls, "cut": counts.cut, "unusable": counts.unusable,
+        "prompt_tokens": counts.prompt_tokens, "completion_tokens": counts.completion_tokens,
+        **result,
+    }  # fmt: skip
 
 
 def _run(
     settings: Settings, item: ScorecardRequest, stop: Callable[[], bool], talk: Talk
 ) -> dict:
+    request_id = agree(settings, item, stop, talk)
+    record = get_session(settings.db_path, request_id).record
+    passed, reason, points = _judge(settings, request_id, item, talk, record)
+    text = requirement_text(record)
+    return {"passed": passed, "reason": reason, "points": points, "requirement": text}
+
+
+def agree(
+    settings: Settings, item: ScorecardRequest, stop: Callable[[], bool], talk: Talk
+) -> str:
+    """From the first message to the end of Understand. Returns the request number; `talk` says how
+    it ended."""
     if item.flow == "new":
         view = create_understand_request(settings, item.first_message, developer_id=PERSON)
         request_id, revision = view.request.request_id, view.revision
@@ -153,10 +182,7 @@ def _run(
         raise RunStopped
     submit_form(settings, request_id, item.form, revision)
     answer_all(settings, request_id, item, stop, talk)
-    record = get_session(settings.db_path, request_id).record
-    passed, reason, points = _judge(settings, request_id, item, talk, record)
-    text = requirement_text(record)
-    return {"passed": passed, "reason": reason, "points": points, "requirement": text}
+    return request_id
 
 
 def _start_enhance(settings: Settings, item: ScorecardRequest, stop: Callable[[], bool]) -> str:

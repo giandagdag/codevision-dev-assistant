@@ -209,3 +209,29 @@ class CheckResult(_Strict):
     negative: bool
     passed: bool
     message: str = ""  # what was different, empty when it passed
+
+
+class BuildResult(_Strict):
+    """One of the 6 requests, built once and tested with our own cases (E5)."""
+
+    number: int = Field(ge=1)
+    passed: bool  # all our checks passed, whatever the label of the build is
+    reason: str
+    error: str = ""  # "App error": the short reason, as in TryResult
+    label: str = ""  # what the build itself said, empty when it never got that far
+    ready: bool = False  # the build ended as ready for review, so the Tester was satisfied
+    checks: list[CheckResult] = Field(default_factory=list)
+    rounds: int = 0
+    asked: list[Asked] = Field(default_factory=list)
+    requirement: str = ""
+    seconds: float = 0  # without the wait for a free slot
+    calls: int = 0
+    cut: int = 0
+    unusable: int = 0
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+
+    @property
+    def false_ready(self) -> bool:
+        """"The Tester said ready, but our checks failed": the most important thing to know."""
+        return self.ready and not self.passed and not self.error
