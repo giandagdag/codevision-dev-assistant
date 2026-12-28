@@ -660,6 +660,9 @@ pill shows the step (`e_find` to `s_accepted`).
   sign-in pages. No restart is needed. Git ignores the folder, so each new ZIP folder needs the copy
   again, the same as `.env`. Without the files the pages show the text "CODEVISION" and no UOB logo.
   A file that is there but cannot be used gives one line in the app's window, with the reason.
+  **Tab icon (G47).** Copy `favicon.ico` into the same folder: the icon on the browser tab, on every page.
+  The exact name, a real ICO file, at most 1 MB. A PNG renamed to `.ico` does not work. A tab can keep
+  the old icon until you close it and open a new one. Without the file the tab looks as it did before.
 
 ## Four safety gaps (G40)
 

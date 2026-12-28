@@ -100,7 +100,26 @@ After steps 1 and 2: the tests of the step, `ruff check .`, the smoke check, com
 
 **Step 2 (28 Dec, laptop).**
 - Red first, the new page tests before the code: **2 failed, 3 passed**. G47-2: `assert [[], [], [], ...=3.4.0'], ...] == [['/favicon.i...a1fef2'], ...]`. G47-5: `assert [] == ['/favicon.ico?v=d5a1fef2']`. The three that passed are the pages without a usable file, which stay as they were.
-- After the red run, that last test was widened: it now covers no file and all five bad files, and it also checks the log line.
+- After the red run, the test of those pages was widened: it now covers no file and all five bad files, and it also checks the log line.
 - After the code, the new file and 10 test files of the callers, the two browser files included: 119 passed. No existing test changed.
 - `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+
+**Step 3, the docs (28 Dec, laptop).** `README.md` and `docs/build-work-test.md` each name the folder, the exact name, a real ICO file, at most 1 MB, that a renamed PNG does not work, and that a tab can keep the old icon. The second one also has the log line of the icon.
+
+**Full run 1 (28 Dec, laptop, commit 6211fe6 plus the docs of step 3).** GitHub runs 6211fe6: push run 52290645146 success. The large batches were split so that each stays under the time limit. `tests/test_db*.py` are the only files that the last patterns of batch 5 match.
+
+| Batch | Passed | Failed | Skipped |
+|---|---|---|---|
+| `tests/ops` | 774 | 0 | 0 |
+| `test_da_a*` | 931 | 0 | 1 |
+| `test_da_[b-f]*` | 1070 | 0 | 0 |
+| `test_da_g[1-2]*` | 827 | 0 | 0 |
+| `test_da_g3*` | 965 | 0 | 71 |
+| `test_da_g[4-9]*`, `test_da_g[_a-z]*`, `test_da_[h-q]*` | 1688 | 0 | 0 |
+| `test_da_[r-s]*` | 1109 | 0 | 0 |
+| `test_da_[t-z]*` | 621 | 0 | 0 |
+| `test_db*` | 120 | 0 | 0 |
+| Total | 8105 | 0 | 72 |
+
+That is the last run of G45 (8083 passed, 72 skipped) plus the 22 new tests of this fix. `ruff check .`: all checks passed.
 
