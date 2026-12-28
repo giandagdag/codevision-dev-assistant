@@ -109,3 +109,8 @@ The plan review says that A3 ("never left out") does touch this. It goes into th
 - One change to the design while building: a waiting gap is never dropped by plain code (see the table). The plan said that a covered one would go away, but the criterion of a similar gap covers it too.
 - After the code: the two files, 44 passed. The test files of the callers: 519 and 677 passed. No other existing test changed.
 - `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+
+**Step 2 (29 Dec, laptop).**
+- Red first, the three tests of G49-8 before the code: **3 failed** (`IndexError`: the block `asked_before` is not in the prompt).
+- After the code, `test_g45_6` failed for `rule_check` only, as the spec expects ("At index 61 diff: '## Asked before ...' != '## How to reply'"). Then the entry `rule_check` of `da_g45_before.json` was saved again; the other 29 entries did not change.
+- The new file, the G45 tests and the test files of the callers: 455 passed. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."

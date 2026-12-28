@@ -328,6 +328,62 @@ def test_g49_7_a_full_list_with_no_place_left_names_them_at_once(settings):
     assert _lines(view) == [f"{LIST_FULL}alpha, bravo."] and _confirmed(view)
 
 
+# --- G49-8: the prompt ---
+
+DECIDED = (
+    "The developer already decided the cases under 'asked before'. Do not report a case that only "
+    "refines one of them or the criterion that came from it, such as the exact value at a limit it "
+    "already names. Report a case only when it is a different kind of input or situation."
+)
+LIMIT_RULE = (
+    "- A sentence that names a limit (too short, too long, minimum, maximum, at least, at most, "
+    'limit, range) without a number is an "uncovered" case: ask for the number.'
+)
+
+
+def _asked_before(prompt: str) -> str:
+    start, end = "[[INFO starts: asked_before]]\n", "\n[[INFO ends: asked_before]]"
+    return prompt.split(start)[1].split(end)[0]
+
+
+class Keeps(Finds):
+    """It also keeps the prompts of the rule check."""
+
+    def __init__(self, *rounds):
+        super().__init__(*rounds)
+        self.prompts = []
+
+    def complete(self, prompt, system=None):
+        if prompt.startswith(RULE_CHECK_MARKER):
+            self.prompts.append(prompt)
+        return super().complete(prompt, system)
+
+
+def test_g49_8_the_prompt_holds_the_answered_cases_and_the_rule_once(settings):
+    request_id = request_with(settings, 5, gaps=2, answered_gaps=["two\nlines"])
+    client = Keeps([])
+    press_next(settings, request_id, NEED_HELP, "please help")
+    press_next(settings, request_id, ADD_CRITERION, client=client)
+
+    (prompt,) = client.prompts
+    assert _asked_before(prompt) == "two lines\nbridge parcel"  # nobody decided the first card
+    flat = " ".join(prompt.split())
+    assert flat.count(DECIDED) == 1 and flat.count(LIMIT_RULE) == 1
+
+
+def test_g49_8_no_answered_case_gives_none(settings):
+    client = Keeps([])
+    _proceed(settings, _at_checkpoint(settings), client)
+    assert _asked_before(client.prompts[0]) == "(none)"
+
+
+def test_g49_8_refine_sends_none(settings, v2_request):  # noqa: F811
+    pending = lanes.get_refine_state(settings, v2_request).pending_record
+    client = Keeps([])
+    lanes.check_record(settings, v2_request, pending, client)
+    assert _asked_before(client.prompts[0]) == "(none)"
+
+
 # --- G49-9: a request from before G49 ---
 
 

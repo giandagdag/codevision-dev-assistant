@@ -370,7 +370,9 @@ def _describe(t: Text) -> str:
 FILE_PROMPTS: dict[str, Callable[[Text], str]] = {
     "safety": lambda t: safety.build_prompt(t("Add Excel upload")),
     "understand": _understand,
-    "rule_check": lambda t: rule_check.build_prompt(the_record(t), the_rulebook()),
+    "rule_check": lambda t: rule_check.build_prompt(
+        the_record(t), the_rulebook(), (t("no file"), t("an empty sheet"))
+    ),
     "advisor": _advisor,
     "advice_reword": _advice_reword,
     "merge_criteria": _merge_criteria,

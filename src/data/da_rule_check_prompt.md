@@ -16,6 +16,10 @@ Out of scope (item numbers are for your reply):
 
 {{info:request}}
 
+## Asked before (the cases the developer already decided, one on each line; information only)
+
+{{info:asked_before}}
+
 ## How to reply
 
 Reply with one JSON object only, no other words:
@@ -40,3 +44,6 @@ Reply with one JSON object only, no other words:
 - "uncovered" lists inputs and situations that a developer of this change should decide and that no
   criterion covers: no input or no arguments, empty values, wrong type, too long, missing file, the
   error path of each step. At most 5, most important first. If every case is covered, reply "uncovered": [].
+  The developer already decided the cases under 'asked before'. Do not report a case that only
+  refines one of them or the criterion that came from it, such as the exact value at a limit it
+  already names. Report a case only when it is a different kind of input or situation.
