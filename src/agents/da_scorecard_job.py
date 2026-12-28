@@ -18,6 +18,7 @@ from agents.da_admin_overview import THINKING_LABEL, _thinking_text
 from agents.da_admin_rebuild import _lock_path, _take_lock, running_since
 from agents.da_app_version import APP_VERSION
 from agents.da_llm_client import get_llm_client
+from agents.da_safe_replace import try_again
 from agents.da_scorecard_build import run_build_try
 from agents.da_scorecard_checks import load_checks
 from agents.da_scorecard_person import RunStopped
@@ -165,8 +166,9 @@ def _work(
     settings: Settings, rulebook: Rulebook, folder: Path, started: datetime, run: ScorecardRun
 ) -> None:
     try:
-        with TemporaryDirectory(prefix="da_scorecard_run_") as temporary:
-            space = make_space(Path(temporary) / "own", folder, lambda: _beat(folder, run))
+        # Fix G48: Windows may refuse to delete this folder. That says nothing about the results.
+        with TemporaryDirectory(prefix="da_scorecard_run_", ignore_cleanup_errors=True) as temp:
+            space = make_space(Path(temp) / "own", folder, lambda: _beat(folder, run))
             with in_space(space):
                 run.status = _all_work(settings, rulebook, folder, started, run, space)
     except Exception:  # noqa: BLE001  a thread must never die without a log line
@@ -179,8 +181,11 @@ def _work(
         logger.exception("The end of the scorecard run was not saved.")
     finally:
         with _guard:
-            if _is_mine(folder, started):
-                job.clear_stop(folder)
+            if _is_mine(folder, started, if_refused=False):  # never delete the lock of another run
+                try:
+                    job.clear_stop(folder)
+                except OSError as error:  # the next start deletes it
+                    logger.warning("The Stop file was not deleted (%s).", type(error).__name__)
                 _lock_path(folder).unlink(missing_ok=True)
 
 
@@ -223,11 +228,22 @@ def _all_work(
         except RunStopped:
             return "stopped"
         run.models.update(space.counts.models)
-        save_run(folder, run)
+        _save(folder, run)
         _beat(folder, run)
         if space.failed_in_a_row >= FAILED_CALLS_LIMIT:
             return "unreachable"
     return "complete"
+
+
+def _save(folder: Path, run: ScorecardRun) -> None:
+    """Fix G48: one save that fails never ends the run. The next one writes all results again."""
+    try:
+        save_run(folder, run)
+    except OSError as error:
+        logger.warning(
+            "The scorecard was not saved after %s tries (%s). The run goes on.",
+            len(run.tries), type(error).__name__,
+        )  # fmt: skip
 
 
 def _let_developers_go_first(folder: Path, run: ScorecardRun, stop) -> None:
@@ -238,8 +254,11 @@ def _let_developers_go_first(folder: Path, run: ScorecardRun, stop) -> None:
         _beat(folder, run, paused=True)
         _sleep(LOOK_AGAIN_SECONDS)
     if began is not None:
-        with _guard:
-            job.shift_clock(folder, _now() - began)
+        try:
+            with _guard:
+                job.shift_clock(folder, _now() - began)
+        except OSError as error:  # then only "time left" is wrong
+            logger.warning("The scorecard clock was not moved (%s).", type(error).__name__)
 
 
 def _beat(folder: Path, run: ScorecardRun, **fields) -> None:
@@ -257,9 +276,14 @@ def _beat(folder: Path, run: ScorecardRun, **fields) -> None:
         logger.warning("The scorecard status was not saved (%s).", type(error).__name__)
 
 
-def _is_mine(folder: Path, started: datetime) -> bool:
+def _is_mine(folder: Path, started: datetime, if_refused: bool = True) -> bool:
+    """Is the lock still the one of this run? `if_refused` is the answer when Windows keeps
+    refusing to read it: a lock that is there says nothing against this run (Fix G48)."""
     try:
-        lock = json.loads(_lock_path(folder).read_text(encoding="utf-8"))
+        lock = json.loads(try_again(lambda: _lock_path(folder).read_text(encoding="utf-8")))
+    except PermissionError as error:
+        logger.warning("The scorecard lock could not be read (%s).", type(error).__name__)
+        return if_refused
     except (OSError, ValueError):
         return False
     return lock.get("started") == started.isoformat(timespec="seconds")

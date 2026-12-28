@@ -6,16 +6,28 @@ The tests play the refusal. Only a run at work proves it with the real program t
 import ast
 import json
 import os
+import shutil
+import tempfile
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
+import requests
 
-from agents import da_safe_replace, da_sandbox_runner
+from agents import da_admin_job, da_safe_replace, da_sandbox_runner
 from agents import da_scorecard_job as sjob
 from agents.da_admin_rebuild import LOCK_NAME
 from agents.da_safe_replace import WAITS, replace_file
 from agents.da_sandbox import run_tests
-from tests.test_da_g41_job import run_now, settings, tries  # noqa: F401  (fixtures by name)
+from agents.da_scorecard_store import list_runs
+from tests.da_scorecard_ai import ScriptedAI
+from tests.test_da_g41_job import (  # noqa: F401  (fixtures by name)
+    clock,
+    developer,
+    run_now,
+    settings,
+    tries,
+)
 
 SRC = Path(da_safe_replace.__file__).parents[1]
 REFERENCE = Path(__file__).parent / "fixtures" / "da_reference_codevision"
@@ -129,6 +141,206 @@ def test_g48_5_a_last_save_that_fails_shows_as_interrupted(
     assert not (sjob.folder_of(settings) / LOCK_NAME).exists()
     run = sjob.all_runs(settings)[0].run  # what the page shows
     assert (run.status, len(run.tries)) == ("interrupted", 60)
+
+
+@pytest.mark.usefixtures("published_rulebook")
+def test_g48_4_a_save_that_fails_does_not_end_the_run(
+    settings, tries, replaces, caplog  # noqa: F811
+):
+    in_the_file = {}
+
+    def during(_space, number, attempt, _stop):
+        if attempt == 1:
+            in_the_file[number] = len(list_runs(sjob.folder_of(settings))[0].run.tries)
+        replaces.refuse = is_run_file if (number, attempt) == (5, 1) else lambda *_files: False
+
+    tries.during = during
+    run = run_now(settings)
+    assert (run.status, len(run.tries)) == ("complete", 60)
+    assert [in_the_file[number] for number in (5, 6, 7)] == [4, 4, 6]  # the next save has them all
+    assert warnings_of(caplog) == [
+        "The scorecard was not saved after 5 tries (PermissionError). The run goes on."
+    ]
+
+
+def warnings_of(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == sjob.__name__]
+
+
+# --- folders that cannot be deleted (P4) ---
+
+
+@pytest.fixture
+def stuck(monkeypatch, tmp_path):
+    """No temporary folder of the scorecard can be deleted. Gives the place where they stay."""
+    place = tmp_path / "temp"
+    place.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(place))
+    real = shutil.rmtree
+
+    def rmtree(path, *args, onexc=None, **more):
+        if not Path(path).name.startswith("da_scorecard_"):
+            return real(path, *args, onexc=onexc, **more)
+        try:
+            raise OSError("in use")
+        except OSError as error:
+            onexc(os.rmdir, path, error)
+
+    def start():
+        monkeypatch.setattr(shutil, "rmtree", rmtree)
+        return place
+
+    return start
+
+
+@pytest.mark.usefixtures("published_rulebook")
+def test_g48_6_folders_that_stay_do_not_change_the_results(
+    settings, clock, stuck, monkeypatch  # noqa: F811
+):
+    monkeypatch.setattr(sjob, "ATTEMPTS", 1)
+    monkeypatch.setattr(requests, "post", ScriptedAI("good"))
+    before = run_now(settings)
+    clock.time += timedelta(minutes=1)  # the time is the name of a run
+    place = stuck()
+    run = run_now(settings)
+    assert run.run_id != before.run_id
+    assert (run.status, len(run.tries)) == ("complete", 20)
+    assert [_result(t) for t in run.tries] == [_result(t) for t in before.tries]
+    assert len(list(place.iterdir())) == 21  # one for each try, and the one of the run
+
+
+def _result(one_try):
+    return one_try.number, one_try.passed, one_try.reason, one_try.error, one_try.calls
+
+
+@pytest.mark.usefixtures("published_rulebook")
+def test_g48_6_an_error_of_the_work_itself_still_ends_the_run(
+    settings, stuck, monkeypatch, caplog  # noqa: F811
+):
+    def broken(*_args):
+        raise ValueError("made up")
+
+    monkeypatch.setattr(sjob, "make_space", broken)
+    stuck()
+    assert run_now(settings).status == "error"
+    assert "ValueError: made up" in caplog.text
+
+
+# --- the lock, the clock and the Stop file (P5) ---
+
+
+@pytest.fixture
+def lock(monkeypatch, settings):  # noqa: F811
+    """The lock file of the run. The next `refused` reads of it are refused."""
+
+    class Lock:
+        path = sjob.folder_of(settings) / LOCK_NAME
+        refused = 0
+
+    real = Path.read_text
+
+    def read_text(self, *args, **more):
+        if self.name == LOCK_NAME and Lock.refused:
+            Lock.refused -= 1
+            raise PermissionError(13, "Access is denied")
+        return real(self, *args, **more)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    return Lock
+
+
+OTHER_RUN = json.dumps({"started": "2026-12-27T01:00:00"})
+
+
+@pytest.mark.usefixtures("published_rulebook")
+@pytest.mark.parametrize(("reads", "warnings"), [(1, 0), (len(WAITS) + 1, 1)])
+def test_g48_7_a_lock_that_is_refused_for_a_moment(
+    settings, tries, lock, caplog, reads, warnings  # noqa: F811
+):
+    def during(_space, number, attempt, _stop):
+        if (number, attempt) == (4, 1):
+            lock.refused = reads
+
+    tries.during = during
+    run = run_now(settings)
+    assert (run.status, len(run.tries), lock.refused) == ("complete", 60, 0)
+    assert len(warnings_of(caplog)) == warnings and not lock.path.exists()
+
+
+@pytest.mark.usefixtures("published_rulebook")
+@pytest.mark.parametrize("reads", [0, 1])
+def test_g48_7_the_lock_of_another_run_still_ends_it(
+    settings, tries, lock, waits, reads  # noqa: F811
+):
+    def during(_space, number, _attempt, _stop):
+        if number == 4:
+            lock.path.write_text(OTHER_RUN, encoding="utf-8")
+            lock.refused = reads
+
+    tries.during = during
+    assert sjob.start_scorecard(settings, "admin-0001", wait=True)[0]
+    assert len(waits) == reads
+    assert lock.path.read_text(encoding="utf-8") == OTHER_RUN
+    run = list_runs(sjob.folder_of(settings))[0].run
+    assert (run.status, len(run.tries)) == ("interrupted", 4)
+
+
+@pytest.mark.usefixtures("published_rulebook")
+def test_g48_7_no_lock_still_ends_it_at_once(settings, tries, lock, waits):  # noqa: F811
+    tries.during = lambda _space, number, *_: lock.path.unlink() if number == 4 else None
+    run = run_now(settings)
+    assert (run.status, len(run.tries), waits) == ("interrupted", 4, [])
+
+
+@pytest.mark.usefixtures("published_rulebook")
+def test_g48_7_a_lock_that_cannot_be_read_at_the_end_is_not_deleted(
+    settings, tries, lock  # noqa: F811
+):
+    """It may be the lock of another run."""
+
+    def during(_space, number, attempt, _stop):
+        if (number, attempt) == (20, 3):
+            lock.path.write_text(OTHER_RUN, encoding="utf-8")
+            lock.refused = 100
+
+    tries.during = during
+    assert sjob.start_scorecard(settings, "admin-0001", wait=True)[0]
+    lock.refused = 0
+    assert lock.path.read_text(encoding="utf-8") == OTHER_RUN
+    assert list_runs(sjob.folder_of(settings))[0].run.status == "complete"
+
+
+@pytest.mark.usefixtures("published_rulebook")
+def test_g48_8_the_clock_after_a_pause_is_refused(
+    settings, tries, clock, developer, lock, monkeypatch, caplog  # noqa: F811
+):
+    def refused(*_args):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(da_admin_job, "shift_clock", refused)
+    clock.on_wait = developer
+    assert run_now(settings).status == "complete" and not lock.path.exists()
+    assert len(warnings_of(caplog)) == 1
+
+
+@pytest.mark.usefixtures("published_rulebook")
+def test_g48_8_a_stop_file_that_stays_does_not_keep_the_lock(
+    settings, tries, lock, monkeypatch  # noqa: F811
+):
+    def refused(*_args):
+        raise PermissionError(13, "Access is denied")
+
+    def during(_space, number, _attempt, _stop):
+        if number == 5:
+            sjob.stop_scorecard(settings)
+            held.setattr(da_admin_job, "clear_stop", refused)
+
+    tries.during = during
+    with monkeypatch.context() as held:
+        run = run_now(settings)
+        assert (run.status, len(run.tries)) == ("stopped", 5) and not lock.path.exists()
+    tries.during = lambda *_args: None
+    assert run_now(settings).status == "complete"  # the next start deletes the old Stop
 
 
 # --- nobody replaces a file without the helper (P2) ---

@@ -119,3 +119,8 @@ After steps 1 and 2: the tests of the step, `ruff check .`, the smoke check, com
 - Red first, without the helper file: `ImportError: cannot import name 'da_safe_replace' from 'agents'`, no test could run. With only the helper: **4 failed, 14 passed**. G48-3: `assert ('interrupted', 4) == ('complete', 60)`, with the same `PermissionError` out of `save_run` as at work. G48-9: the 13 app files replace by themselves. G48-10: the sandbox lost its results, and the runner had no waits. The 14 that passed are the tests of the helper (G48-1, G48-2), of the search itself, and G48-5, which proves that something stays the same.
 - After the code: the new file and the test files of the callers, 878 passed. The sandbox files, `test_da_evidence.py` and `tests/ops/test_ops_status.py`, 428 passed and 70 skipped (attacks that only run on Linux, as before). No existing test changed.
 - `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+
+**Step 2 (28 Dec, laptop).**
+- Red first, the new tests before the code: **7 failed, 22 passed**. G48-4: the run ended early, with the `PermissionError` out of `save_run`. G48-6: the run ended as "error" although all tries were done (F3). G48-7: the lock refused at one read and at all reads of one check, and one read of another run's lock without a second look. G48-8: both. Passed from the start, because they prove that something stays the same: an error of the work itself, another run's lock, no lock, and a lock that cannot be read at the end.
+- After the code: the new file, `test_da_g41_*` and `test_da_g42_*`, 497 passed. No existing test changed.
+- `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
