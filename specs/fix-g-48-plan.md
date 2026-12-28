@@ -185,3 +185,7 @@ Why in the two shared functions and not in a copy for the scorecard: the page as
 | Total | 8141 | 0 | 72 |
 
 That is the full run of G47 (8105 passed, 72 skipped) plus the 36 new tests of this fix.
+
+**Code review round 1 (29 Dec, d3d0c15):** PASS, 0 Must fix, 0 Should fix, 3 FYI. Z5: no change in behaviour that the spec does not name. The review is closed. The three FYI are G48-a in `specs/parked-items.md` (not on the touch list; the house rules keep deferrals there).
+
+There is no full run 2: nothing in `src/` or `tests/` changed after run 1.
