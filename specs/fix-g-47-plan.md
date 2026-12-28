@@ -123,3 +123,9 @@ After steps 1 and 2: the tests of the step, `ruff check .`, the smoke check, com
 
 That is the last run of G45 (8083 passed, 72 skipped) plus the 22 new tests of this fix. `ruff check .`: all checks passed.
 
+**Code review round 1 (28 Dec, a314984):** PASS, 0 Must fix, 0 Should fix, 2 FYI. The review is closed.
+- FYI, no change: a space is missing after `=` in `tests/test_da_g47_tab_icon.py:27`. It is looks only and ruff accepts it. A change to a test file would ask for a second full run.
+- FYI: the changed pictures in `docs/`, `ops/work_queue.json` and `specs/parked-items.md.add` in the working folder stay out of the commits. They do.
+
+There is no full run 2: nothing in `src/` or `tests/` changed after run 1.
+
