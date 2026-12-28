@@ -79,6 +79,7 @@ Commit subjects "G45 step N". The PR goes into `main`; the chief merges. No new 
 **Existing tests that change on purpose** (only the expected prompt text). Expected from a search; the real list is written per step under Results:
 - `test_da_approach_flow_change.py:67`, `test_da_tester_agent.py:47`, `test_da_refine_agent.py:83`: the old separator lines.
 - `test_da_build_agent.py:148`: a `##` heading directly above its text.
+- `test_da_understand_form.py:427-428`: a label directly above its text (step 3; found while building).
 - `test_da_g30_characterisation.py:136`: the fingerprint of the full test plan prompt (step 3).
 - `test_da_g38_pins.py:25`: the fingerprint of a full prompt.
 - `test_da_g38_background.py:128`: takes the background out of the full prompt.
@@ -127,4 +128,13 @@ After steps 1 to 5: the tests of the step, `ruff check .`, the smoke check, comm
 - Exact comparison, before any line is added: all 30 prompts are equal to the "before" file, character for character ("different: [] of 30").
 - Three tests turned green and lost their mark: `information` with the nasty texts (G45-4), the F4 case (G45-5), and the line break in a short value (G45-3, planned for step 3; it needs only `one_line`). One small test was added for F8: the wording holds no `- `, and no line of it looks like a block or a task line.
 - The tests of all changed modules and their callers, 29 files: 533 passed, 120 xfailed. No existing test changed. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+
+**Step 3, P4 and P6 for the nine request prompts (28 Dec, laptop).**
+- `pytest tests/test_da_g45_information.py`: the 38 marks of these nine prompts and of the two extra rules are gone and pass. 82 tests still wait for steps 4 and 5.
+- Three existing tests changed, only the expected prompt text:
+  - `test_da_tester_agent.py:47`: the old separator lines around the typed case.
+  - `test_da_g30_characterisation.py:136`: the fingerprint of the full test plan prompt, after G45-6 passed for `test_plan`.
+  - `test_da_understand_form.py:427-428`: a label directly above its text ("Already decided by the developer:"). It was not on the list. It is the same kind as a `##` heading directly above its text: the start line now stands between them.
+- The new test file with 26 test files of the changed prompts and their callers: 566 passed, 1 failed (the fingerprint above), 82 xfailed. 18 more files of flows that use these prompts: 415 passed, 1 failed (the label above). After the two corrections, 11 files, with these two and the scorecard and smoke check tests: 276 passed.
+- `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
 

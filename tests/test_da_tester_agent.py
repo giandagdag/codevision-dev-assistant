@@ -44,7 +44,7 @@ def test_the_case_prompt_has_the_plan_so_far_and_the_typed_case_between_lines():
 
     assert CASE_MARKER in prompt and PLAN_MARKER not in prompt
     assert "- T-1 (AC-1): given g1; expect e1" in prompt
-    assert "----------\nan empty sheet is rejected\n----------" in prompt
+    assert "[[INFO starts: typed]]\nan empty sheet is rejected\n[[INFO ends: typed]]" in prompt
     assert "information only" in prompt
 
 

@@ -22,8 +22,6 @@ FILES = {p.name[len("da_"):-len("_prompt.md")]: p for p in (SRC / "data").glob("
 # The prompts that get their lines in a later step of the build. A test that is not built yet must
 # fail (strict), so a step cannot forget to take its names out of here.
 LATER = {
-    "step 3": ("safety", "understand", "rule_check", "advisor", "advice_reword", "merge_criteria",
-               "discover", "test_plan", "test_case"),
     "step 4": ("approach", "build_contract", "build_tests", "build_code", "build_code_tests",
                "build_judge", "tester_review"),
     "step 5": ("safety_net", "safety_net_fix", "refine_lane", "refine_repro", "refine_revision",
@@ -310,7 +308,6 @@ def test_g45_6_the_rest_of_the_prompt_is_the_one_from_before(name):
 # --- G45-7 and G45-8: the two extra rules ---
 
 
-@later("step 3")
 def test_g45_7_the_safety_rule_stands_after_the_request():
     prompt = g45.build("safety")
 
@@ -327,7 +324,6 @@ def test_g45_7_an_order_in_the_request_does_not_change_a_stop():
     assert safety.decide(GateScan("none", ()), verdict) == safety.DECISION_STOP
 
 
-@later("step 3")
 def test_g45_8_the_understand_prompt_holds_its_rule_once():
     prompt = g45.build("understand")
 

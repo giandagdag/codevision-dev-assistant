@@ -133,7 +133,8 @@ def test_approach_protected_file(policy):
 
 # Hash of today's prompt for the fixed sample record. Any change to the prompt text, even when the
 # Agent standard is off, breaks this on purpose (G30-1). Fix G36 A4 added two sentences to it.
-PLAN_PROMPT_SHA256 = "84fa8977012df696190a7084d695fa76efb4e4a896e73b8105951a07e27a60b9"
+# Fix G45 added the information lines and their wording (tests/test_da_g45_information.py, G45-6).
+PLAN_PROMPT_SHA256 = "666ed924f7ab0c1313932aa8d2d7c26eb4544ed633cfd1a41623bead237c59bb"
 
 
 def test_the_tester_test_plan_prompt_is_unchanged():
