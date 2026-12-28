@@ -154,3 +154,18 @@ After steps 1 to 5: the tests of the step, `ruff check .`, the smoke check, comm
 - Tests of the callers: 14 files with 144 passed and 2 failed (the fingerprint and the separator lines above); after the change 15 files with 340 passed, and 24 more files with 391 passed.
 - `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
 
+**Step 6, full run 1 (28 Dec, laptop, commit 4a28d60).** GitHub runs the same commit: push run 52216264753 success.
+
+| Batch | Passed | Failed | Skipped |
+|---|---|---|---|
+| 1. `tests/ops` | 774 | 0 | 0 |
+| 2. `test_da_a*` | 931 | 0 | 1 |
+| 3. `test_da_[b-f]*` | 1070 | 0 | 0 |
+| 4. `test_da_[g-q]*`, in parts | 3456 | 0 | 71 |
+| 5. `test_da_[r-z]*` (1730) and the eight `test_db_*` files (120) | 1850 | 0 | 0 |
+| Total | 8081 | 0 | 72 |
+
+Batch 4 passed the time limit of 30 minutes and was stopped inside `test_da_g42_run.py`. Up to that file it had 2641 passed and 71 skipped, counted from its output. The rest ran in two more commands: 809 passed (from `test_da_g42_run.py` on) and 6 passed (`test_da_g_review_fixes.py`). Together that is the 3527 tests that batch 4 collects. Batch 5 took 32 minutes and finished. Its patterns `test_[!d]*`, `test_d[!a]*` and `test_da[!_]*` were refused by pytest, so the eight `test_db_*` files, the only files they match, were named one by one. The skipped tests are 70 in `test_da_g39_*`, which need Linux, and one each in `test_da_g30_demo.py` and `test_da_arch_denylist.py`, which need a file that is not on this laptop.
+
+`git diff --stat origin/main...HEAD`: only `src/agents/`, `src/data/*prompt*.md`, `tests/`, `specs/` and `CLAUDE.md` (spec section 8).
+
