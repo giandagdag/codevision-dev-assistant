@@ -5,7 +5,6 @@ proposes: nothing is saved here (there is no database handle), the developer rea
 card and presses Next.
 """
 
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +12,7 @@ from pathlib import Path
 from agents.da_cut_reply import CUT_NOTE, CUT_PROBLEM, Tries
 from agents.da_llm_client import LLMClient, LLMClientError
 from agents.da_problem_kinds import problem_kinds
+from agents.da_prompt_fill import fill_template
 from agents.da_rejected_reply_log import write_rejected_reply
 from agents.da_reply_reader import read_json_object
 from agents.da_rule_conflicts import values_in
@@ -32,7 +32,6 @@ NO_MATCH_MESSAGE = "None of the criteria fits a merge. Replace one, or choose No
 FAILED_MESSAGE = (
     "The AI could not merge these. Edit the text yourself, or choose another answer."
 )
-_PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
 
 @dataclass(frozen=True)
@@ -102,9 +101,7 @@ def _build_prompt(gap: Gap, offered: Sequence[AcceptanceCriterion]) -> str:
         "criteria": "\n".join(f"{c.id}: {criterion_text(c)}" for c in offered),
         "limit": str(LIST_ITEM_LIMIT),
     }
-    template = PROMPT_FILE.read_text(encoding="utf-8")
-    # one pass, so request text that looks like a {{placeholder}} is never filled in
-    return _PLACEHOLDER.sub(lambda match: values[match.group(1)], template)
+    return fill_template(PROMPT_FILE, values)
 
 
 def _problems(

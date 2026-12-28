@@ -123,3 +123,8 @@ After steps 1 to 5: the tests of the step, `ruff check .`, the smoke check, comm
 - `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
 - The search of G45-2 also finds `da_smoke_check.py`, which sends a fixed text; it is on the list with that reason.
 
+**Step 2, P1 to P3 (28 Dec, laptop).**
+- Exact comparison, before any line is added: all 30 prompts are equal to the "before" file, character for character ("different: [] of 30").
+- Three tests turned green and lost their mark: `information` with the nasty texts (G45-4), the F4 case (G45-5), and the line break in a short value (G45-3, planned for step 3; it needs only `one_line`). One small test was added for F8: the wording holds no `- `, and no line of it looks like a block or a task line.
+- The tests of all changed modules and their callers, 29 files: 533 passed, 120 xfailed. No existing test changed. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+

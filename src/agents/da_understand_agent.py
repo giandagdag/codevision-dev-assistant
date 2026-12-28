@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from agents.da_cut_reply import CUT_NOTE, CUT_PROBLEM, Tries
 from agents.da_llm_client import LLMClient, LLMReply, get_llm_client
 from agents.da_problem_kinds import problem_kinds
+from agents.da_prompt_fill import fill_template, one_line
 from agents.da_rejected_reply_log import write_rejected_reply
 from agents.da_understand_checks import (
     build_candidate,
@@ -44,7 +45,6 @@ SCRIPT_MODEL = "fake-understand-script"
 MAX_ATTEMPTS = 2
 
 _EMPTY_REPLY = {"updates": {}, "ambiguities": [], "hint": ""}
-_PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 # Some models wrap JSON in a ```json fence even when told not to; that wrapper is allowed.
 _FENCED_REPLY = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 # Reasoning models (CodeVision's default is "reasoning-vlm") put their thinking in <think> tags.
@@ -121,17 +121,15 @@ def build_prompt(
         "record": record.model_dump_json(indent=2),
         "decided": _bullets(decided),
         "queued": _bullets(queued),
-        "question": question,
+        # Several decisions at once come as several lines; the answer repeats each question.
+        "question": one_line(question),
         "answer": answer,
         "allowed_fields": ", ".join(INTERPRETER_FIELDS),
         "text_fields": ", ".join(TEXT_FIELDS),
         "list_fields": ", ".join(LIST_FIELDS),
         "list_limit": str(LIST_LENGTH_LIMIT),
     }
-    template = PROMPT_FILE.read_text(encoding="utf-8")
-    # One pass over the template only, so text inside the answer that looks like a
-    # {{placeholder}} is never filled in.
-    return _PLACEHOLDER.sub(lambda match: values[match.group(1)], template)
+    return fill_template(PROMPT_FILE, values)
 
 
 def interpret(

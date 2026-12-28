@@ -28,6 +28,7 @@ from agents.da_cut_reply import CUT_NOTE, CUT_PROBLEM, Tries
 from agents.da_guidance import guidance_block
 from agents.da_llm_client import LLMClient, LLMClientError, LLMReply, get_llm_client
 from agents.da_problem_kinds import problem_kinds
+from agents.da_prompt_fill import fill_template
 from agents.da_rejected_reply_log import write_rejected_reply
 from agents.da_reply_reader import NOT_JSON, pick_json
 from agents.da_understand_advice import prompt_lines as advice_prompt_lines
@@ -67,7 +68,6 @@ TASK_MARKERS: dict[str, str] = {
 SCRIPT_MODEL = "fake-approach-script"
 MAX_ATTEMPTS = 2
 
-_PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 # A hit line in the prompt: "[3] path :: symbol (kind)".
 _HIT_LINE = re.compile(r"^\[(\d+)\] (\S+) :: (.*?) \(\w+\)$", re.MULTILINE)
 # A target line of the enhance section: "- Target (list it in files with action modify): path".
@@ -254,13 +254,6 @@ def list_limits_text() -> str:
             f"  - libraries: at most {LIBRARY_COUNT_LIMIT}.",
         ]
     )
-
-
-def fill_template(template_file: Path, values: dict[str, str]) -> str:
-    """Fill a prompt template in one pass, so typed text that looks like a {{placeholder}} is
-    never filled in."""
-    template = template_file.read_text(encoding="utf-8")
-    return _PLACEHOLDER.sub(lambda match: values[match.group(1)], template)
 
 
 def format_findings(discovery: DiscoveryResult) -> str:

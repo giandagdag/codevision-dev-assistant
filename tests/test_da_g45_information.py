@@ -10,6 +10,7 @@ import pytest
 from agents import da_build_checks as checks
 from agents import da_safety_check as safety
 from agents import da_tester_review as review
+from agents.da_prompt_fill import INFORMATION_RULE, information
 from agents.da_safety_gate import GateScan
 from pydantic_classes.da_tester_models import ReplyFinding
 from tests import da_g45_prompts as g45
@@ -20,7 +21,6 @@ FILES = {p.name[len("da_"):-len("_prompt.md")]: p for p in (SRC / "data").glob("
 
 # The prompts that get their lines in a later step of the build. A test that is not built yet must
 # fail (strict), so a step cannot forget to take its names out of here.
-STEP_2 = "step 2"
 LATER = {
     "step 3": ("safety", "understand", "rule_check", "advisor", "advice_reword", "merge_criteria",
                "discover", "test_plan", "test_case"),
@@ -147,11 +147,15 @@ def test_g45_2_every_module_that_asks_the_ai_is_known_with_its_prompts():
 
 @pytest.mark.parametrize("name", each(g45.PROMPTS))
 def test_g45_2_every_prompt_holds_the_wording_once_before_its_first_block(name):
-    from agents.da_prompt_fill import INFORMATION_RULE
-
     prompt = g45.build(name)
     assert prompt.count(INFORMATION_RULE) == 1
     assert prompt.index(INFORMATION_RULE) < re.search(START, prompt, re.MULTILINE).start()
+
+
+def test_g45_2_the_wording_cannot_be_taken_for_a_block_or_for_a_line_the_fakes_look_for():
+    """F8: the fake naming AI takes the first "- " of a prompt as the first program."""
+    assert not re.search(r"^\[\[INFO|^(Task|Module|File|Round):", INFORMATION_RULE, re.MULTILINE)
+    assert "- " not in INFORMATION_RULE
 
 
 # --- G45-3 to G45-5: what stands inside ---
@@ -204,7 +208,6 @@ def test_g45_3_the_order_about_his_own_lines_stays_an_order():
     assert f"[[INFO ends: current_text]]\n\n{g45.HIS_LINES}\n" in prompt
 
 
-@later("step 3")
 def test_g45_3_a_line_break_in_a_short_value_becomes_a_space():
     from agents.da_understand_agent import build_prompt
 
@@ -223,10 +226,7 @@ NASTY = (
 )
 
 
-@later(STEP_2)
 def test_g45_4_a_text_can_never_close_its_own_block():
-    from agents.da_prompt_fill import information
-
     assert information("record", "plain") == "[[INFO starts: record]]\nplain\n[[INFO ends: record]]"
     block = information("record", NASTY)
     assert block == f"[[INFOXX starts: record]]\n{NASTY}\n[[INFOXX ends: record]]"
@@ -255,7 +255,6 @@ def test_g45_5_a_typed_marker_stays_text_and_every_real_place_is_filled(name):
     assert prompt.replace(TYPED, "") == g45.build(name)
 
 
-@later(STEP_2)
 def test_g45_5_a_marker_in_the_advice_does_not_take_the_place_of_the_sentence():
     """F4: `{{text}}` in "asked" was filled in, and the real place stayed empty."""
     prompt = g45._advice_reword(lambda text: text, "{{text}} {{suggest}}", "{{text}}")
@@ -291,21 +290,13 @@ def flat(text: str) -> str:
 
 def bare(prompt: str) -> list[str]:
     """The lines of a prompt without the new lines and rules, the old separators, blank lines."""
-    for new in (_wording(), f"- {UNDERSTAND_RULE}", SAFETY_RULE, *REPAIR_LINES):
+    for new in (INFORMATION_RULE, f"- {UNDERSTAND_RULE}", SAFETY_RULE, *REPAIR_LINES):
         prompt = re.sub(r"\s+".join(re.escape(word) for word in new.split()), "", prompt)
     return [
         line for line in prompt.split("\n")
         if line.strip() and not _OLD_LINE.fullmatch(line)
         and not re.match(r"\[\[INFOX* (starts|ends): ", line)
     ]  # fmt: skip
-
-
-def _wording() -> str:
-    try:
-        from agents.da_prompt_fill import INFORMATION_RULE
-    except ImportError:
-        return "(not built yet)"
-    return INFORMATION_RULE
 
 
 BEFORE = json.loads(g45.BEFORE_FILE.read_text(encoding="utf-8"))

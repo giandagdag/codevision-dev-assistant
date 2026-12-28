@@ -24,6 +24,7 @@ from agents.da_admin_tagger import (
 )
 from agents.da_code_clusters import Group, groups, path_weights
 from agents.da_cut_reply import CUT_NOTE, Tries
+from agents.da_prompt_fill import fill_template
 from agents.da_reply_reader import read_json_object
 from agents.da_search_index import DATA_FOLDER
 from da_logging import get_logger
@@ -55,7 +56,7 @@ def build_group_prompt(programs: list[str], summaries: dict[str, str]) -> str:
     shown = programs[:MAX_PROGRAMS_IN_PROMPT]
     cut = f" (first {len(shown)} of {len(programs)})" if len(programs) > len(shown) else ""
     lines = "\n".join(f"- {p}: {summaries.get(p, '')}".rstrip(": ") for p in shown)
-    return PROMPT_FILE.read_text(encoding="utf-8").format(programs=lines, cut_note=cut)
+    return fill_template(PROMPT_FILE, {"programs": lines, "cut_note": cut})
 
 
 def read_group_reply(text: str, programs: tuple[str, ...]) -> dict | None:
@@ -137,7 +138,7 @@ def merge_same_names(named: list[NamedGroup], weights) -> list[NamedGroup]:
 
 def _merge_prompt(named: list[NamedGroup]) -> str:
     areas = "\n".join(f"- {g.name}: {g.description}" for g in named)
-    return MERGE_PROMPT_FILE.read_text(encoding="utf-8").format(areas=areas)
+    return fill_template(MERGE_PROMPT_FILE, {"areas": areas})
 
 
 def read_merges(text: str) -> list[dict]:

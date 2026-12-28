@@ -15,6 +15,7 @@ from pathlib import Path
 from agents.da_admin_meaning import UNASSIGNED, capability_of
 from agents.da_admin_tag_store import read_store, save_store
 from agents.da_cut_reply import CUT_NOTE, Tries
+from agents.da_prompt_fill import fill_template
 from agents.da_reply_reader import read_json_object
 from agents.da_search_index import DATA_FOLDER, looks_secret
 from da_logging import get_logger
@@ -80,9 +81,9 @@ def build_prompt(path: str, text: str, capabilities: list[Capability]) -> str:
     cut = len(lines) > MAX_CODE_LINES
     note = f" (first {MAX_CODE_LINES} of {len(lines)} lines)" if cut else ""
     names = "\n".join(f"- {c.name}: {c.description}" for c in capabilities) or NO_CAPABILITIES
-    return PROMPT_FILE.read_text(encoding="utf-8").format(
-        path=path, capabilities=names, cut_note=note, code="\n".join(lines[:MAX_CODE_LINES])
-    )
+    code = "\n".join(lines[:MAX_CODE_LINES])
+    values = {"path": path, "capabilities": names, "cut_note": note, "code": code}
+    return fill_template(PROMPT_FILE, values)
 
 
 def _cut(text: str, limit: int) -> str:

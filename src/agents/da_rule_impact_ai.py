@@ -11,6 +11,7 @@ from pathlib import Path
 
 from agents.da_cut_reply import ask_whole
 from agents.da_llm_client import LLMClient, LLMClientError
+from agents.da_prompt_fill import fill_template
 from agents.da_reply_reader import read_json_object
 from agents.da_search_index import (
     IndexFormatError,
@@ -55,12 +56,10 @@ def shortlist(index: SearchIndex, rule: dict, modules: dict[str, str]) -> list[s
 
 
 def build_prompt(rule: dict, text: str) -> str:
-    """Module text goes in last, so a marker typed inside the code stays plain text."""
     numbered = "\n".join(f"{n}: {line}" for n, line in enumerate(text.splitlines(), start=1))
-    prompt = PROMPT_FILE.read_text(encoding="utf-8")
-    for name in ("rule_id", "title", "why", "bad_example", "good_example"):
-        prompt = prompt.replace("{{" + name + "}}", str(rule[name]), 1)
-    return prompt.replace("{{module}}", numbered[:MODULE_TEXT_LIMIT], 1)
+    names = ("rule_id", "title", "why", "bad_example", "good_example")
+    values = {name: str(rule[name]) for name in names}
+    return fill_template(PROMPT_FILE, values | {"module": numbered[:MODULE_TEXT_LIMIT]})
 
 
 def read_answer(reply_text: str) -> dict | None:
