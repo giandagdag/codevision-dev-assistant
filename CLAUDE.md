@@ -55,9 +55,9 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-- Fix G45 (text from others is information, not orders): in progress, branch `phase-g-fix-45`.
-- Fix G43 (faster test runs): merged, PR #241.
-- Fix G44 (one worker at a time): merged, PR #238.
+- Fix G47 (the icon on the browser tab): in progress, branch `phase-g-fix-47`.
+- Fix G46 (bigger logos): merged, PR #243.
+- Fix G45 (text from others is information, not orders): merged, PR #242.
 "Review my code" (10b in the spec) comes later.
 Phases 10 (Handoff, Escalations inbox) and 11 (Admin console) are in `specs/redesign-2026-10-31.md`.
 

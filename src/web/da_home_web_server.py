@@ -74,6 +74,7 @@ from web.da_search_check import add_search_check  # noqa: E402
 from web.da_session_watch import add_session_watch  # noqa: E402
 from web.da_sign_in import form_token, install_sign_in  # noqa: E402
 from web.da_sign_in_pages import register_sign_in_pages  # noqa: E402
+from web.da_tab_icon import add_tab_icon  # noqa: E402
 
 # Local only (rule R13): nobody else on the network can reach this server.
 HOST = "127.0.0.1"
@@ -111,6 +112,7 @@ def create_app(sign_in: bool = True) -> Dash:
     )
     add_boundary(app)  # G15 L3: the browser-side error boundary
     add_search_check(app)  # G40 C7: the Home search text is checked before it is in the address
+    add_tab_icon(app)  # G47: the CodeVision icon on the browser tab
     if sign_in:
         install_sign_in(app.server, get_settings())
         register_sign_in_pages(app.server, get_settings())
