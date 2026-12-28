@@ -16,6 +16,7 @@ from agents.da_admin_suggestions import Suggestion, assign_suggestion, create_an
 from agents.da_admin_tag_store import read_store
 from agents.da_admin_tagger import name_key
 from agents.da_capability_suggest import NamedGroup
+from agents.da_safe_replace import replace_file
 
 CARDS_NAME = "da_group_cards.json"
 TITLE = "Suggested from code links"
@@ -60,7 +61,7 @@ def _write(data: dict, directory: Path | None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     side = path.with_name(CARDS_NAME + ".new")
     side.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    side.replace(path)
+    replace_file(side, path)
 
 
 def read_cards(directory: Path | None = None) -> list[GroupCard]:

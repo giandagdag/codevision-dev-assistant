@@ -134,7 +134,8 @@ def in_own_database(
     was counted. `work` gives the fields that are its own."""
     space.counts, started, talk = Counts(), clock(), Talk()
     result = {"passed": False, "reason": "", "error": ""}
-    with TemporaryDirectory(prefix="da_scorecard_") as folder:
+    # Fix G48: a folder that Windows refuses to delete does not change the result.
+    with TemporaryDirectory(prefix="da_scorecard_", ignore_cleanup_errors=True) as folder:
         own = settings_for(settings, Path(folder) / "try.db")
         try:
             publish_first_version(own.db_path, rulebook, PERSON, "The starter rules of the app")

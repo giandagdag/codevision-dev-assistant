@@ -13,6 +13,7 @@ from pathlib import Path
 from agents.da_agent_links_store import LINKS_NAME
 from agents.da_code_graph import GRAPH_NAME
 from agents.da_code_index import FAISS_NAME, PIECES_NAME
+from agents.da_safe_replace import replace_file
 
 BUILDS_NAME = "da_code_index_builds"
 MANIFEST_NAME = "manifest.json"
@@ -97,7 +98,7 @@ def save_build(out: Path, number: int, mode: str, started_by: str, when: datetim
         record["build"] = number
         side = out / (PIECES_NAME + ".new")
         side.write_text(json.dumps(record), encoding="utf-8")
-        side.replace(out / PIECES_NAME)
+        replace_file(side, out / PIECES_NAME)
     try:
         graph_files = json.loads((out / GRAPH_NAME).read_text(encoding="utf-8")).get("files", {})
     except (OSError, ValueError):

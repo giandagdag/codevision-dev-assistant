@@ -14,6 +14,7 @@ from agents.da_agent_state import agent_entries
 from agents.da_agent_yaml import YamlLoadError, YamlMissing
 from agents.da_approach_checks import normalise_path
 from agents.da_code_graph import file_module
+from agents.da_safe_replace import replace_file
 from da_logging import get_logger
 from pydantic_classes.da_rulebook_models import Policy
 
@@ -111,7 +112,7 @@ def save_links(data: dict | None, directory: Path) -> str:
     side = directory / (LINKS_NAME + ".new")
     try:
         side.write_text(json.dumps(data, indent=1), encoding="utf-8")
-        side.replace(target)
+        replace_file(side, target)
     except OSError as error:
         logger.warning("Agent links were not saved: %s", type(error).__name__)
         _remove(side)

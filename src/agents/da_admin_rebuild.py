@@ -16,6 +16,7 @@ from agents.da_code_clusters import write_suggestions
 from agents.da_code_graph import load_graph
 from agents.da_code_index import Embedder, FakeEmbedder, WorkEmbedder
 from agents.da_index_builds import next_build_number, save_build
+from agents.da_safe_replace import try_again
 from configs.da_config import Settings, load_settings
 from da_build_code_index import build_index
 from da_logging import get_logger
@@ -76,7 +77,8 @@ def running_since(
     """Start time of the running job, or None. A stale or unreadable lock is cleared."""
     path = _lock_path(directory, name)
     try:
-        started = datetime.fromisoformat(json.loads(path.read_text(encoding="utf-8"))["started"])
+        text = try_again(lambda: path.read_text(encoding="utf-8"))
+        started = datetime.fromisoformat(json.loads(text)["started"])
     except OSError:
         return None
     except ValueError, KeyError, TypeError:

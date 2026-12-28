@@ -7,13 +7,13 @@ moved to `da_rule_drafts_closed/`, never deleted.
 """
 
 import json
-import os
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
 from agents.da_admin_audit import add_admin_event
 from agents.da_admin_scheduler import sgt
+from agents.da_safe_replace import replace_file
 from pydantic_classes.da_rulebook_models import Rulebook
 
 DRAFT_NAME = "da_rulebook_draft.json"
@@ -71,7 +71,7 @@ def _write_file(path: Path, draft: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     side = path.with_name(path.name + ".new")
     side.write_text(json.dumps(draft, indent=1), encoding="utf-8")
-    os.replace(side, path)  # a reader never sees half a file
+    replace_file(side, path)  # a reader never sees half a file
 
 
 def _archive(db_path: Path, draft: dict) -> None:

@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from agents.da_customer_data import customer_data_problem
+from agents.da_safe_replace import replace_file
 from pydantic_classes.da_scorecard_models import HandMark, ScorecardRun
 
 KEEP = 20
@@ -122,4 +123,4 @@ def _write(folder: Path, run: ScorecardRun) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     side = folder / f"{run.run_id}.new"
     side.write_text(run.model_dump_json(indent=1), encoding="utf-8")
-    side.replace(folder / f"{run.run_id}.json")  # a crash never leaves half a file
+    replace_file(side, folder / f"{run.run_id}.json")  # a crash never leaves half a file

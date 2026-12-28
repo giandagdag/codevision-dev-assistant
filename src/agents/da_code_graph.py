@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from agents.da_impact import module_name
+from agents.da_safe_replace import replace_file
 from da_logging import get_logger
 
 logger = get_logger(__name__)
@@ -71,7 +72,7 @@ def save_graph(graph: dict, directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     side = directory / (GRAPH_NAME + ".new")
     side.write_text(json.dumps(graph, separators=(",", ":")), encoding="utf-8")
-    side.replace(directory / GRAPH_NAME)
+    replace_file(side, directory / GRAPH_NAME)
 
 
 def load_graph(directory: Path) -> dict | None:

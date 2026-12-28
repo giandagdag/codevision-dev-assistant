@@ -4,7 +4,7 @@ AS400 picture: RSTOBJ from a save file. Takes the same job lock as a rebuild, so
 writes the index files while they are put back.
 """
 
-import os
+import os  # noqa: F401  (a test refuses os.replace through this name)
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +13,7 @@ from agents.da_admin_audit import INDEX_ROLLED_BACK, add_admin_event
 from agents.da_admin_index import record_run
 from agents.da_admin_rebuild import _lock_path, _take_lock, running_since
 from agents.da_index_builds import COPY_NAMES, OPTIONAL_COPY_NAMES, builds_dir, has_copy
+from agents.da_safe_replace import replace_file
 
 BUSY = "A rebuild or tag job is running. Wait for it to finish."
 
@@ -42,7 +43,7 @@ def roll_back(out: Path, number: int, who: str, now: datetime | None = None) -> 
             )
         try:
             for side, target in sides:
-                os.replace(side, target)
+                replace_file(side, target)
             for name in gone:
                 (out / name).unlink(missing_ok=True)
         except OSError as error:  # rare (a locked file): say plainly that the files may be mixed
