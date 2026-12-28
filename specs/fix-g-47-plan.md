@@ -98,3 +98,9 @@ After steps 1 and 2: the tests of the step, `ruff check .`, the smoke check, com
 - After the code, the new file and the 11 test files of the callers: 273 passed.
 - `ruff check .`: one line was too long, in the opening text of `da_tab_icon.py`; shortened, then all checks passed. Smoke check: "Smoke check passed."
 
+**Step 2 (28 Dec, laptop).**
+- Red first, the new page tests before the code: **2 failed, 3 passed**. G47-2: `assert [[], [], [], ...=3.4.0'], ...] == [['/favicon.i...a1fef2'], ...]`. G47-5: `assert [] == ['/favicon.ico?v=d5a1fef2']`. The three that passed are the pages without a usable file, which stay as they were.
+- After the red run, that last test was widened: it now covers no file and all five bad files, and it also checks the log line.
+- After the code, the new file and 10 test files of the callers, the two browser files included: 119 passed. No existing test changed.
+- `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+

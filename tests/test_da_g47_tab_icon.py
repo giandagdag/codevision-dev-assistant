@@ -1,7 +1,9 @@
 """Fix G47: the CodeVision icon on the browser tab. The icons here are made-up bytes, never the real
 one. All tests run on the app from `create_app()`, with the sign-in on."""
 
+import re
 import subprocess
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,9 @@ import pytest
 from agents import da_current_user
 from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_accounts import get_account
+from layouts.da_admin_page import ADMIN_PATH
+from layouts.da_capability_map_view import MAP_PATH
+from layouts.da_inbox_page import INBOX_PATH
 from tests.da_brand_files import grey_png, put_logo
 from tests.test_da_g29_server_wiring import make_app
 from tests.test_da_g29_sign_in_pages import GOOD, make_account, sign_in, token_of
@@ -18,14 +23,15 @@ from web.da_sign_in_pages import TOKEN_MESSAGE
 
 ROOT = Path(__file__).resolve().parent.parent
 ICON = ICO_START + b"a made-up icon"
-WITH_AND_WITHOUT = pytest.mark.parametrize("data", [ICON, None], ids=["icon", "no icon"])
-BAD_FILES = pytest.mark.parametrize("data, reason", [
-    (b"", "not an ICO"),
-    (b"just some text", "not an ICO"),
-    (grey_png(16, 16), "not an ICO"),
-    (ICO_START + b"x" * (MAX_BYTES - 3), "over 1 MB"),
-    ("folder", "cannot be read"),
-], ids=["empty", "text", "renamed png", "too big", "folder"])
+DASH_PAGES = ("/", ADMIN_PATH, INBOX_PATH, MAP_PATH)
+WITH_AND_WITHOUT =pytest.mark.parametrize("data", [ICON, None], ids=["icon", "no icon"])
+BAD_FILES = {  # {test name: (what is there, the reason in the log)}
+    "empty": (b"", "not an ICO"),
+    "text": (b"just some text", "not an ICO"),
+    "renamed png": (grey_png(16, 16), "not an ICO"),
+    "too big": (ICO_START + b"x" * (MAX_BYTES - 3), "over 1 MB"),
+    "folder": ("folder", "cannot be read"),
+}
 
 
 @pytest.fixture(autouse=True)
@@ -82,7 +88,7 @@ def test_g47_3_no_file_gives_an_empty_answer_and_no_log_line(signed_out, signed_
     assert icon_log(caplog) == []
 
 
-@BAD_FILES
+@pytest.mark.parametrize("data, reason", BAD_FILES.values(), ids=BAD_FILES)
 def test_g47_4_a_bad_file_gives_an_empty_answer_and_the_reason(signed_out, caplog, data, reason):
     put_icon(data)
 
@@ -91,6 +97,66 @@ def test_g47_4_a_bad_file_gives_an_empty_answer_and_the_reason(signed_out, caplo
     assert (reply.status_code, reply.data) == (204, b"")
     [line] = icon_log(caplog)
     assert "favicon.ico is not used" in line and reason in line
+
+
+def icons_named(page: str) -> list[str]:
+    """The address in every icon line of a page. Dash writes " around a value, our pages write '."""
+    icons = [tag for tag in re.findall(r"<link[^>]*>", page) if re.search(r"rel=.[^\"']*icon", tag)]
+    return [re.search(r"href=[\"']([^\"']*)", tag).group(1) for tag in icons]
+
+
+def address_of(data: bytes) -> str:
+    return f"/favicon.ico?v={sha256(data).hexdigest()[:8]}"
+
+
+def sign_in_pages(app, settings) -> list[str]:
+    """The four sign-in pages, each fetched the way a person gets there."""
+    make_account(settings)
+    client = app.server.test_client()
+    pages = [client.get("/login").text, client.get("/request-account").text]
+    pages.append(client.post("/request-account", data={
+        "token": token_of(client, "/request-account"), "lan_id": "NEW001", "full_name": "New One",
+        "email": "new@uobgroup.com", "password": GOOD, "confirm": GOOD}).text)
+    sign_in(client)
+    pages.append(client.get("/change-password").text)
+    headings = ("Sign in", "Request an account", "Request sent", "Set a new password")
+    for heading, page in zip(headings, pages, strict=True):
+        assert f"<h1>{heading}</h1>" in page
+    return pages
+
+
+def test_g47_2_every_page_names_the_icon_once(app_and_settings, signed_in):
+    put_icon(ICON)
+
+    pages = sign_in_pages(*app_and_settings) + [signed_in.get(path).text for path in DASH_PAGES]
+
+    assert [icons_named(page) for page in pages] == [[address_of(ICON)]] * 8
+
+
+@pytest.mark.parametrize("data, reason", [(None, ""), *BAD_FILES.values()],
+                         ids=["no file", *BAD_FILES])
+def test_g47_3_and_4_pages_without_a_usable_file_stay_as_they_were(
+        app_and_settings, signed_in, caplog, data, reason):
+    put_icon(data)
+
+    for page in sign_in_pages(*app_and_settings):
+        assert icons_named(page) == []
+    for path in DASH_PAGES:
+        [address] = icons_named(signed_in.get(path).text)
+        assert address.startswith("/_favicon.ico?v=")
+    lines = icon_log(caplog)
+    assert bool(lines) == (data is not None)
+    assert all("favicon.ico is not used" in line and reason in line for line in lines)
+
+
+def test_g47_5_a_new_file_shows_at_the_next_page_load(signed_out, signed_in):
+    assert icons_named(signed_out.get("/login").text) == []
+
+    for data in (ICON, ICON + b" with a change"):
+        put_icon(data)
+        assert icons_named(signed_out.get("/login").text) == [address_of(data)]
+        assert icons_named(signed_in.get("/").text) == [address_of(data)]
+        assert signed_out.get(address_of(data)).data == data
 
 
 def test_an_icon_of_exactly_1_mb_is_used(signed_out):

@@ -16,6 +16,7 @@ from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_accounts import get_account
 from web.da_brand import CODEVISION_LOGO, UOB_LOGO, logo_image
 from web.da_sign_in import form_token, safe_next, start_session, token_is_good
+from web.da_tab_icon import icon_line
 
 NAVY, BLUE, RED_TEXT = "#14284B", "#1F6FE0", "#B42318"
 TOKEN_MESSAGE = "This page timed out. Please try again."
@@ -62,7 +63,8 @@ def _page(title: str, body: str) -> str:
         body_tag = "<body class='barred'>"
         bar = f"<header class='bar'><img src='{uob}' alt='UOB'></header>"
     return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>{escape(title)}"
-            f"</title><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            f"</title>{icon_line()}"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<style>{STYLE}</style></head>{body_tag}{bar}<main class='card'>"
             f"<div class='brand'>{name}Developer Assistant</div>{body}</main>{SHOW_HIDE}"
             "</body></html>")
