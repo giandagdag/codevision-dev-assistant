@@ -2,8 +2,10 @@ You are helping an Admin tidy a list of suggested areas (capabilities) of an app
 Below are the suggested names with a short description. Some may be the same area.
 Answer with JSON only. No other words.
 
+{{information_rule}}
+
 Suggested areas:
-{{areas}}
+{{info:areas}}
 
 Reply with exactly this JSON shape. List only areas that should be merged; leave the others out:
 {"merges": [{"names": ["<exact name A>", "<exact name B>"],

@@ -19,26 +19,6 @@ from tests.da_stub_client import StubClient
 SRC = Path(__file__).resolve().parents[1] / "src"
 FILES = {p.name[len("da_"):-len("_prompt.md")]: p for p in (SRC / "data").glob("*prompt*.md")}
 
-# The prompts that get their lines in a later step of the build. A test that is not built yet must
-# fail (strict), so a step cannot forget to take its names out of here.
-LATER = {
-    "step 5": ("safety_net", "safety_net_fix", "refine_lane", "refine_repro", "refine_revision",
-               "today", "rule_impact", "tagger", "group", "merge", "gap_answer", "assumptions",
-               "explain", "describe"),
-}  # fmt: skip
-
-
-def later(step: str):
-    return pytest.mark.xfail(strict=True, reason=f"G45 {step} builds this")
-
-
-def each(names):
-    """One test per prompt, marked when a later step builds it."""
-    step_of = {name: step for step, built in LATER.items() for name in built}
-    return [
-        pytest.param(name, marks=later(step_of[name]) if name in step_of else ()) for name in names
-    ]
-
 
 # --- G45-1: the prompt files ---
 
@@ -78,7 +58,7 @@ def problems_of(text: str) -> list[str]:
     return found
 
 
-@pytest.mark.parametrize("name", each(FILES))
+@pytest.mark.parametrize("name", list(FILES))
 def test_g45_1_a_prompt_file_has_the_wording_and_only_known_markers(name):
     assert problems_of(FILES[name].read_text(encoding="utf-8")) == []
 
@@ -141,7 +121,7 @@ def test_g45_2_every_module_that_asks_the_ai_is_known_with_its_prompts():
     assert known == set(g45.PROMPTS)
 
 
-@pytest.mark.parametrize("name", each(g45.PROMPTS))
+@pytest.mark.parametrize("name", list(g45.PROMPTS))
 def test_g45_2_every_prompt_holds_the_wording_once_before_its_first_block(name):
     prompt = g45.build(name)
     assert prompt.count(INFORMATION_RULE) == 1
@@ -175,7 +155,7 @@ def outside(prompt: str) -> str:
     return "\n".join(kept)
 
 
-@pytest.mark.parametrize("name", each(g45.PROMPTS))
+@pytest.mark.parametrize("name", list(g45.PROMPTS))
 def test_g45_3_every_text_of_others_stands_inside_a_block(name):
     prompt = g45.build(name, " ZEBRA")
 
@@ -230,7 +210,7 @@ def test_g45_4_a_text_can_never_close_its_own_block():
     assert information("hint", "") == ""  # a section that is not there leaves no empty block
 
 
-@pytest.mark.parametrize("name", each(g45.PROMPTS))
+@pytest.mark.parametrize("name", list(g45.PROMPTS))
 def test_g45_4_nasty_text_stays_inside_in_every_prompt(name):
     prompt = g45.build(name, NASTY)
 

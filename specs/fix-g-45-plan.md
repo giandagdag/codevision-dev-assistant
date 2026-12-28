@@ -145,3 +145,12 @@ After steps 1 to 5: the tests of the step, `ruff check .`, the smoke check, comm
 - Tests of the callers: 849 tests from `test_da_ap*` to `test_da_d1*` and four Admin files: 846 passed, 1 skipped, and the two failures above, which pass after the change. Two more sets, `e` to `g` and `r` to `t`, were too large for one command and were stopped by the time limit: no failure up to `test_da_g36_browser.py` and up to `test_da_tests_tab_report.py`. The callers after those points (G38, G40, G41, G42, guidance, golden example, on-prem client, model per role) were run on their own and pass. The whole suite runs on GitHub for this push, and on the laptop in step 6.
 - `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
 
+**Step 5, P4 and P5 for the rest (28 Dec, laptop).** The GitHub run of step 4 (038f59d, run 52213624577) was still running at this push.
+- `pytest tests/test_da_g45_information.py`: 190 passed. No `xfail` mark is left, and the helper that set the marks is gone.
+- Three existing tests changed, only the expected prompt text, all on the list above: `test_da_refine_agent.py:83` (old separator lines), `test_da_g38_pins.py:25` (the fingerprint of the full today prompt, read again after G45-6 passed for `today`) and `test_da_g38_background.py:128` (takes the background block out of the full prompt).
+- `test_da_rule_impact_ai.py:103` did not need a higher number: the full prompt stays under 12,000 + 2,000 characters.
+- In the gap prompt the case, the question and the answer stand in one block, and the text is added after the fixed words, so the `{{` and `}}` of the old `format` call became single braces. The prompt the AI gets has the same words (G45-6).
+- In the tagger prompt the code fence stays around the block. G45-6 wants every other line to stay.
+- Tests of the callers: 14 files with 144 passed and 2 failed (the fingerprint and the separator lines above); after the change 15 files with 340 passed, and 24 more files with 391 passed.
+- `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+

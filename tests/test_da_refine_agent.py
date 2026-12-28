@@ -79,10 +79,7 @@ def test_8_9_the_lane_prompt_holds_the_facts_and_his_words_and_no_chat_and_no_co
     prompt = refine.build_lane_prompt(context, FEEDBACK)
 
     assert refine.LANE_MARKER in prompt.splitlines()
-    assert (
-        "--- developer feedback starts ---\n" + FEEDBACK + "\n--- developer feedback ends ---"
-        in prompt
-    )
+    assert f"[[INFO starts: feedback]]\n{FEEDBACK}\n[[INFO ends: feedback]]" in prompt
     assert '"id": "AC-1"' in prompt  # the record with criterion IDs
     assert "T-1 (AC-1)" in prompt  # the test plan cases
     assert "Label: Ready with warnings" in prompt

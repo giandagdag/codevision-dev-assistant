@@ -9,6 +9,7 @@ from agents import da_enhance_flow as enhance
 from agents.da_approach_agent import ApproachContext, format_enhance
 from agents.da_enhance_agent import build_today_prompt
 from agents.da_enhance_agents import BACKGROUND_NOTE, BACKGROUND_TITLE, background_facts
+from agents.da_prompt_fill import information
 from pydantic_classes.da_request_record_models import RequestRecord
 from tests.da_g31_demo import demo_texts
 from tests.da_g38_enhance import (  # noqa: F401  (harbour is a fixture)
@@ -125,7 +126,8 @@ def test_the_draft_drops_the_background_before_it_drops_the_code():
     plain, _ = build_today_prompt("p", "r", files, 100_000)
     full, _ = build_today_prompt("p", "r", files, 100_000, background)
 
-    assert full.replace(f"\n\n{background}", "") == plain and background in full
+    block = information("background", background)
+    assert full.replace(block, "") == plain and background in full
     assert build_today_prompt("p", "r", files, len(full) - 1, background) == (plain, False)
     shorter, names_only = build_today_prompt("p", "r", files, len(plain) - 1, background)
     assert names_only and background not in shorter

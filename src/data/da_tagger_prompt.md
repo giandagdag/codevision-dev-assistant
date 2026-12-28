@@ -6,9 +6,11 @@ Module: {{path}}
 Capabilities you may choose from (name: what it covers):
 {{capabilities}}
 
+{{information_rule}}
+
 Program text{{cut_note}}:
 ```
-{{code}}
+{{info:code}}
 ```
 
 Reply with exactly this JSON shape:

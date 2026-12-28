@@ -4,21 +4,23 @@ change cannot break it without anyone noticing. Every test must pass on the code
 
 Task: write the safety net
 
+{{information_rule}}
+
 ## The confirmed request
 
-{{record}}
+{{info:record}}
 
 ## The functions in scope, as they are today (line numbers are for reading only)
 
-{{scope}}
+{{info:scope}}
 
 ## Other functions in the same files (names and signatures only)
 
-{{signatures}}
+{{info:signatures}}
 
 ## Who calls the functions in scope
 
-{{impact}}
+{{info:impact}}
 
 ## How to reply
 

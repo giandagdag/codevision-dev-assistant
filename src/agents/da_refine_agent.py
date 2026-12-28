@@ -30,6 +30,7 @@ from agents.da_build_checks import (
 from agents.da_cut_reply import CUT_NOTE, CUT_PROBLEM, Tries
 from agents.da_guidance import guidance_block
 from agents.da_llm_client import ContextTooLargeError, LLMClient, LLMClientError
+from agents.da_prompt_fill import INFORMATION_RULE, information
 from agents.da_refine_checks import check_lane_suggestion
 from agents.da_rejected_reply_log import write_rejected_reply
 from agents.da_understand_checks import describe_validation_error
@@ -219,10 +220,13 @@ def build_explain_prompt(context: RefineContext, feedback: str, lanes: dict[str,
         f"{EXPLAIN_MARKER}\n"
         f"Explain, for someone with no technical background, what each of these choices means "
         f"for this change. No jargon, no code, at most {EXPLAIN_MAX_WORDS} words, plain text.\n"
-        f"Choices:\n{choices}\n"
-        f"Request: {context.record.title}. {context.record.objective}\n"
-        f"--- developer feedback starts ---\n{feedback}\n--- developer feedback ends ---"
+        f"Choices:\n{choices}\n\n{INFORMATION_RULE}\n\n"
+        f"{_request_line(context.record)}\n\n{information('feedback', feedback)}"
     )
+
+
+def _request_line(record: RequestRecord) -> str:
+    return information("request", f"Request: {record.title}. {record.objective}")
 
 
 def explain_lanes(client: LLMClient, context: RefineContext, feedback: str, lanes) -> AIResult:
@@ -254,10 +258,10 @@ def build_describe_prompt(context: RefineContext, failing: list[str], chat: list
     return (
         f"{DESCRIBE_MARKER}\n"
         "Write a short draft, in the first person, of what is not working, so a developer can "
-        f"check it and send it. Plain text, at most {DESCRIBE_MAX_WORDS} words, no code.\n"
-        f"Request: {context.record.title}. {context.record.objective}\n"
-        f"Failing tests:\n{shown}\n"
-        f"--- recent chat starts ---\n{talk}\n--- recent chat ends ---"
+        f"check it and send it. Plain text, at most {DESCRIBE_MAX_WORDS} words, no code.\n\n"
+        f"{INFORMATION_RULE}\n\n{_request_line(context.record)}\n\n"
+        f"Failing tests:\n{information('failing tests', shown)}\n\n"
+        f"{information('recent chat', talk)}"
     )
 
 
@@ -483,8 +487,8 @@ def _retry_note(problems: list[str]) -> str:
 
 _CRITERION = re.compile(r"\"id\": \"(AC-\d+)\"")
 _FEEDBACK = re.compile(
-    r"--- developer (?:feedback|text) starts ---\n(.*?)\n--- developer (?:feedback|text) ends ---",
-    re.DOTALL,
+    r"^\[\[(INFOX*) starts: feedback\]\]\n(.*?)\n\[\[\1 ends: feedback\]\]$",
+    re.DOTALL | re.MULTILINE,
 )
 _CASE_ID = re.compile(r"^Next case id: (T-\d+)$", re.MULTILINE)
 _CRITERION_LINE = re.compile(r"^Criterion: (AC-\d+)$", re.MULTILINE)
@@ -533,7 +537,7 @@ SCRIPTED_DESCRIBE = "When I upload a .csv file, it is rejected, but it should be
 
 def _feedback_of(prompt: str) -> str:
     found = _FEEDBACK.search(prompt)
-    return found.group(1).lower() if found else ""
+    return found.group(2).lower() if found else ""
 
 
 def _scripted_lane(prompt: str, switches: frozenset[str]) -> str:
