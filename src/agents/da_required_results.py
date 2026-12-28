@@ -9,6 +9,7 @@ import re
 import shlex
 from dataclasses import dataclass
 
+from agents.da_prompt_fill import information
 from pydantic_classes.da_request_record_models import RequestRecord
 
 HEAD = (
@@ -300,4 +301,5 @@ def mismatch_text(pair: RequiredResult, path: str, actual: str) -> str:
 def required_results_block(record: RequestRecord) -> str:
     """The Builder prompt part: the pairs (when there are any) and the never-raise rule."""
     lines = [item.line() for item in required_results(record)]
-    return (HEAD + "\n".join(lines) + "\n" if lines else "") + RETURN_RULE
+    pairs = information("required results", "\n".join(lines))
+    return (f"{HEAD}{pairs}\n" if pairs else "") + RETURN_RULE

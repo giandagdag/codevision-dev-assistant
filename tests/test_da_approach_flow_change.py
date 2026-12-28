@@ -64,7 +64,8 @@ def test_the_typed_change_reaches_the_generator_between_lines(settings, request_
     flow.submit_text(settings, request_id, "Log skipped sheets", view.revision,
                      generator=generator)
 
-    assert "----------\nLog skipped sheets\n----------" in generator.prompts[0]
+    block = "[[INFO starts: change]]\nLog skipped sheets\n[[INFO ends: change]]"
+    assert block in generator.prompts[0]
     assert "information only" in generator.prompts[0]
 
 

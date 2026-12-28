@@ -58,7 +58,7 @@ Commit subjects "G45 step N". The PR goes into `main`; the chief merges. No new 
 | `build_net_fix_prompt`, `build_today_prompt` | `da_enhance_agent.py:243,300`; `test_da_enhance_agent.py`, `test_da_g38_pins.py:123`, `test_da_g38_background.py:125-130` | no source change, two tests change, see below |
 | `PROMPT` in `da_gap_answer.py`, `_PROMPT` in `da_understand_assume.py` | only in their own file | yes, step 5 |
 | The prompt text itself, read by the fakes | `da_refine_agent.py:485` (`_FEEDBACK`): yes, step 5. `da_fake_onprem_server.py:100-201`, `da_build_agent.py:89-91`, `da_enhance_agent.py:377-504`, `da_tester_review_agent.py:154-157`, `da_code_tests.py:52`, `da_code_judge.py:23`, `da_approach_agent.py:72-76`, `da_discover_agent.py:48`, `da_capability_suggest_job.py:44-47`, `da_admin_tagger.py:182`, `da_smoke_check.py:557`: no, they read whole lines that stay whole lines (one exception: "Known limit" above) | see left |
-| The same, in a test helper | `tests/da_scorecard_ai.py:167-168` reads the current text up to the next `## ` heading | yes, step 4: up to the end line |
+| The same, in a test helper | `tests/da_scorecard_ai.py:167-168` reads the current text up to the next `## ` heading | no (planned as yes; see the result of step 4) |
 
 ## Tests
 
@@ -83,7 +83,6 @@ Commit subjects "G45 step N". The PR goes into `main`; the chief merges. No new 
 - `test_da_g30_characterisation.py:136`: the fingerprint of the full test plan prompt (step 3).
 - `test_da_g38_pins.py:25`: the fingerprint of a full prompt.
 - `test_da_g38_background.py:128`: takes the background out of the full prompt.
-- `tests/da_scorecard_ai.py:168`: a helper that reads the current text out of the prompt.
 - `test_da_rule_impact_ai.py:103`: a full prompt under 12,000 + 2,000 characters. The prompt file has 882 characters today, and the wording and lines add about 1,000, so this may pass the 2,000. Measured in step 5; the number goes up only if needed.
 
 A failing test outside these kinds means something else broke: find the cause first.
@@ -136,5 +135,13 @@ After steps 1 to 5: the tests of the step, `ruff check .`, the smoke check, comm
   - `test_da_g30_characterisation.py:136`: the fingerprint of the full test plan prompt, after G45-6 passed for `test_plan`.
   - `test_da_understand_form.py:427-428`: a label directly above its text ("Already decided by the developer:"). It was not on the list. It is the same kind as a `##` heading directly above its text: the start line now stands between them.
 - The new test file with 26 test files of the changed prompts and their callers: 566 passed, 1 failed (the fingerprint above), 82 xfailed. 18 more files of flows that use these prompts: 415 passed, 1 failed (the label above). After the two corrections, 11 files, with these two and the scorecard and smoke check tests: 276 passed.
+- `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+
+**Step 4, P4 and P5 for approach, build and the tester review (28 Dec, laptop).** The GitHub run of step 3 (b67d1e1, run 52202402980) is green.
+- `pytest tests/test_da_g45_information.py`: the marks of these seven prompts, of the F6 blocks and of the place of `developer_lines` are gone and pass. 52 tests still wait for step 5.
+- Two existing tests changed, only the expected prompt text, both on the list above: `test_da_approach_flow_change.py:67` (old separator lines) and `test_da_build_agent.py:148` (a heading directly above its text).
+- `tests/da_scorecard_ai.py` did not need its change after all. The helper reads one function up to the next `## ` heading, and that heading comes from `scoped_view`, which stands inside the block. With the planned change four tests failed (`test_da_g41_apart.py`, two in `test_da_g42_build.py`, `test_da_g42_run.py`); with the old line back all 60 tests of these files pass.
+- **Found while building, for the code review:** for an Enhance target, `scoped_view` (`da_enhance_build_checks.py:24`) makes the current text. It holds the app's words "the only code you may change" and "do not change" as headings between the code. They now stand inside the lines, as the spec says for current_text. This is the same choice as for the `enhance` section of the approach: plain code still refuses an edit outside the scope (`scope_problems`, called in `da_build_loop.py`).
+- Tests of the callers: 849 tests from `test_da_ap*` to `test_da_d1*` and four Admin files: 846 passed, 1 skipped, and the two failures above, which pass after the change. Two more sets, `e` to `g` and `r` to `t`, were too large for one command and were stopped by the time limit: no failure up to `test_da_g36_browser.py` and up to `test_da_tests_tab_report.py`. The callers after those points (G38, G40, G41, G42, guidance, golden example, on-prem client, model per role) were run on their own and pass. The whole suite runs on GitHub for this push, and on the laptop in step 6.
 - `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
 

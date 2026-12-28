@@ -11,6 +11,7 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
+from agents.da_prompt_fill import information
 from db_table_functions.da_db import begin_write, open_db
 from db_table_functions.db_tbl_da_audit import ensure_audit_table, insert_audit_event
 from db_table_functions.db_tbl_da_escalation import mark_guidance_used, read_escalations
@@ -26,7 +27,8 @@ USED_TESTER_REVIEW = "tester_review"
 
 def guidance_block(text: str) -> str:
     """The block a prompt builder appends. Empty text gives an empty string (nothing changes)."""
-    return f"\n\n{HEADING}\n{text.strip()}\n" if text and text.strip() else ""
+    inside = information("guidance", (text or "").strip())
+    return f"\n\n{HEADING}\n{inside}\n" if inside else ""
 
 
 def take_guidance(

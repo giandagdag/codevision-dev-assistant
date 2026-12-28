@@ -43,6 +43,7 @@ from agents.da_llm_client import (
     get_llm_client,
 )
 from agents.da_problem_kinds import problem_kinds
+from agents.da_prompt_fill import information
 from agents.da_rejected_reply_log import write_rejected_reply
 from agents.da_required_results import required_results_block
 from agents.da_understand_advice import prompt_lines as advice_prompt_lines
@@ -68,6 +69,8 @@ CONTRACT_MARKER = "Task: write the contract"
 TESTS_MARKER = "Task: write the tests"
 CODE_MARKER = "Task: write one file"
 FAILURE_HEADING = "## Why the last round failed"
+# The failure text is information (G45), so the order to repair stands after it, in our own words.
+REPAIR_ORDER = "Repair every failure listed above. The advice with a failure is a hint on how."
 SCRIPT_MODEL = "fake-build-script"
 MAX_ATTEMPTS = 2
 # Why a call gave nothing without the code being at fault: no answer, a prompt that is too big, or
@@ -436,7 +439,7 @@ def criteria_for_cases(context: BuildContext) -> str:
     ]
     return (
         "\n## The requirement, word for word\n\n"
-        + _bullets_raw(lines)
+        + information("requirement", _bullets_raw(lines))
         + "\n\nCopy exact values and message text from these lines. Never invent message text, "
         "numbers or names that are not written here.\n"
         + exception_prompt_lines(context.record)
@@ -458,15 +461,13 @@ def build_code_prompt(
     """One file per call: this file in full, the other files by contract line only.
     `developer_lines` (Phase 8, R5.3): a sentence that says which lines he wrote himself.
     `senior_guidance` (Phase 10): used in a fix round only, once."""
-    if developer_lines and action == "modify":
-        current_text = f"{current_text}\n\n{developer_lines}"
     errors = error_contract_block(contract, path)
     failure_section = ""
     if failures:
         # G15 E2: the repair note repeats the error contract
         failure_section = (
-            f"{FAILURE_HEADING}\n\n{failures}\n{errors}\nFix only this file. "
-            "Do not change the tests."
+            f"{FAILURE_HEADING}\n\n{information('failures', failures)}\n\n{REPAIR_ORDER}\n"
+            f"{errors}\nFix only this file. Do not change the tests."
         )
     values = _charter_values(context.charter) | {
         "path": path,
@@ -480,6 +481,7 @@ def build_code_prompt(
         "other_contract": format_contract_lines(contract, skip=path),
         "tests": frozen_tests,
         "current_text": current_text if action == "modify" or current_text else "(new file)",
+        "developer_lines": developer_lines if action == "modify" else "",
         "failures": failure_section,
         "reply_rules": MODIFY_RULES if action == "modify" else CREATE_RULES,
     }

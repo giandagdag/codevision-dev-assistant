@@ -5,6 +5,7 @@ Only the Generator's code prompt gets it: not the Tester, not Understand.
 
 import re
 
+from agents.da_prompt_fill import information
 from pydantic_classes.da_rulebook_models import GoldenExample
 
 HEADING = "## Follow this example's style"
@@ -50,5 +51,6 @@ def golden_block(examples, path: str, text: str = "") -> str:
         if isinstance(example, GoldenExample) and example.program_type == kind:
             lines = example.code.splitlines()[:MAX_LINES]
             why = f"\n{example.why.strip()}" if example.why.strip() else ""
-            return f"\n\n{HEADING}\n{example.title}{why}\n\n" + "\n".join(lines) + "\n"
+            text = f"{example.title}{why}\n\n" + "\n".join(lines)
+            return f"\n\n{HEADING}\n{information('example', text)}\n"
     return ""

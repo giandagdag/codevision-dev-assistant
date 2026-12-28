@@ -22,8 +22,6 @@ FILES = {p.name[len("da_"):-len("_prompt.md")]: p for p in (SRC / "data").glob("
 # The prompts that get their lines in a later step of the build. A test that is not built yet must
 # fail (strict), so a step cannot forget to take its names out of here.
 LATER = {
-    "step 4": ("approach", "build_contract", "build_tests", "build_code", "build_code_tests",
-               "build_judge", "tester_review"),
     "step 5": ("safety_net", "safety_net_fix", "refine_lane", "refine_repro", "refine_revision",
                "today", "rule_impact", "tagger", "group", "merge", "gap_answer", "assumptions",
                "explain", "describe"),
@@ -185,7 +183,6 @@ def test_g45_3_every_text_of_others_stands_inside_a_block(name):
     assert "ZEBRA" not in outside(prompt)
 
 
-@later("step 4")
 def test_g45_3_the_blocks_that_python_adds_are_there():
     """F6: without them the test above would prove nothing about them."""
     tests, code = g45.build("build_tests", " ZEBRA"), g45.build("build_code", " ZEBRA")
@@ -199,7 +196,6 @@ def test_g45_3_the_blocks_that_python_adds_are_there():
             assert "ZEBRA" in block
 
 
-@later("step 4")
 def test_g45_3_the_order_about_his_own_lines_stays_an_order():
     prompt = g45.build("build_code")
 

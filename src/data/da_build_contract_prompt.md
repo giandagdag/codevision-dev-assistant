@@ -17,17 +17,19 @@ Constraints:
 Glossary:
 {{glossary}}
 
+{{information_rule}}
+
 ## The confirmed request
 
-{{record}}
+{{info:record}}
 
 ## The accepted approach
 
-{{approach}}
+{{info:approach}}
 
 ## Existing files that will be modified (current text)
 
-{{current_files}}
+{{info:current_files}}
 
 ## How to reply
 
