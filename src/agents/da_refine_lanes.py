@@ -97,6 +97,7 @@ from pydantic_classes.da_refine_models import (
     RevisionReply,
 )
 from pydantic_classes.da_request_record_models import Speaker
+from pydantic_classes.da_rule_conflict_models import GAP_LIMIT
 
 logger = get_logger(__name__)
 
@@ -494,7 +495,8 @@ def check_record(settings, request_id: str, record, client: LLMClient | None) ->
     result = run_rule_check(settings, record, rulebook, client)
     if not result.ran:
         return {"check_conflicts": [], "check_gaps": [], "check_failed": True}
-    kept, gaps = without_excepted(record, result.conflicts), result.gaps
+    # Fix G49: Understand has the limit question on top of the 5; here it stays one of them.
+    kept, gaps = without_excepted(record, result.conflicts), result.gaps[:GAP_LIMIT]
     with open_db(settings.db_path) as conn:
         old = read_confirmed_record(conn, request_id, _require_request(conn, request_id).version)
     if old is not None:  # G24 V3: only what this edit touches is asked about

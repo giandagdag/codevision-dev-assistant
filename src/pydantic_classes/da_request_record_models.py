@@ -338,6 +338,10 @@ class UnderstandSession(_Shape):
     # button-style session that waits at the correction step opens with the popup showing (Q12).
     popup_open: bool = True
     answered_gaps: list[str] = Field(default_factory=list)
+    # Fix G49 A4/A5: the gaps on "I need help", which wait for the senior until he answers them, and
+    # the cases a chat line has named as not asked. Old sessions read as empty.
+    helped_gaps: list[Gap] = Field(default_factory=list)
+    named_gaps: list[str] = Field(default_factory=list)
     # Fix G13 L2: per criterion, the "then" values the developer replaced in this request, so a
     # later check cannot suggest one back (loop breaker). Old sessions read as empty.
     replaced_results: dict[str, list[str]] = Field(default_factory=dict)

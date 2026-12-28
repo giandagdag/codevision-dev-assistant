@@ -6,6 +6,7 @@ conflicts that cite a real rule and a real place in the record.
 
 import hashlib
 import re
+from collections.abc import Sequence
 from decimal import Decimal, InvalidOperation
 
 from agents.da_approach_checks import library_name
@@ -493,6 +494,15 @@ def gap_answered_by_criterion(gap: Gap, record: RequestRecord) -> bool:
     return False
 
 
+def same_case(case: str, known: Sequence[str]) -> bool:
+    """G12 Q6: `case` is one of the `known` cases, or only rewords one. The app's own limit question
+    is never dropped for another case that shares its words (Fix G49 A3)."""
+    if case == LIMIT_CASE:
+        return case in known
+    bag = _bag(case)
+    return any(o and len(bag & o) / len(o) >= REWORD_OVERLAP for o in map(_bag, known))
+
+
 def keep_real_gaps(
     gaps: list[Gap], record: RequestRecord, rulebook: Rulebook, answered: tuple[str, ...] = ()
 ) -> list[Gap]:
@@ -500,13 +510,13 @@ def keep_real_gaps(
     order) in a criterion's given part, a decision, the out-of-scope lists or a "Not needed" line.
     G12 Q6: also drop a gap whose suggestion equals an existing criterion, or whose case is one
     already answered (`answered`, kept on the session) or only rewords one.
-    At most GAP_LIMIT; only the count of drops is logged, never the AI's words."""
+    At most GAP_LIMIT, and the limit question on top of them (Fix G49 A3); only the count of drops
+    is logged, never the AI's words."""
     known = [c.given for c in record.acceptance_criteria]
     known += [f"{d.question} {d.choice}" for d in record.decisions]
     known += [*record.out_of_scope, *rulebook.charter.out_of_scope]
     bags = [_bag(text) for text in known]
     existing = [_criterion_key(c) for c in record.acceptance_criteria]
-    answered_bags = [_bag(case) for case in answered]
     kept: list[Gap] = []
     dropped = 0
     for gap in gaps:
@@ -518,10 +528,10 @@ def keep_real_gaps(
             or _norm(gap.suggested_criterion) in existing
             or value_covered(gap, record, rulebook)
             or gap_answered_by_criterion(gap, record)
-            or any(o and len(bag & o) / len(o) >= REWORD_OVERLAP for o in answered_bags)
+            or same_case(gap.case, answered)
         ):
             dropped += 1
-        elif len(kept) < GAP_LIMIT:
+        elif gap.case == LIMIT_CASE or sum(g.case != LIMIT_CASE for g in kept) < GAP_LIMIT:
             kept.append(gap.cut())
     if dropped:
         logger.warning("Rule check: dropped %s gaps already covered", dropped)

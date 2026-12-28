@@ -62,26 +62,26 @@ def test_t3_prepared_recommended_and_nothing_to_choose(run):  # noqa: F811
     assert result.passed and "Both fixed format and free format." in result.requirement
 
 
-class NewGapEachTime(ScriptedAI):
-    """The rule check finds one more missing case at every look."""
+class NewConflictEachTime(ScriptedAI):
+    """The rule check wants another result at every look. Conflicts have no limit (Fix G49 A3)."""
 
-    gaps = 0
+    looks = 0
 
     def _reply(self, prompt):
         if not prompt.startswith(RULE_CHECK_MARKER):
             return super()._reply(prompt)
-        self.gaps += 1
-        word = "abcdefghijklmnopqrstuvwxyz"[self.gaps] * 5
-        gap = {"case": word, "question": f"What about {word}?",
-               "suggested_criterion": ""}  # fmt: skip
-        return {"conflicts": [], "uncovered": [gap]}
+        self.looks += 1
+        word = "abcdefghijklmnopqrstuvwxyz"[self.looks] * 5
+        conflict = {"criterion": "AC-1", "rule": "LOGIC", "why": "It does not follow.",
+                    "fix": f"the result shows {word}"}  # fmt: skip
+        return {"conflicts": [conflict], "uncovered": []}
 
 
 def test_t3_the_limit_of_twelve_answers(run):  # noqa: F811
-    result = run(1, NewGapEachTime("good"))
-    gaps = [asked for asked in result.asked if "What about" in asked.question]
-    assert len(result.asked) == MAX_ANSWERS and len(gaps) >= 10
-    assert {asked.how for asked in gaps} == {"simplest"}
+    result = run(1, NewConflictEachTime("good"))
+    conflicts = [asked for asked in result.asked if "the wrong result" in asked.question]
+    assert len(result.asked) == MAX_ANSWERS == 12 and len(conflicts) >= 10
+    assert {asked.how for asked in conflicts} == {"recommended"}
     assert not result.passed and result.reason == "Too many questions."
 
 

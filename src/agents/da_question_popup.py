@@ -25,6 +25,7 @@ from agents.da_understand_rules import (
     FULL_LIST_MESSAGE,
     open_conflicts,
     open_gaps,
+    remember_gap,
 )
 from da_logging import get_logger
 from pydantic_classes.da_request_record_models import (
@@ -333,10 +334,8 @@ def save_answer(
     picked = pick if option in PICK_OPTIONS else ""
     new = QuestionAnswer(key=question.key, option=option, text=text.strip(), criterion=picked)
     session.question_answers = [*kept, new]
-    helped = option == NEED_HELP  # help leaves the question open, so the gap is not answered
-    new_gap = question.kind == GAP and question.case and question.case not in session.answered_gaps
-    if new_gap and not helped:
-        session.answered_gaps = [*session.answered_gaps, question.case]
+    if question.kind == GAP and question.case:
+        remember_gap(session, question.case, helped=option == NEED_HELP)
     return ""
 
 
