@@ -118,4 +118,24 @@ The plan review says that A3 ("never left out") does touch this. It goes into th
 **Step 3 (29 Dec, laptop).**
 - Red first, G49-10 and the set number before the change of the set: **23 failed, 7 passed**. The 7 are answers that stay the same, for example "Which sections should it have?" for number 3.
 - After the change: the scorecard tests of G41, G48 and G49, 397 passed. `test_da_g42_*` without its browser file: 144 passed. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
-- **WAITING #247.** `test_da_g41_browser.py` and `test_da_g42_browser.py` fail, 2 tests each: "expected to contain text 'About the same'", but the page says "Not compared ... The test set has changed (set 1 then, set 2 now)". The page is right and does what Part C wants. The tests save an earlier run of set 1 (`test_da_g41_browser.py:44`, `test_da_g42_browser.py:49`). Both files are not in the list of section 5, which says "and no others", so they are not changed without Gian's answer. Recommended: the set number 2 for the earlier run, one word in each file. The plan and the trial in the cloud did not see it, because these tests need a real browser.
+- **WAITING #247.** `test_da_g41_browser.py` and `test_da_g42_browser.py` fail, 2 tests each: "expected to contain text 'About the same'", but the page says "Not compared ... The test set has changed (set 1 then, set 2 now)". The page is right and does what Part C wants. The tests save an earlier run of set 1 (`test_da_g41_browser.py:44`, `test_da_g42_browser.py:49`). Both files are not in the list of section 5, which says "and no others", so they are not changed without Gian's answer. Recommended: the set number 2 for the earlier run, one word in each file. The plan and the trial in the cloud did not see it: these tests need a real browser. GitHub does run them.
+
+**Full run 1 (29 Dec, laptop, commit ad27f06).** The batches are split as in G48.
+
+| Batch | Passed | Failed | Skipped |
+|---|---|---|---|
+| `tests/ops` | 774 | 0 | 0 |
+| `test_da_a*` | 931 | 0 | 1 |
+| `test_da_[b-f]*` | 1070 | 0 | 0 |
+| `test_da_g[1-2]*` | 826 | 1 | 0 |
+| `test_da_g3*` | 965 | 0 | 71 |
+| `test_da_g[4-9]*`, `test_da_g[_a-z]*`, `test_da_[h-q]*` | 1788 collected, see below | the 4 of #247 | |
+| `test_da_[r-s]*` | 1109 | 0 | 0 |
+| `test_da_[t-z]*` | 621 | 0 | 0 |
+| `test_db*` | 120 | 0 | 0 |
+
+- The one failure in `g[1-2]` is `test_da_g13_installed_packages.py::test_real_python_lists_itself`: "Could not read the installed packages." It starts a real Python and gives it a few seconds, and the laptop was busy. By itself it passes (7 passed), as it did in step 1 and on GitHub. This fix does not touch it.
+- The output of the batch `g[4-9]` was cut in the middle, so its last lines with the counts were not seen. The part that was seen shows only the 4 failures of #247. Run 2 gives its counts.
+- GitHub at ad27f06 (push run 52361763336, the whole suite): red, with exactly the 4 failures of #247 and no other.
+
+A run 2 is needed in any case, because the answer to #247 changes test files.
