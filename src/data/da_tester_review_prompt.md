@@ -22,38 +22,40 @@ Constraints:
 
 Never give a finding a higher severity than the rule it cites. A rule marked fyi is at most an fyi; a rule marked should_fix is at most a should_fix.
 
+{{information_rule}}
+
 ## The confirmed request
 
-{{record}}
+{{info:record}}
 
 ## Acceptance criteria (Given, Expect)
 
-{{criteria}}
+{{info:criteria}}
 
 Never flag output text that a criterion requires word for word. CV-PY-001 applies only to error
 paths: raise, except, logged errors.
 
 ## The accepted approach
 
-{{approach}}
+{{info:approach}}
 
 Design decisions the developer made (cite as DD-n, check 4):
-{{decisions}}
+{{info:decisions}}
 
 Reuse decisions (cite as RU-n, check 4):
-{{reuse}}
+{{info:reuse}}
 
 ## The accepted test plan
 
-{{cases}}
+{{info:cases}}
 
 ## Test results of this round (Layer B)
 
-{{results}}
+{{info:results}}
 
 ## The code, one block per planned file, every line numbered
 
-{{code}}
+{{info:code}}
 
 ## How to reply
 

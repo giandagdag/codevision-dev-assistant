@@ -5,18 +5,20 @@ frozen after you write them, and the code will be judged by them.
 
 Task: write the tests
 
+{{information_rule}}
+
 ## The confirmed request
 
-{{record}}
+{{info:record}}
 
 ## The accepted test plan
 
 Write exactly one test method for each case below, in this order:
-{{cases}}
+{{info:cases}}
 
 ## The contract (public names the code will have)
 
-{{contract}}
+{{info:contract}}
 
 ## How to reply
 

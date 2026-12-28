@@ -4,13 +4,13 @@ The app decides: the reply is only a list of suggestions (step 6 keeps the real 
 fails or cannot be read is "could not run", never "no advice" (same shape as RuleCheckResult).
 """
 
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from agents.da_advisor_checks import HowMatch
 from agents.da_cut_reply import ask_whole
 from agents.da_llm_client import LLMClient, LLMClientError
+from agents.da_prompt_fill import fill_template
 from agents.da_rejected_reply_log import write_rejected_reply
 from agents.da_reply_reader import read_json_object
 from agents.da_rule_conflicts import texts_of
@@ -52,9 +52,7 @@ def build_prompt(record: RequestRecord, rulebook: Rulebook, matches: list[HowMat
     }
     request = "\n\n".join(f"[{place}]\n{text}" for place, text in texts_of(record).items())
     values["request"] = request
-    prompt = PROMPT_FILE.read_text(encoding="utf-8")
-    # One pass over the template, so a marker typed inside any value stays text.
-    return re.sub(r"\{\{(\w+)\}\}", lambda found: values.get(found[1], found[0]), prompt)
+    return fill_template(PROMPT_FILE, values)
 
 
 def run_advisor(

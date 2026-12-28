@@ -17,27 +17,30 @@ Constraints:
 Glossary:
 {{glossary}}
 
+{{information_rule}}
+
 ## The confirmed request
 
-{{record}}
+{{info:record}}
 
 ## What Discover found
 
 Findings (each cites hit numbers):
-{{findings}}
+{{info:findings}}
 
 Hits. The number in square brackets is the only way you may refer to one:
 
-{{hits}}
-{{enhance}}
+{{info:hits}}
+{{info:enhance}}
 ## Rules the plan must follow
 
 {{policy}}
 
 ## Earlier plan and the developer's decisions
 
-{{previous}}
-{{decisions}}{{change_section}}
+{{info:previous}}
+{{info:decisions}}
+{{change_section}}
 ## How to reply
 
 {{call_rules}}

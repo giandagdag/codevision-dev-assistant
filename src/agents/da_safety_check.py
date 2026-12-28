@@ -9,6 +9,7 @@ from pathlib import Path
 
 from agents.da_cut_reply import CUT_NOTE, Tries
 from agents.da_llm_client import LLMClient, LLMClientError, LLMReply, get_llm_client
+from agents.da_prompt_fill import fill_template
 from agents.da_reply_reader import read_json_object
 from agents.da_safety_gate import (
     KIND_BOTH,
@@ -102,8 +103,7 @@ def get_safety_client(settings: Settings) -> LLMClient:
 
 
 def build_prompt(request_text: str) -> str:
-    # One replace on a known marker, so a marker typed inside the request is never filled in twice.
-    return PROMPT_FILE.read_text(encoding="utf-8").replace("{{request_text}}", request_text, 1)
+    return fill_template(PROMPT_FILE, {"request_text": request_text})
 
 
 def check_request(

@@ -22,7 +22,8 @@ LIMITS = "src/agents/limits_expiry_report.py"
 ODD = "src/agents/tidy_helper.py"
 # Read from the code before G38: (how many items have an id, a fingerprint of all those ids).
 CATALOG_TODAY = ((17, "1381c44fa6a9c2ed"), (40, "24dfea589817622b"))
-TODAY_PROMPT = "295599529b5dddd2"  # the fingerprint of the "what does it do today" message
+# The fingerprint of the "what does it do today" message, read again when G45 added its lines.
+TODAY_PROMPT = "fd22c3f001541bb7"
 
 
 @pytest.fixture(autouse=True)

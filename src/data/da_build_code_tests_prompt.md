@@ -5,17 +5,19 @@ and error paths.
 
 Task: write the code tests
 
+{{information_rule}}
+
 ## The acceptance criteria
 
-{{cases}}
+{{info:cases}}
 
 ## The contract (public names the code has)
 
-{{contract}}
+{{info:contract}}
 
 ## The code
 
-{{code}}
+{{info:code}}
 
 ## How to reply
 

@@ -3,15 +3,17 @@ company's approved code, so it can be reused instead of written again. You never
 
 Task: sort search hits into findings
 
+{{information_rule}}
+
 ## The confirmed request (summary)
 
-{{record_summary}}
+{{info:record_summary}}
 {{hint_section}}
 ## The search hits
 
 Each hit has a number in square brackets. These numbers are the only sources you may cite.
 
-{{hits}}
+{{info:hits}}
 
 ## How to reply
 

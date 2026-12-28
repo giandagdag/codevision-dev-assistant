@@ -3,37 +3,39 @@ a safety net that must pass on today's unchanged code. It needs work.
 
 {{task}}
 
+{{information_rule}}
+
 ## The confirmed request
 
-{{record}}
+{{info:record}}
 
 ## The functions in scope, as they are today (line numbers are for reading only)
 
-{{scope}}
+{{info:scope}}
 
 ## Other functions in the same files (names and signatures only)
 
-{{signatures}}
+{{info:signatures}}
 
 ## Who calls the functions in scope
 
-{{impact}}
+{{info:impact}}
 
 ## The safety net as it is now
 
 Cases:
-{{cases}}
+{{info:cases}}
 
 Test file:
-{{code}}
+{{info:code}}
 
 ## What must be fixed
 
-{{report}}
+{{info:report}}
 
---- developer text starts ---
-{{note}}
---- developer text ends ---
+{{info:note}}
+
+Repair the failures in the report, and make the correction that the developer's note asks for.
 
 ## How to reply
 

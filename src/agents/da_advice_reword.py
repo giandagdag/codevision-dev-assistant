@@ -9,6 +9,7 @@ from pathlib import Path
 
 from agents.da_cut_reply import ask_whole
 from agents.da_llm_client import LLMClient, LLMClientError
+from agents.da_prompt_fill import fill_template, one_line
 from agents.da_rejected_reply_log import write_rejected_reply
 from agents.da_reply_reader import read_json_object
 from agents.da_rule_conflicts import SUMMARY
@@ -55,10 +56,8 @@ def new_wording(
     text = field_text(record, item.about)
     if not text.strip():
         return ""
-    prompt = PROMPT_FILE.read_text(encoding="utf-8")
-    values = {"asked": item.asked, "suggest": item.suggest, "text": text}
-    for name, value in values.items():  # the request text goes in last
-        prompt = prompt.replace("{{" + name + "}}", value, 1)
+    values = {"asked": one_line(item.asked), "suggest": one_line(item.suggest), "text": text}
+    prompt = fill_template(PROMPT_FILE, values)
     try:
         client = client or get_understand_client(settings, STEP)
         reply = ask_whole(client, prompt, STEP, lambda text: _read_wording(text) is not None)

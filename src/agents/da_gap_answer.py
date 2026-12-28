@@ -7,6 +7,7 @@ An unreadable or failed reply never refuses the answer: it is kept as a "Not nee
 
 from agents.da_cut_reply import ask_whole
 from agents.da_llm_client import LLMClient, LLMClientError
+from agents.da_prompt_fill import INFORMATION_RULE, information
 from agents.da_reply_reader import read_json_object
 from agents.da_understand_agent import get_understand_client
 from agents.da_understand_rules import criterion_parts, is_given_when_then
@@ -23,9 +24,9 @@ UNREADABLE_LINE = (
 PROMPT = (
     "You are the wording helper of a developer assistant. A developer answered a question about a "
     "missing case in plain words. If the answer wants a check or a result, reply with JSON "
-    '{{"criterion": "Given ..., when ..., then ..."}} with ONE exact result. If the answer says no '
-    'check or no change is wanted, reply {{"not_needed": true}}.\n'
-    "Case: {case}\nQuestion: {question}\nAnswer: {answer}"
+    '{"criterion": "Given ..., when ..., then ..."} with ONE exact result. If the answer says no '
+    'check or no change is wanted, reply {"not_needed": true}.\n\n'
+    f"{INFORMATION_RULE}\n\n"
 )
 
 
@@ -35,7 +36,8 @@ def plain_gap_answer(
     """("criterion", the Given/when/then text), ("not_needed", ""), or ("unreadable", "")."""
     if is_given_when_then(text):
         return "criterion", text
-    prompt = PROMPT.format(case=gap_case, question=question, answer=text)
+    told = f"Case: {gap_case}\nQuestion: {question}\nAnswer: {text}"
+    prompt = PROMPT + information("answer", told)
     try:
         client = client or get_understand_client(settings, STEP)
         reply = ask_whole(client, prompt, STEP, lambda text: _read(text)[0] != "unreadable")

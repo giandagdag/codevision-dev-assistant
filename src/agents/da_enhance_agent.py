@@ -175,7 +175,7 @@ def build_today_prompt(
     the agent's other files), then only the function list is sent (spec section 6)."""
     values = {"purpose": purpose, "request": request_text, "code": format_functions(files),
               "background": ""}  # fmt: skip
-    for extra in [f"\n\n{background}", ""] if background else [""]:
+    for extra in [background, ""] if background else [""]:
         prompt = fill_template(TODAY_PROMPT, values | {"background": extra})
         if not prompt_too_big(prompt, limit):
             return prompt, False

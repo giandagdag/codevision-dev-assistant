@@ -7,6 +7,7 @@ the contract. Phase 9 safety-net tests never come through here."""
 import ast
 import re
 
+from agents.da_prompt_fill import information
 from pydantic_classes.da_build_models import Contract
 from pydantic_classes.da_request_record_models import RequestRecord
 
@@ -83,7 +84,8 @@ def reason_for_writer(bad: dict[str, list[str]]) -> str:
     lines = [f"- {name} expects '{text}'" for name, texts in bad.items() for text in texts]
     return (
         "These expected texts are not written in the requirement. Copy the exact text from a "
-        "criterion, or expect only what the requirement says:\n" + "\n".join(lines)
+        "criterion, or expect only what the requirement says:\n"
+        + information("expected texts", "\n".join(lines))
     )
 
 

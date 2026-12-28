@@ -24,31 +24,35 @@ Glossary:
 Allowed third-party libraries: {{libraries}}
 Never import: {{blocked}}
 
+{{information_rule}}
+
 ## The confirmed request
 
-{{record}}
+{{info:record}}
 
 ## The accepted approach
 
-{{approach}}
+{{info:approach}}
 
 ## The contract
 
 The names and arguments below are agreed. Match them exactly.
 
 This file:
-{{own_contract}}
+{{info:own_contract}}
 
 The other planned files (names only, you cannot see their code):
-{{other_contract}}
+{{info:other_contract}}
 
 ## The frozen tests (read only)
 
-{{tests}}
+{{info:tests}}
 
 ## The current text of this file
 
-{{current_text}}
+{{info:current_text}}
+
+{{developer_lines}}
 
 {{failures}}
 

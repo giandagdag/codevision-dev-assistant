@@ -3,17 +3,19 @@ the finished code and some of them failed. For each failing test, decide who is 
 
 Task: judge the failing code tests
 
+{{information_rule}}
+
 ## The code
 
-{{code}}
+{{info:code}}
 
 ## The code tests
 
-{{tests}}
+{{info:tests}}
 
 ## The failing tests
 
-{{failures}}
+{{info:failures}}
 
 ## How to reply
 

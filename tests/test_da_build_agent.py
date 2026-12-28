@@ -145,7 +145,7 @@ def test_a_fix_prompt_adds_the_failure_report_and_a_new_file_gets_the_whole_file
         context, fake_contract, CREATE, "create", 2, "TESTS", "old text", "T-2 failed"
     )
 
-    assert f"{agent.FAILURE_HEADING}\n\nT-2 failed" in prompt
+    assert f"{agent.FAILURE_HEADING}\n\n[[INFO starts: failures]]\nT-2 failed\n" in prompt
     assert "Do not change the tests" in prompt
     assert "complete new file" in prompt and "edit blocks" not in prompt
     assert "(new file)" not in prompt  # round 2 shows the build's own current text

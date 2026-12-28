@@ -5,6 +5,7 @@ from pydantic import BaseModel, ValidationError
 
 from agents.da_cut_reply import ask_whole
 from agents.da_llm_client import LLMClient, LLMClientError
+from agents.da_prompt_fill import INFORMATION_RULE, information
 from agents.da_reply_reader import pick_json
 from pydantic_classes.da_request_record_models import (
     AcceptanceCriterion,
@@ -20,6 +21,8 @@ For EACH decision below, write the safest reasonable assumption as one plain sen
 test case for it: given (the situation), when (the action), then (what can be seen).
 Reply with JSON only, one item per decision, in the same order, each item up to 300 characters:
 {{"assumptions": [{{"text": "...", "given": "...", "when": "...", "then": "..."}}]}}
+
+{information_rule}
 
 Request so far:
 {record}
@@ -38,7 +41,11 @@ def ask_assumptions(
 ) -> list[AssumedCase]:
     """The checked assumptions, exactly one per question. Raises AssumeError otherwise."""
     listed = "\n".join(f"{n}. {q}" for n, q in enumerate(questions, 1))
-    prompt = _PROMPT.format(record=record.model_dump_json(indent=2), questions=listed)
+    prompt = _PROMPT.format(
+        information_rule=INFORMATION_RULE,
+        record=information("record", record.model_dump_json(indent=2)),
+        questions=information("questions", listed),
+    )
 
     def read(text: str) -> list[AssumedCase] | None:
         cases = _read_cases(text, record.request_id)

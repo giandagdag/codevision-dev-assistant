@@ -424,8 +424,10 @@ def test_the_prompt_says_none_when_nothing_is_decided_or_queued(settings):
 
     submit(settings, create(settings), client=client)
 
-    assert "Already decided by the developer:\n- (none)" in client.prompts[0]
-    assert "Already waiting to be asked:\n- (none)" in client.prompts[0]
+    decided = "[[INFO starts: decided]]\n- (none)\n"  # G45: the text stands between its lines
+    queued = "[[INFO starts: queued]]\n- (none)\n"
+    assert f"Already decided by the developer:\n{decided}" in client.prompts[0]
+    assert f"Already waiting to be asked:\n{queued}" in client.prompts[0]
 
 
 def _with_limit(settings, published_rulebook, limit):
