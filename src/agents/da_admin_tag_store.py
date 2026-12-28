@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from agents.da_admin_index import index_dir
+from agents.da_safe_replace import replace_file
 
 TAGS_NAME = "da_module_tags.json"
 
@@ -35,7 +36,7 @@ def save_store(store: dict, directory: Path | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(store, indent=1), encoding="utf-8")
-    temp.replace(path)
+    replace_file(temp, path)
 
 
 def last_tagged(directory: Path | None = None) -> str:

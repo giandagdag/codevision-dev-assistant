@@ -18,7 +18,9 @@ import os
 import sys
 import traceback
 import unittest
+from time import sleep as _sleep  # taken now: a test under it may change time.sleep
 
+WAITS = (0.05, 0.1, 0.2, 0.35, 0.5, 0.8)  # the same as in da_safe_replace.py (Fix G48)
 TRACEBACK_LINES = 20
 FRAMES_KEPT = 6
 GUARD_FILE = "_da_guard.py"
@@ -197,6 +199,12 @@ def _write(path: str, text: str) -> None:
     side = path + ".part"
     with open(side, "w", encoding="utf-8") as handle:
         handle.write(text)
+    # Fix G48: on Windows another program can hold the file for a moment.
+    for seconds in WAITS:
+        try:
+            return os.replace(side, path)
+        except PermissionError:
+            _sleep(seconds)
     os.replace(side, path)
 
 

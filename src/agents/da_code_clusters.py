@@ -16,6 +16,7 @@ from pathlib import Path
 from agents.da_admin_index import index_dir
 from agents.da_admin_tag_store import read_store, save_store
 from agents.da_code_impact_graph import with_catalog_tags
+from agents.da_safe_replace import replace_file
 
 ROUNDS = 20
 MIN_TAGGED = 3
@@ -206,7 +207,7 @@ def remember_reject(path: str, fingerprint: str, directory: Path | None = None) 
     rejects = {**read_rejects(folder), path: fingerprint}
     side = folder / (REJECTS_NAME + ".new")
     side.write_text(json.dumps(rejects, indent=1), encoding="utf-8")
-    side.replace(folder / REJECTS_NAME)
+    replace_file(side, folder / REJECTS_NAME)
 
 
 def write_suggestions(graph: dict, directory: Path | None = None, capabilities=()) -> int:

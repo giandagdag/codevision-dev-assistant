@@ -5,11 +5,11 @@ request id, so it cannot hold these. Holds who, when and one line of words, neve
 """
 
 import json
-import os
 from datetime import datetime
 from pathlib import Path
 
 from agents.da_admin_index import index_dir
+from agents.da_safe_replace import replace_file
 
 AUDIT_NAME = "da_admin_audit.json"
 INDEX_ROLLED_BACK = "index_rolled_back"
@@ -28,7 +28,7 @@ def add_admin_event(
     path.parent.mkdir(parents=True, exist_ok=True)
     events = read_admin_events(directory)
     if not events and path.exists() and path.stat().st_size > 2:
-        os.replace(path, path.with_name(AUDIT_NAME + ".damaged"))  # keep it, never overwrite it
+        replace_file(path, path.with_name(AUDIT_NAME + ".damaged"))  # keep it, never overwrite it
     event = {
         "kind": kind, "who": who, "text": text,
         "at": (now or datetime.now()).isoformat(timespec="seconds"),
@@ -38,7 +38,7 @@ def add_admin_event(
     events.append(event)
     side = path.with_name(AUDIT_NAME + ".new")
     side.write_text(json.dumps(events, indent=1), encoding="utf-8")
-    os.replace(side, path)
+    replace_file(side, path)
 
 
 def read_admin_events(directory: Path | None = None) -> list[dict]:

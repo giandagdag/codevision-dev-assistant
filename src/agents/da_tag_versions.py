@@ -6,13 +6,13 @@ Restore brings back the tag file only; the rulebook version made by Approve is u
 """
 
 import json
-import os
 from datetime import datetime
 from pathlib import Path
 
 from agents.da_admin_audit import TAGS_RESTORED, add_admin_event
 from agents.da_admin_index import index_dir
 from agents.da_admin_tag_store import read_store, save_store
+from agents.da_safe_replace import replace_file
 
 FOLDER_NAME = "da_module_tags_versions"
 LIST_NAME = "list.json"
@@ -58,7 +58,7 @@ def save_version(
 def _write(path: Path, data) -> None:
     side = path.with_name(path.name + ".new")
     side.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    os.replace(side, path)
+    replace_file(side, path)
 
 
 def read_version(number: int, directory: Path | None = None) -> dict | None:

@@ -13,6 +13,7 @@ from pathlib import Path, PurePosixPath
 from agents.da_admin_index import index_dir
 from agents.da_capability_map import _module_links
 from agents.da_code_impact_graph import _capabilities
+from agents.da_safe_replace import replace_file
 
 FIND_STEPS = 3  # how far from a seed program the walk goes
 FIND_MAX = 30  # cards per run (used when the cards are made)
@@ -74,7 +75,7 @@ def remember_find_reject(path: str, capability: str, directory: Path | None = No
         rejects[path] = [*rejects.get(path, []), capability]
     side = folder / (REJECTS_NAME + ".new")
     side.write_text(json.dumps(rejects, indent=1), encoding="utf-8")
-    side.replace(folder / REJECTS_NAME)
+    replace_file(side, folder / REJECTS_NAME)
 
 
 def find_related(

@@ -30,6 +30,7 @@ from agents.da_code_index import (
     WorkEmbedder,
 )
 from agents.da_code_splitter import SKIPPED_FOLDERS, split_folder
+from agents.da_safe_replace import replace_file
 from agents.da_search_index import looks_secret
 from da_logging import get_logger
 from pydantic_classes.da_rulebook_models import Policy
@@ -239,8 +240,8 @@ def _save(
     side_json.write_text(json.dumps(record, indent=1), encoding="utf-8")
     if graph is not None:
         save_graph(graph, out_dir)  # its own .new then replace, done just before the others
-    os.replace(side_faiss, out_dir / FAISS_NAME)
-    os.replace(side_json, out_dir / PIECES_NAME)
+    replace_file(side_faiss, out_dir / FAISS_NAME)
+    replace_file(side_json, out_dir / PIECES_NAME)
 
 
 def main() -> int:
