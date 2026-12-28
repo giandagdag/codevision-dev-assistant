@@ -58,8 +58,8 @@ def test_t8_the_header_is_one_line_and_the_menu_opens(make_live_page, base, widt
         assert item["height"] > 0 and item["y"] >= 0 and item["y"] + item["height"] <= 60
     for left, right in zip(items, items[1:], strict=False):  # in this order, no overlap
         assert left["x"] + left["width"] < right["x"]
-    assert items[0]["height"] == 32 and items[4]["height"] == 28
-    assert items[0]["width"] == 128  # 160 x 40 at 32 px high: its own proportions
+    assert items[0]["height"] == 48 and items[4]["height"] == 36
+    assert items[0]["width"] == 192  # 160 x 40 at 48 px high: its own proportions
     assert items[4]["x"] + items[4]["width"] == pytest.approx(width - 16, abs=1)  # far right
 
     page.click(f"{HEADER} button")

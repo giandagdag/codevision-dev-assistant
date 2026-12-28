@@ -40,11 +40,11 @@ border-radius:6px;font-size:15px;cursor:pointer}} button{{cursor:pointer}}
 .box{{background:#FDECEA;color:{RED_TEXT};padding:10px;border-radius:6px;margin-bottom:12px;
 font-size:14px}} a{{color:{BLUE}}}
 .brand{{text-align:center;margin-bottom:20px;color:#4A5568}}
-.brand img{{display:block;margin:0 auto 4px;height:40px;max-width:100%;object-fit:contain}}
+.brand img{{display:block;margin:0 auto 4px;height:140px;max-width:100%;object-fit:contain}}
 .brand b{{display:block;font-size:20px;font-weight:800;color:{NAVY}}}
 .barred{{box-sizing:border-box;padding-top:60px}}
 .bar{{position:absolute;top:0;left:0;right:0;height:60px;box-sizing:border-box;padding:0 16px;
-background:#fff;display:flex;align-items:center;justify-content:flex-end}} .bar img{{height:28px}}
+background:#fff;display:flex;align-items:center;justify-content:flex-end}} .bar img{{height:36px}}
 """
 
 SHOW_HIDE = """<script>

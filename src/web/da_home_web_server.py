@@ -235,10 +235,10 @@ def _header(user: dict | None = None) -> dmc.Group:
     codevision, uob = logo_image(CODEVISION_LOGO), logo_image(UOB_LOGO)
     title = dmc.Text("CODEVISION", fw=800, size="lg", c=da_styles.NAVY)
     if codevision:
-        title = html.Img(src=codevision, alt="CodeVision", style={"height": 32})
+        title = html.Img(src=codevision, alt="CodeVision", style={"height": 48})
     right = _user_block(user)
     if uob:
-        logo = html.Img(src=uob, alt="UOB", style={"height": 28})
+        logo = html.Img(src=uob, alt="UOB", style={"height": 36})
         right = dmc.Group([right, dmc.Divider(orientation="vertical"), logo], wrap="nowrap")
     return dmc.Group(
         [

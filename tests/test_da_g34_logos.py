@@ -39,13 +39,13 @@ def test_t1_header_with_both_files(in_a_request):
 
     left, right = server._header(USER).children
 
-    assert left.children[0].alt == "CodeVision" and left.children[0].style == {"height": 32}
+    assert left.children[0].alt == "CodeVision" and left.children[0].style == {"height": 48}
     assert left.children[0].src == logo_image(CODEVISION_LOGO)
     assert left.children[1].children == "Developer Assistant"
     profile, divider, uob = right.children
     assert [type(x).__name__ for x in right.children] == ["Menu", "Divider", "Img"]
     assert "DEV001 · Developer" in all_text(profile) and divider.orientation == "vertical"
-    assert uob.alt == "UOB" and uob.style == {"height": 28} and uob.src == logo_image(UOB_LOGO)
+    assert uob.alt == "UOB" and uob.style == {"height": 36} and uob.src == logo_image(UOB_LOGO)
     assert "CODEVISION" not in all_text(left)
 
 
