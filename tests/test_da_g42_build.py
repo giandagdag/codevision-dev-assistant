@@ -21,6 +21,7 @@ from pydantic_classes.da_build_models import LayerBResult
 from tests.da_scorecard_ai import ScriptedBuilder
 from tests.da_scorecard_programs import wrong
 from tests.test_da_g42_checks import BUILT, SECRET_WORDS, _texts
+from tests.test_da_g45_information import outside
 from tests.test_da_llm_client_onprem import onprem_settings, reply_with
 
 REQUESTS = load_set().requests
@@ -72,6 +73,22 @@ def test_a_good_ai_builds_the_program_and_never_sees_our_checks(run, number, db_
         for text in _texts([case.input, case.expected]):
             if len(text.strip()) >= 8 and text not in joined:
                 assert text not in sent and json.dumps(text)[1:-1] not in sent, text
+
+
+@pytest.mark.parametrize("number, times", [(10, 1), (5, 0)])
+def test_g45_the_order_about_the_scope_stands_outside_the_block(run, number, times):
+    """Request 10 changes one function of an existing program, request 5 makes a new one. The
+    headings of the shown functions are inside the block, so the order is given after it."""
+    ai = ScriptedBuilder()
+    run(number, ai)
+    prompt = next(p for p in ai.prompts if "Task: write one file" in p)
+    order = (
+        '[[INFO ends: current_text]]\n\nChange only the functions listed above under "Functions in '
+        'scope". Do not change the other code of this file.\n'
+    )
+    assert prompt.count(order) == times
+    assert "Functions in scope (the only code" not in outside(prompt)
+    assert ("Functions in scope (the only code" in prompt) is bool(times)
 
 
 def test_g42_2_a_program_that_the_tester_calls_ready_but_that_is_wrong(run):

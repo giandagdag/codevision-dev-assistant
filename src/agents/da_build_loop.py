@@ -55,6 +55,7 @@ from agents.da_check_words import MISSING_LIBRARY_TEXT, is_system_message, testi
 from agents.da_code_judge import WRONG_TEST, failing_code_tests, judge_code_tests
 from agents.da_code_tests import code_tests_reason, keep_code_tests, write_code_tests
 from agents.da_enhance_build_checks import (
+    SCOPE_ORDER,
     STILL_OLD,
     ExpectedOutcome,
     expected_outcomes,
@@ -1080,9 +1081,10 @@ class _Run:
         note = ""
         if failures:
             note = take_guidance(self.settings.db_path, self.request_id, USED_FIX_ROUND)
+        orders = [SCOPE_ORDER if scoped else "", self._his_lines_note(path)]
         prompt = agent.build_code_prompt(
             self.context, contract, path, action, number, tests, shown, failures,
-            self._his_lines_note(path), note,
+            "\n\n".join(order for order in orders if order), note,
         )  # fmt: skip
         result = agent.write_code(
             self.client("generator"), self.context, prompt, action, contract

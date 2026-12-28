@@ -36,7 +36,7 @@ OUTSIDE = {
          "limit", "list_limit", "list_limits", "allowed_fields", "text_fields", "list_fields",
          "call_rules", "reply_rules", "conflict_rule", "criterion", "case_id", "method_prefix",
          "keep", "cut_note", "consumer"], APP),
-    "developer_lines": "the app's own order not to change the lines the developer wrote himself",
+    "developer_lines": "the app's own orders: which lines and functions of the file may change",
     **dict.fromkeys(["question", "asked", "suggest"], ONE_LINE),
     **dict.fromkeys(["hint_section", "change_section", "failures"], SECTION),
 }  # fmt: skip

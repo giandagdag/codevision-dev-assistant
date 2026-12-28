@@ -459,7 +459,8 @@ def build_code_prompt(
     senior_guidance: str = "",
 ) -> str:
     """One file per call: this file in full, the other files by contract line only.
-    `developer_lines` (Phase 8, R5.3): a sentence that says which lines he wrote himself.
+    `developer_lines` (Phase 8, R5.3): the app's orders about the current text: which lines he
+    wrote himself and, for an Enhance target, which functions may change (G45).
     `senior_guidance` (Phase 10): used in a fix round only, once."""
     errors = error_contract_block(contract, path)
     failure_section = ""

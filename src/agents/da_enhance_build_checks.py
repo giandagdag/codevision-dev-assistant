@@ -20,6 +20,12 @@ from pydantic_classes.da_enhance_models import ImpactRow, SafetyNet
 
 # --- what the Generator sees of a target file (spec section 10, step 2) ---
 
+# G45: the view stands inside information lines, so the order in its headings is repeated after it.
+SCOPE_ORDER = (
+    'Change only the functions listed above under "Functions in scope". Do not change the other '
+    "code of this file."
+)
+
 
 def scoped_view(path: str, text: str, in_scope: list[str]) -> str:
     """The in-scope functions word for word with their line numbers, the file's import lines, and

@@ -169,3 +169,12 @@ Batch 4 passed the time limit of 30 minutes and was stopped inside `test_da_g42_
 
 `git diff --stat origin/main...HEAD`: only `src/agents/`, `src/data/*prompt*.md`, `tests/`, `specs/` and `CLAUDE.md` (spec section 8).
 
+**Code review round 1 (28 Dec, 833c972):** PASS, 0 Must fix, 1 Should fix, 3 FYI.
+- **Should fix, done:** for an Enhance target, the order "the only code you may change" stood only inside the `current_text` block. `SCOPE_ORDER` (`da_enhance_build_checks.py`) now repeats it in our own words directly after the end line: "Change only the functions listed above under "Functions in scope". Do not change the other code of this file." The build loop sends it with the marker `{{developer_lines}}`, before the sentence about his own lines. It is a new sentence next to the two repair sentences, for the same reason, and is named in the PR text.
+  - Callers: `build_code_prompt` is called at `da_build_loop.py:1083` (changed) and in the tests of the table above (no change: the argument is the same). `scoped_view` and `scope_problems` did not change.
+  - Red first: `pytest tests/test_da_g42_build.py -k g45`: 1 failed, 1 passed. `test_g45_the_order_about_the_scope_stands_outside_the_block[10-1]`: `assert 0 == 1`. After the fix both pass. The test builds the real Enhance form of the prompt (request 10), which also answers the FYI that the helper never uses `scoped_view`.
+- **FYI, no change:** the `enhance` section of the approach prompt holds two such orders. The spec lists that section as inside, and plain code checks the plan (`_target_problems`).
+- **FYI, no change:** in the test plan and record revision prompts, the exceptions of a record stand only inside the record block. These prompts hold no rules, so there is nothing an exception could change. Remember it when rules are ever added there.
+
+**For review round 2.** Full run 1 is from commit 4a28d60 (8081 passed, 0 failed, 72 skipped). For the fix: 10 test files of the build prompt, Enhance, Refine picks and G45: 317 passed. `ruff check .`: all checks passed. Smoke check: "Smoke check passed." The GitHub run of the pushed fix is still running; it must be green before the PR. Source changed, so full run 2 follows after the review.
+
