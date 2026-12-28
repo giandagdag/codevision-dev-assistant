@@ -186,7 +186,10 @@ def _work(
                     job.clear_stop(folder)
                 except OSError as error:  # the next start deletes it
                     logger.warning("The Stop file was not deleted (%s).", type(error).__name__)
-                _lock_path(folder).unlink(missing_ok=True)
+                try:
+                    try_again(lambda: _lock_path(folder).unlink(missing_ok=True))
+                except OSError as error:  # a new run can start after 30 minutes, or a restart
+                    logger.warning("The scorecard lock stays (%s).", type(error).__name__)
 
 
 def _work_list(run: ScorecardRun) -> list[tuple[int, ScorecardRequest]]:

@@ -103,3 +103,20 @@ After G49 is merged too: see the work test in `fix-g-49.md`.
 ## 9. Not in this fix
 
 Finding out which program holds the file, moving the data folder, and going on with a run that was stopped.
+
+## 10. Added after the approval: option A of issue #245 (Gian, 28 Dec 2026 23:00 SGT)
+
+The builder found three more places where one refused file still hurts a run. Gian chose option A: fix them here.
+This replaces the words "the lock rules" and "the status file" in the list "Not changed" of section 2, only for a
+file that is refused. When all is well, nothing changes.
+
+| # | Piece |
+|---|---|
+| P6 | A refused **read** of the status file or of the lock file is tried again with the same waits (`read_status` and `running_since`). The scorecard page reads both through these two functions, and the other Admin jobs share them, so those also wait up to 2 seconds before they give today's answer |
+| P7 | `set_fields` (scorecard only) writes nothing when there is no status to add to, so the start time of the run is never lost |
+| P8 | At the end of a run a refused **delete** of the lock file is tried again with the same waits |
+
+- **G48-11** Given the status file refused at one read, by the run or by the page, then a run of more than 30 minutes
+  still ends complete with 60 tries. The same when the run is refused for longer than the waits.
+- **G48-12** Given the lock file refused at one read by the page, then the page still shows the run as running.
+- **G48-13** Given the lock file refused at one delete at the end, then the lock is free.

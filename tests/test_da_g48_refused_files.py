@@ -8,7 +8,7 @@ import json
 import os
 import shutil
 import tempfile
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -16,7 +16,7 @@ import requests
 
 from agents import da_admin_job, da_safe_replace, da_sandbox_runner
 from agents import da_scorecard_job as sjob
-from agents.da_admin_rebuild import LOCK_NAME
+from agents.da_admin_rebuild import LOCK_NAME, _take_lock, running_since
 from agents.da_safe_replace import WAITS, replace_file
 from agents.da_sandbox import run_tests
 from agents.da_scorecard_store import list_runs
@@ -229,24 +229,33 @@ def test_g48_6_an_error_of_the_work_itself_still_ends_the_run(
 # --- the lock, the clock and the Stop file (P5) ---
 
 
-@pytest.fixture
-def lock(monkeypatch, settings):  # noqa: F811
-    """The lock file of the run. The next `refused` reads of it are refused."""
+def held_file(monkeypatch, folder, name, action="read_text"):
+    """A file of the run. The next `refused` times that the app reads (or deletes) it, it cannot."""
 
-    class Lock:
-        path = sjob.folder_of(settings) / LOCK_NAME
+    class Held:
+        path = folder / name
         refused = 0
 
-    real = Path.read_text
+    real = getattr(Path, action)
 
-    def read_text(self, *args, **more):
-        if self.name == LOCK_NAME and Lock.refused:
-            Lock.refused -= 1
+    def refusing(self, *args, **more):
+        if self.name == name and Held.refused:
+            Held.refused -= 1
             raise PermissionError(13, "Access is denied")
         return real(self, *args, **more)
 
-    monkeypatch.setattr(Path, "read_text", read_text)
-    return Lock
+    monkeypatch.setattr(Path, action, refusing)
+    return Held
+
+
+@pytest.fixture
+def lock(monkeypatch, settings):  # noqa: F811
+    return held_file(monkeypatch, sjob.folder_of(settings), LOCK_NAME)
+
+
+@pytest.fixture
+def status(monkeypatch, settings):  # noqa: F811
+    return held_file(monkeypatch, sjob.folder_of(settings), da_admin_job.STATUS_NAME)
 
 
 OTHER_RUN = json.dumps({"started": "2026-12-27T01:00:00"})
@@ -341,6 +350,94 @@ def test_g48_8_a_stop_file_that_stays_does_not_keep_the_lock(
         assert (run.status, len(run.tries)) == ("stopped", 5) and not lock.path.exists()
     tries.during = lambda *_args: None
     assert run_now(settings).status == "complete"  # the next start deletes the old Stop
+
+
+# --- the status file, the lock as the page sees it, and the last delete (P6 to P8) ---
+
+LONGER_THAN_THE_WAITS = len(WAITS) + 1
+
+
+@pytest.mark.usefixtures("published_rulebook")
+@pytest.mark.parametrize("reads", [1, LONGER_THAN_THE_WAITS])
+def test_g48_11_the_run_never_loses_its_start_time(
+    settings, tries, clock, status, monkeypatch, reads  # noqa: F811
+):
+    real, armed = da_admin_job.set_fields, []
+
+    def set_fields(folder, **fields):
+        if fields.get("item", "").startswith("number 3,") and not armed:
+            armed.append(True)
+            status.refused = reads
+        real(folder, **fields)
+
+    def during(*_args):
+        clock.time += timedelta(minutes=2)
+        assert sjob.running_status(settings)["mode"] == "scorecard"  # the page looks
+
+    monkeypatch.setattr(da_admin_job, "set_fields", set_fields)
+    tries.during = during
+    run = run_now(settings)
+    assert (run.status, len(run.tries), armed) == ("complete", 60, [True])
+
+
+@pytest.mark.usefixtures("published_rulebook")
+def test_g48_11_the_page_does_not_take_a_long_run_for_dead(
+    settings, tries, clock, status  # noqa: F811
+):
+    def during(_space, number, attempt, _stop):
+        clock.time += timedelta(minutes=2)
+        if (number, attempt) == (20, 1):  # after 40 minutes
+            status.refused = 1
+            assert sjob.running_status(settings)["mode"] == "scorecard"
+
+    tries.during = during
+    run = run_now(settings)
+    assert (run.status, len(run.tries)) == ("complete", 60)
+
+
+@pytest.mark.usefixtures("published_rulebook")
+def test_g48_12_the_page_still_shows_the_run_as_running(settings, tries, lock):  # noqa: F811
+    seen = []
+
+    def during(_space, number, attempt, _stop):
+        if (number, attempt) == (2, 1):
+            lock.refused = 1
+            seen.append(sjob.running_status(settings).get("mode"))
+            lock.refused = 1
+            seen.append(sjob.all_runs(settings)[0].run.status)
+
+    tries.during = during
+    assert run_now(settings).status == "complete"
+    assert seen == ["scorecard", "running"]
+
+
+@pytest.mark.usefixtures("published_rulebook")
+@pytest.mark.parametrize(("deletes", "stays"), [(1, False), (LONGER_THAN_THE_WAITS, True)])
+def test_g48_13_the_lock_is_deleted_at_the_end(
+    settings, tries, monkeypatch, caplog, deletes, stays  # noqa: F811
+):
+    folder = sjob.folder_of(settings)
+    lock = held_file(monkeypatch, folder, LOCK_NAME, "unlink")
+
+    def during(_space, number, attempt, _stop):
+        if (number, attempt) == (20, 3):
+            lock.refused = deletes
+
+    tries.during = during
+    assert sjob.start_scorecard(settings, "admin-0001", wait=True)[0]
+    assert list_runs(folder)[0].run.status == "complete"
+    assert lock.path.exists() == stays and len(warnings_of(caplog)) == stays
+
+
+def test_g48_the_shared_reads_answer_as_before(lock, status, waits):
+    folder = lock.path.parent
+    assert (da_admin_job.read_status(folder), running_since(None, folder)) == ({}, None)
+    assert waits == []  # no job, no file, no wait
+    assert _take_lock(datetime.now(), folder)
+    da_admin_job.begin(folder, datetime.now(), "admin-0001", "full", "Manual")
+    lock.refused = status.refused = LONGER_THAN_THE_WAITS
+    assert (da_admin_job.read_status(folder), running_since(None, folder)) == ({}, None)
+    assert waits == list(WAITS) * 2
 
 
 # --- nobody replaces a file without the helper (P2) ---

@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from agents.da_admin_index import index_dir
+from agents.da_safe_replace import try_again
 
 STATUS_NAME = "da_index_job.json"
 STOP_NAME = "da_index_job.stop"
@@ -27,8 +28,9 @@ def _path(directory: Path | None, name: str) -> Path:
 
 def read_status(directory: Path | None = None) -> dict:
     """The newest job status, or an empty dict. A damaged file is treated as no status."""
+    path = _path(directory, STATUS_NAME)
     try:
-        status = json.loads(_path(directory, STATUS_NAME).read_text(encoding="utf-8"))
+        status = json.loads(try_again(lambda: path.read_text(encoding="utf-8")))
     except OSError, ValueError:
         return {}
     return status if isinstance(status, dict) else {}
@@ -95,7 +97,9 @@ def set_end_line(directory: Path | None, text: str) -> None:
 def set_fields(directory: Path | None, **fields) -> None:
     """Fix G41: what only the AI scorecard shows (`item`: the request it is on, `paused`,
     and from Fix G42 `programs`: how many programs it builds after the tries)."""
-    _write(directory, read_status(directory) | fields)
+    status = read_status(directory)
+    if status:  # Fix G48: a status without its start time makes a live run look dead
+        _write(directory, status | fields)
 
 
 def shift_clock(directory: Path | None, pause: timedelta) -> None:

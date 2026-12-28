@@ -11,7 +11,9 @@ Commit subjects "G48 step N". The PR goes into `main`; the chief merges. No new 
 
 **Search for replaced files in `src/`.** `os.replace`, `.replace(` with a path, `.rename(` and `shutil.move` give 14 files: the 8 of Gian's list (`da_build_code_index.py` with two places, `da_admin_tag_store.py`, `da_admin_audit.py` with two places, `da_group_cards.py`, `da_index_rollback.py`, `da_rule_draft.py`, `da_scorecard_store.py`, `da_tag_versions.py`), the 5 of F5, and `da_sandbox_runner.py` (P2a). There is no new place.
 
-## Open question: WAITING #245
+## Question #245: answered, option A (28 Dec, 23:00 SGT)
+
+Gian chose option A. It is section 10 of the spec (P6 to P8) and step 3 below. The question as it was asked:
 
 The spec says the status file already survives an error, so it stays as it is. A trial with a made-up run shows the first two gaps below, both from a refused **read**:
 
@@ -97,7 +99,8 @@ The callers of the 13 functions of P2 (none needs a change; `agents/` unless ano
 |---|---|
 | 1 | this plan, `CLAUDE.md`, `src/agents/da_app_version.py`, `src/agents/da_safe_replace.py` (new), `src/da_build_code_index.py`, and in `src/agents/`: `da_admin_tag_store.py`, `da_admin_audit.py`, `da_group_cards.py`, `da_index_rollback.py`, `da_rule_draft.py`, `da_scorecard_store.py`, `da_tag_versions.py`, `da_find_related.py`, `da_code_clusters.py`, `da_code_graph.py`, `da_index_builds.py`, `da_agent_links_store.py`, `da_sandbox_runner.py`; `tests/test_da_g48_refused_files.py` (new) |
 | 2 | this plan, `src/agents/da_scorecard_job.py`, `src/agents/da_scorecard_try.py`, `tests/test_da_g48_refused_files.py` |
-| 3 | this plan, findings of the review |
+| 3 | `specs/fix-g-48.md` (section 10), this plan, `src/agents/da_admin_job.py`, `src/agents/da_admin_rebuild.py`, `src/agents/da_scorecard_job.py`, `tests/test_da_g48_refused_files.py` |
+| Close-out | this plan, findings of the review |
 
 **Not in any commit:** `docs/*.png` that browser tests rewrite, `ops/work_queue.json`, the stray `specs/parked-items.md.add`, the trials in `logs/`.
 
@@ -105,9 +108,38 @@ The callers of the 13 functions of P2 (none needs a change; `agents/` unless ano
 
 1. **Current phase, P1, P2, P2a.** The Current phase lines of `CLAUDE.md` (G48 in progress, G47 PR #244 and G46 PR #243 merged, no older lines) and `APP_VERSION` "G48" go here and not in step 3, as in G47: the house rules want Current phase first, and `test_da_g41_set.py` wants the two to agree. Proof: G48-1, 2, 3, 5, 9, 10, and the test files of the callers: the scorecard (`test_da_g41_*`, `test_da_g42_*`), the index (`test_da_build_code_index.py`, `test_da_index_*.py`, `test_da_code_*.py`, `test_da_delta_rebuild.py`, `test_da_g31_*`), tags and cards (`test_da_tag_versions.py`, `test_da_admin_tag*.py`, `test_da_g6_*`, `test_da_g11_find_*`), drafts and audit (`test_da_rule_draft.py`, `test_da_g29_admin_audit_lan_id.py`), and the sandbox (`test_da_sandbox*.py`, `test_da_g15_*`, `test_da_g39_*`).
 2. **P3 to P5.** Proof: G48-4, 6, 7, 8, and `test_da_g41_*`, `test_da_g42_*`.
-3. **Checks, code review, PR.** The 5 test batches (run 1), ruff, smoke check, green GitHub run, `git diff --stat origin/main...HEAD`, code review (max 3 rounds, with the question of Z5), run 2 if source or tests changed, the PR with the honest limit of spec section 7 and the three gaps of #245 if there is no answer yet.
+3. **P6 to P8 (option A of #245).** Details in "Step 3 in detail". Proof: G48-11, 12, 13, `test_da_g41_*`, `test_da_g42_*`, and the test files that use the two shared functions: `test_da_admin_job.py`, `test_da_admin_rebuild.py`, `test_da_admin_tagger_job.py`, `test_da_arch_report.py`, `test_da_g11_find_actions.py`, `test_da_g14_*`, `test_da_g5_*`, `test_da_g6_cards.py`, `test_da_index_builds.py`, `test_da_index_rollback.py`, `test_da_tag_versions.py`, `test_da_rule_impact_job.py`.
 
-After steps 1 and 2: the tests of the step, `ruff check .`, the smoke check, commit, push.
+Close-out, no build step: the 5 test batches (run 1), ruff, smoke check, green GitHub run, `git diff --stat origin/main...HEAD`, code review (max 3 rounds, with the question of Z5), run 2 if source or tests changed, the PR with the honest limit of spec section 7 and what P6 means for the other Admin jobs.
+
+After steps 1 to 3: the tests of the step, `ruff check .`, the smoke check, commit, push.
+
+## Step 3 in detail
+
+**Code.**
+- `read_status` (`da_admin_job.py`) and `running_since` (`da_admin_rebuild.py`): only the `read_text` goes through `try_again`. The `except` lines stay, so after 2 seconds the answer is the one of today (no status, no job). A missing file gives its answer at once, with no wait. That is the usual case on a page without a job.
+- `set_fields`: `status = read_status(...)`, and nothing is written when it is empty, as `progress` does already.
+- `_work`: the `unlink` of the lock goes through `try_again`.
+
+Why in the two shared functions and not in a copy for the scorecard: the page asks `running_since`, which asks `last_heartbeat`, which asks `read_status`. A refusal at any of these reads can clear the lock of a live run. One place in the shared code covers them all.
+
+**What the other Admin jobs notice (index, tags, impact report, architecture report).** Only when Windows refuses one of these two files: up to 2 seconds of waiting, and then mostly the right answer in place of "no job". Nothing else changes.
+
+**Callers.** None needs a change: the same arguments and the same answers.
+
+| Function | Called at (`agents/` unless another folder is named) |
+|---|---|
+| `read_status` | `da_admin_job.py:66,83,90,98,103,111,159`, `da_admin_rebuild.py:228`, `da_arch_report.py:162`, `da_rule_impact_job.py:294,316`, `da_scorecard_job.py:115`, `callbacks/screen_callbacks/da_admin_page_callbacks.py:748,1255,2077,2095,2188`, `layouts/da_admin_repo_tab.py:155`, `layouts/da_admin_job_bar.py:77`, `layouts/da_admin_catalog_tab.py:432` |
+| `running_since` | `da_admin_rebuild.py:251,254`, `da_admin_recheck.py:86,114`, `da_arch_report.py:161`, `da_capability_suggest_job.py:112`, `da_index_rollback.py:27`, `da_rule_impact_job.py:315`, `da_scorecard_job.py:87,115,122`, `da_tag_versions.py:126`, `da_tagger_try.py:47`, `callbacks/screen_callbacks/da_admin_page_callbacks.py:1077,1203,1241,1253,2071,2077,2095,2207`, `layouts/da_admin_repo_tab.py:72`, `layouts/da_admin_job_bar.py:77`, `layouts/da_admin_catalog_tab.py:401,430` |
+| `set_fields` | `da_scorecard_job.py:94,273`, both after `job.begin` wrote the status; `tests/test_da_g41_tab.py:133`, also after `begin` |
+
+**Tests, red first.**
+
+| Test | How |
+|---|---|
+| G48-11 | With the made-up clock, 2 minutes for each try, and the page looking at each try. The status is refused at the one read of `set_fields`, once and for longer than the waits, and at one read of the page. Complete, 60 tries |
+| G48-12 | The lock refused at one read of the page: `running_status` is not empty and `all_runs` says "running" |
+| G48-13 | The lock refused at one delete at the end: complete, the lock is free |
 
 ## Results
 
@@ -123,4 +155,16 @@ After steps 1 and 2: the tests of the step, `ruff check .`, the smoke check, com
 **Step 2 (28 Dec, laptop).**
 - Red first, the new tests before the code: **7 failed, 22 passed**. G48-4: the run ended early, with the `PermissionError` out of `save_run`. G48-6: the run ended as "error" although all tries were done (F3). G48-7: the lock refused at one read and at all reads of one check, and one read of another run's lock without a second look. G48-8: both. Passed from the start, because they prove that something stays the same: an error of the work itself, another run's lock, no lock, and a lock that cannot be read at the end.
 - After the code: the new file, `test_da_g41_*` and `test_da_g42_*`, 497 passed. No existing test changed.
+- `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+
+**Plan review of step 3, round 1 (28 Dec):** APPROVE, 0 Must fix, 1 Should fix, 4 FYI, all taken over:
+- A lock that is still refused after the last wait gives one warning, and does not end the thread with an error. G48-13 has that case too.
+- The 2 seconds are for each refused read. A page that looks at a job reads up to three times, so at the very worst about 6 seconds.
+- One more test: without a job there is no wait at all, and a file that stays refused gives the answer of today.
+- The refusal in G48-11 is aimed at the read inside `set_fields`, and for the page at try 20, after 40 made-up minutes.
+- Known limit, goes into the PR: when a long job ends and a new one starts just while a page waits, the page could take the new lock for the old one. That is possible today too, and very unlikely.
+
+**Step 3 (28 Dec, laptop).**
+- Red first, the new tests before the code: **7 failed, 29 passed**. Failed: G48-11 (the run, once and for longer than the waits, and the page), G48-12, G48-13 (once, and for longer than the waits), and the waits of the two shared functions.
+- After the code: the new file, 36 passed. The test files of the callers, 619 passed. No existing test changed.
 - `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
