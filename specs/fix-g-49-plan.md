@@ -129,13 +129,20 @@ The plan review says that A3 ("never left out") does touch this. It goes into th
 | `test_da_[b-f]*` | 1070 | 0 | 0 |
 | `test_da_g[1-2]*` | 826 | 1 | 0 |
 | `test_da_g3*` | 965 | 0 | 71 |
-| `test_da_g[4-9]*`, `test_da_g[_a-z]*`, `test_da_[h-q]*` | 1788 collected, see below | the 4 of #247 | |
+| `test_da_g[4-9]*`, `test_da_g[_a-z]*`, `test_da_[h-q]*` | 1784 | the 4 of #247 | 0 |
 | `test_da_[r-s]*` | 1109 | 0 | 0 |
 | `test_da_[t-z]*` | 621 | 0 | 0 |
 | `test_db*` | 120 | 0 | 0 |
 
 - The one failure in `g[1-2]` is `test_da_g13_installed_packages.py::test_real_python_lists_itself`: "Could not read the installed packages." It starts a real Python and gives it a few seconds, and the laptop was busy. By itself it passes (7 passed), as it did in step 1 and on GitHub. This fix does not touch it.
-- The output of the batch `g[4-9]` was cut in the middle, so its last lines with the counts were not seen. The part that was seen shows only the 4 failures of #247. Run 2 gives its counts.
+- The output of the batch `g[4-9]` was cut in the middle, so its counts were not seen. It was run again in two parts, with the same source and tests (commit 959529c): `test_da_g4*` collected 1243, and its progress lines up to 100% show 1239 passed and the 4 failures of #247; the rest, 545 passed.
 - GitHub at ad27f06 (push run 52361763336, the whole suite): red, with exactly the 4 failures of #247 and no other.
 
 A run 2 is needed in any case, because the answer to #247 changes test files.
+
+**Code review round 1 (29 Dec, 959529c):** FAIL, 1 Must fix, 1 Should fix, 3 FYI. No defect in the code. Z5: no change in behaviour that the spec does not name.
+- Must fix, the missing counts of one batch: done, see the table.
+- Should fix, `value_covered` can drop the limit question (A3): asked as point 2 of #247, written down as G49-a in `specs/parked-items.md` (not on the touch list; the house rules keep deferrals there), and it goes into the PR as a known gap. Nothing waits on it.
+- FYI for the PR: more than 5 gaps in one check are cut without a name (also G49-a); a check at Proceed can name cases and confirm in the same click; a question on "I need help" stays open until he answers its card, also when a typed correction covers it.
+
+**What is left, all of it waits on #247:** the change of the two browser test files, a green GitHub run, code review round 2 (these two files and the counts), run 2, and the PR.
