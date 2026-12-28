@@ -356,6 +356,17 @@ mkdir assets\brand
 5. A logo does not show? Look in the Command Prompt window of the app for "The logo file ... is not
    used", which gives the reason. No such line: the folder or the file name is not right.
 
+## After the Fix G47 merge (the icon on the browser tab)
+
+1. Copy the icon into the same folder `assets\brand`, next to the two logos, with the exact name
+   `favicon.ico`. It must be a real ICO file of at most 1 MB. A PNG renamed to `.ico` does not work.
+   Like the logos, it is not in the ZIP, so each new ZIP folder needs this copy again.
+2. Open the sign-in page in a new tab, then sign in. The CodeVision icon is on the tab both times. No
+   restart is needed.
+3. Still the old icon? A tab can keep it: close the tab and open a new one.
+4. Still not there? Look in the Command Prompt window of the app for "The icon file favicon.ico is not
+   used", which gives the reason. No such line: the folder or the file name is not right.
+
 ## Clean up
 
 `rmdir /s /q C:\Dev\practice`
