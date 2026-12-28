@@ -168,3 +168,20 @@ Why in the two shared functions and not in a copy for the scorecard: the page as
 - Red first, the new tests before the code: **7 failed, 29 passed**. Failed: G48-11 (the run, once and for longer than the waits, and the page), G48-12, G48-13 (once, and for longer than the waits), and the waits of the two shared functions.
 - After the code: the new file, 36 passed. The test files of the callers, 619 passed. No existing test changed.
 - `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+
+**Full run 1 (28 and 29 Dec, laptop, commit ca0869c).** GitHub at ca0869c: push run 52324190668 success. The large batches were split so that each stays under the time limit. `tests/test_db*.py` are the only files that the last patterns of batch 5 match.
+
+| Batch | Passed | Failed | Skipped |
+|---|---|---|---|
+| `tests/ops` | 774 | 0 | 0 |
+| `test_da_a*` | 931 | 0 | 1 |
+| `test_da_[b-f]*` | 1070 | 0 | 0 |
+| `test_da_g[1-2]*` | 827 | 0 | 0 |
+| `test_da_g3*` | 965 | 0 | 71 |
+| `test_da_g[4-9]*`, `test_da_g[_a-z]*`, `test_da_[h-q]*` | 1724 | 0 | 0 |
+| `test_da_[r-s]*` | 1109 | 0 | 0 |
+| `test_da_[t-z]*` | 621 | 0 | 0 |
+| `test_db*` | 120 | 0 | 0 |
+| Total | 8141 | 0 | 72 |
+
+That is the full run of G47 (8105 passed, 72 skipped) plus the 36 new tests of this fix.
