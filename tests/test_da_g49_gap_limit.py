@@ -17,6 +17,7 @@ from agents.da_question_popup import (
 )
 from agents.da_rule_check_agent import MARKER as RULE_CHECK_MARKER
 from agents.da_rule_conflicts import LIMIT_CASE
+from agents.da_scorecard_set import load_set, prepared_answer
 from agents.da_understand_answers import popup_back
 from agents.da_understand_rules import (
     ADD_CRITERION_PREFIX,
@@ -422,6 +423,64 @@ def test_the_version_2_check_keeps_the_five_gaps_of_today(settings, v2_request):
     found = lanes.check_record(settings, v2_request, pending, CheckClient(gaps=gaps))
 
     assert [g.case for g in found["check_gaps"]] == [g["case"] for g in gaps[:4]]
+
+
+# --- G49-10: the prepared answers ---
+
+UNREADABLE = "Return an error text that says the program cannot be read, and no lists."
+NO_XML = "Return an error text that says the XML cannot be read."
+NO_WORD = "Return an error text that says the document cannot be read."
+NO_FIND = "Do not search. Return an error text with the reason and an empty list."
+NO_INDEX = "Return an error text with the reason and an empty list."
+SCORE = "A match with a score below 0.5 is not good. Leave it out."
+NO_JOB = "Return an error text that says the program is not in the parser results."
+
+
+@pytest.mark.parametrize(
+    ("number", "question", "answer"),
+    [
+        (1, "What should happen when the source text is empty?", UNREADABLE),
+        (1, "What if the text is not recognisable as COBOL?", UNREADABLE),
+        (1, "How is a dynamic CALL listed?",
+         "Write the variable name with (dynamic) after it, for example WS-PGM (dynamic)."),
+        (2, "What should happen when the source text is empty?", UNREADABLE),
+        (3, "Which sections does the summary have when the program text is empty?",
+         "Write no summary and return an error text that says the program cannot be read."),
+        (3, "Which sections should it have?", "Purpose, Inputs, Outputs, Steps, Called programs."),
+        (4, "What should happen with an empty file?", NO_WORD),
+        (4, "What should happen with an empty document?", ""),
+        (5, "What should happen when the text is empty?", NO_XML),
+        (5, "What if there is no job in the folder?", NO_XML),
+        (5, "What if TIMEFROM is None?", ""),
+        (6, "What should happen when the question is empty?", NO_FIND),
+        (6, "Is there a minimum score for a match?", SCORE),
+        (6, "What should happen when the search fails?", NO_INDEX),
+        (6, "What if no match is found?",
+         "Say that nothing good was found and give an empty list."),
+        (7, "Which error should it give for an empty question?",
+         "Call no tool. Return an error text with the reason."),
+        (7, "What if the tool gives an error?",
+         "Say which tool failed and why. Do not try another tool."),
+        (8, "What should happen when the program name is not found?", NO_JOB),
+        (9, "How should a table with no rows be handled?", ""),
+        (9, "How should a merged cell look?",
+         "Repeat the text of the merged cell in each cell it covers."),
+        (10, "What should it show for invalid XML?", "Give the same error as today."),
+        (10, "What should it show for a job with no dependency?", "Write None as the dependency."),
+        (10, "Should the converter show the folder name?", ""),
+        (12, "What should happen when the program is empty?",
+         "Return an error text that says the program cannot be read."),
+        (12, "What should the agent do?", "It lists the files that one RPG program uses."),
+        (13, "What should happen with an invalid file?",
+         "Return an error text that says what could not be read."),
+        (14, "What should happen when the file is not a Word document?", NO_WORD),
+        (15, "What should happen when the file is not an Excel file?",
+         "Return an error text that says the file cannot be read."),
+        (19, "What should happen with an empty file?", NO_WORD),
+    ],
+)  # fmt: skip
+def test_g49_10_the_prepared_answer_says_what_the_contract_says(number, question, answer):
+    assert prepared_answer(load_set().requests[number - 1].answers, question) == answer
 
 
 # --- G49-11: the scorecard ---

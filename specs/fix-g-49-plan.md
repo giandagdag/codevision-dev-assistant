@@ -114,3 +114,8 @@ The plan review says that A3 ("never left out") does touch this. It goes into th
 - Red first, the three tests of G49-8 before the code: **3 failed** (`IndexError`: the block `asked_before` is not in the prompt).
 - After the code, `test_g45_6` failed for `rule_check` only, as the spec expects ("At index 61 diff: '## Asked before ...' != '## How to reply'"). Then the entry `rule_check` of `da_g45_before.json` was saved again; the other 29 entries did not change.
 - The new file, the G45 tests and the test files of the callers: 455 passed. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+
+**Step 3 (29 Dec, laptop).**
+- Red first, G49-10 and the set number before the change of the set: **23 failed, 7 passed**. The 7 are answers that stay the same, for example "Which sections should it have?" for number 3.
+- After the change: the scorecard tests of G41, G48 and G49, 397 passed. `test_da_g42_*` without its browser file: 144 passed. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+- **WAITING #247.** `test_da_g41_browser.py` and `test_da_g42_browser.py` fail, 2 tests each: "expected to contain text 'About the same'", but the page says "Not compared ... The test set has changed (set 1 then, set 2 now)". The page is right and does what Part C wants. The tests save an earlier run of set 1 (`test_da_g41_browser.py:44`, `test_da_g42_browser.py:49`). Both files are not in the list of section 5, which says "and no others", so they are not changed without Gian's answer. Recommended: the set number 2 for the earlier run, one word in each file. The plan and the trial in the cloud did not see it, because these tests need a real browser.

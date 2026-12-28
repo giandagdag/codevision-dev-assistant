@@ -33,7 +33,7 @@ TYPES = [
 
 
 def test_the_set_has_the_twenty_requests_of_the_spec():
-    assert load_set().set_number == 1
+    assert load_set().set_number == 2
     assert [r.type for r in REQUESTS] == TYPES
     assert len({r.name for r in REQUESTS}) == 20
 

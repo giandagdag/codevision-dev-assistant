@@ -84,7 +84,7 @@ def test_t1_a_whole_run(settings, monkeypatch, mind, failed):
     assert total(run) == 60 - 3 * len(failed)
     assert {t.number for t in run.tries if not t.passed} == failed
     assert red_numbers(run) == sorted(failed & {16, 17, 18, 19})
-    assert (run.who, run.app_version, run.set_number) == ("admin-0001", APP_VERSION, 1)
+    assert (run.who, run.app_version, run.set_number) == ("admin-0001", APP_VERSION, 2)
     # The draft of "what it does today" (numbers 9 to 11) uses the build model.
     assert run.models == {name: "made-up-model" for name in ("generator", "generator for code")}
     assert run.ended > run.started
