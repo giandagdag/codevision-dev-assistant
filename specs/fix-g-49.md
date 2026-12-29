@@ -170,6 +170,8 @@ failed because of the change.
 - "Most important first" is the order of the AI. No code checks it.
 - Other questions (conflicts, decisions, advice) still count in the scorecard limit of 12. A model that asks many of
   those can still end as "Too many questions".
+- Known gap G49-a (Gian, 29 Dec, issue #247, Option A): older code still drops the question about a limit without a
+  number when a criterion has a number of 100 or more in its Given. See `specs/parked-items.md`.
 
 ## 9. Work test by Gian (after G48 and G49 are both merged)
 

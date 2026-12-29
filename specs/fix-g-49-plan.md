@@ -149,4 +149,26 @@ A run 2 is needed in any case, because the answer to #247 changes test files.
 - The earlier run that `test_da_g41_browser.py` and `test_da_g42_browser.py` save has set number 2. Nothing in the app changes. Both files are added to the list in section 5 of the spec. Red first: the 4 failures of push run 52389275632 at 9d23fc3 ("Not compared", expected "About the same"). After the change: 4 passed on the laptop. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
 - G49-a stays a known gap. The Refine code is unchanged, and the PR body names the gap.
 
-**What is left:** a green GitHub run, code review round 2, run 2, and the PR.
+**Code review round 2 (29 Dec, c6865c1):** PASS, 0 Must fix, 0 Should fix, 3 FYI. Two FYI are done in text: G49-a in the parked items names Gian's choice, and section 8 of the spec names the gap. The third stays: the two browser tests hold the set number 2 as a fixed number, so they need a change again when the set gets number 3.
+
+**Full run 2 (29 Dec, laptop, commit c6865c1).** Nothing in `src/` or `tests/` changed after it.
+
+| Batch | Passed | Failed | Skipped |
+|---|---|---|---|
+| `tests/ops` | 774 | 0 | 0 |
+| `test_da_a*` | 931 | 0 | 1 |
+| `test_da_[b-f]*` | 1070 | 0 | 0 |
+| `test_da_g[1-2]*` | 827 | 0 | 0 |
+| `test_da_g3*` | 965 | 0 | 71 |
+| `test_da_g4*` | 1243 | 0 | 0 |
+| `test_da_g[5-9]*`, `test_da_g[_a-z]*`, `test_da_[h-q]*` | 545 | 0 | 0 |
+| `test_da_[r-s]*` | 1109 | 0 | 0 |
+| `test_da_[t-z]*` | 621 | 0 | 0 |
+| `test_db*` | 120 | 0 | 0 |
+| **Total** | **8205** | **0** | **72** |
+
+Three batches (`[b-f]`, `g[1-2]`, `[r-s]`) went over the time limit of one command and ended in the background, partly at the same time as the next batches. Their counts come from their own finished output.
+
+GitHub at c6865c1: push run 52433058002, success.
+
+**What is left:** the PR, and its GitHub run.
