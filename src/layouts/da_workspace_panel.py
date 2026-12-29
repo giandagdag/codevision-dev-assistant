@@ -31,6 +31,7 @@ ALLOW_LABEL = "Allow folder access"  # Fix G50 P2: the button with the key above
 # are in da_workspace.js. The second kind is drawn hidden, so without an answer it does not show.
 FOLDER_OK_CLASS = "da-folder-ok"
 FOLDER_NEEDS_CLASS = "da-folder-needs"
+FOLDER_LIGHT_CLASS = "da-folder-light"  # a filled button that is light while the browser asks
 USE_KEY = "use_remembered"
 USE_LABEL = "Use remembered folder"
 

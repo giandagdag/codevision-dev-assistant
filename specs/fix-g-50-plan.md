@@ -121,3 +121,8 @@ Close-out, no build step: the 5 test batches (run 1), ruff, smoke check, green G
 - Red first, the new tests before the code: **4 failed, 2 passed**. G50-1: "17 of 715 frames: [[False, False, True], ...]", so the button and "Needs your OK" were gone and the tick stood there instead. The other three failed on the old name. G50-5 passed from the start: it proves that something stays the same.
 - After the code: 6 passed. In between, the test of the state with permission failed because of the test itself: it opened the request with a new page load, and the stand-in then forgot the folder. It now changes the address without a page load.
 - The test files of the callers: 256 and 60 passed. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+
+**Step 2 (29 Dec, laptop).**
+- Red first, the new tests before the code: **8 failed, 7 passed**. G50-1: the line of P4 was not there. G50-2, 3, 6, 7: the line of P3 never came. G50-9: the button stayed hidden after the red line, as the plan review said. G50-8: the chat still said "Writing your code files now." Passed from the start, because they prove that something stays the same: G50-4, G50-5, download mode, and the tests of step 1.
+- After the code, G50-2 failed twice because of the test itself. First, Ready for handoff was not offered: before the write the app takes a file that the plan changes for his own edit, so at P3 this button is there only for a plan that adds files. The test now sets that. Second, the button stood under the mouse after the press, in its hover colour; the test now moves the mouse away. Then all 15 passed.
+- The test files of the callers: 301 and 98 passed. No existing test changed in this step. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."

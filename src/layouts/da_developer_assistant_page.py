@@ -66,7 +66,9 @@ from layouts.da_refine_panels import (
 )
 from layouts.da_workspace_panel import (
     ALLOW_LABEL,
+    FOLDER_LIGHT_CLASS,
     FOLDER_NEEDS_CLASS,
+    FOLDER_OK_CLASS,
     RECONNECT_KEY,
     USE_KEY,
     USE_LABEL,
@@ -185,6 +187,9 @@ BUILD_NOTES: dict[str, str] = {
     "b_write_stopped": "The write stopped because you changed a file",
     "escalated": "This request was handed to a senior developer",
 }
+# Fix G50 P3 and P4: what the bar says while the browser wants to ask for the folder again.
+DONE_NEEDS_NOTE = f"The build is finished. Press {ALLOW_LABEL} so I can write the files."
+RUNNING_NEEDS_NOTE = "Chrome needs your permission again before the files can be written."
 WORKSPACE_NOTES: dict[str, str] = {
     "start": "Choose your local CodeVision folder. Your browser asks you to allow it",
     "ws_blocked": "This folder doesn't match the plan yet. Choose another folder or get help",
@@ -978,24 +983,32 @@ def _approach_composer(
     return dmc.Box([_approach_bar(buttons, note, problems, hints), controls])
 
 
-def _hidden_reconnect(workspace: WorkspaceView | None):
-    """The button "Allow folder access", drawn hidden; its class shows it while the browser needs
-    your OK again (D-E, W4, Fix G50 P1)."""
+def _only_when_needed(component):
+    """Drawn hidden; the class shows it while the browser needs your OK again (Fix G50 P1)."""
+    component.className = FOLDER_NEEDS_CLASS
+    component.style = {"display": "none"}
+    return component
+
+
+def _hidden_reconnect(workspace: WorkspaceView | None, kind: str = parts.NORMAL):
+    """The button "Allow folder access" (D-E, W4)."""
     if workspace is None or workspace.step != "ws_ready" or workspace.mode != "picker":
         return None
-    button = parts.choice_button(ALLOW_LABEL, ws_button_id(RECONNECT_KEY, "bar"), parts.NORMAL)
-    button.className = FOLDER_NEEDS_CLASS
-    button.style = {"display": "none"}
-    return button
+    return _only_when_needed(
+        parts.choice_button(ALLOW_LABEL, ws_button_id(RECONNECT_KEY, "bar"), kind)
+    )
+
+
+def _is_checking(build: BuildView | None) -> bool:
+    """True while a check run is running (polling is true exactly while a run runs)."""
+    running = build is not None and build.polling
+    return running and build.run is not None and build.run.kind == CHECK_KIND
 
 
 def _pill_status(status: str, build: BuildView | None) -> str:
     """F6: while a check run is running the pill says TESTING. Screen only: the status stays
     BUILDING inside the system."""
-    running = build is not None and build.polling  # polling is true exactly while a run runs
-    if running and build.run is not None and build.run.kind == CHECK_KIND:
-        return CHECK_PILL
-    return status
+    return CHECK_PILL if _is_checking(build) else status
 
 
 def handoff_buttons(handoff: HandoffBox) -> list:
@@ -1056,6 +1069,8 @@ def _build_bar(
     extra_browser = refine.browser_buttons if offered else []
     # While a Refine lane is open its buttons replace the Build ones (the build is finished).
     lane = offered and refine.lane
+    # Fix G50 P3: the build is finished and only the folder permission can be missing.
+    to_write = build.auto_write and _hidden_reconnect(workspace) is not None
     shown = [
         parts.choice_button(label, ws_button_id(key, "bar"), parts.PRIMARY)
         for key, label in [*([] if lane else build.browser_buttons), *extra_browser]
@@ -1076,16 +1091,20 @@ def _build_bar(
     shown += [button for key, button in build_buttons if key != "help"]
     if handoff is not None and handoff.offered and not lane:
         # G17: Ready for handoff comes before Restore (C-S2: Ready, Restore, Get help).
-        shown += [
+        ready = [
             parts.choice_button(label, ws_button_id(key, "bar"), parts.PRIMARY)
             for key, label in handoff.browser_buttons
         ]
+        if to_write:
+            for button in ready:
+                button.className = FOLDER_LIGHT_CLASS
+        shown += ready
         shown += handoff_buttons(handoff)
     shown += refine_buttons(refine) if offered else []
     shown += [button for key, button in build_buttons if key == "help"]
-    reconnect = _hidden_reconnect(workspace)
+    reconnect = _hidden_reconnect(workspace, parts.PRIMARY if to_write else parts.NORMAL)
     if reconnect is not None:
-        shown.append(reconnect)
+        shown.insert(0 if to_write else len(shown), reconnect)
     if build.auto_write and build.mode == "download":
         download = ws_button_id("build_download", "bar")
         shown.append(parts.choice_button("Download ZIP", download, parts.PRIMARY))
@@ -1101,10 +1120,17 @@ def _build_bar(
     if handoff is not None and handoff.offered and not lane:
         note = handoff.note or note
         handoff_lines = [dmc.Text(line, size="xs", c="red") for line in handoff.blockers]
+    notes, needs_line = [dmc.Text(note, size="xs", fw=600)], []
+    if to_write:
+        notes[0].className = FOLDER_OK_CLASS
+        notes.append(_only_when_needed(dmc.Text(DONE_NEEDS_NOTE, size="xs", fw=600)))
+    elif reconnect is not None and build.polling and not _is_checking(build):
+        needs_line = [_only_when_needed(dmc.Text(RUNNING_NEEDS_NOTE, size="xs"))]
     return dmc.Box(
         [
             status,
-            dmc.Group([_lock(), dmc.Text(note, size="xs", fw=600)]),
+            dmc.Group([_lock(), *notes]),
+            *needs_line,
             *handoff_lines,
             dmc.Group(shown, mt="xs", mb="xs"),
             *button_hints(extra_browser, handoff if not lane else None),

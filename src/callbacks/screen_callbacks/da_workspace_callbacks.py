@@ -53,6 +53,15 @@ UNEXPECTED = "The browser sent something unexpected. Nothing was saved. Please t
 NOT_CONNECTED = (
     f"Your folder is not connected right now. Press {ALLOW_LABEL}, then the write runs."
 )
+# Fix G50 P7 and P8: a press on Allow folder access after a build has started that did not work.
+# Nothing is saved and nothing is drawn again; the red line says what to do.
+REFUSED_PRESS = {
+    "not_allowed": (
+        f"The browser did not allow the folder. Nothing was written. Press {ALLOW_LABEL} and "
+        "choose Allow."
+    ),
+    "wrong_folder": "That is not the folder of this request. Nothing was written.",
+}
 
 # Hop 1. Called straight from the click, so the browser still allows the picker to open.
 CLICK_BODY = """
@@ -134,6 +143,8 @@ def _dispatch(settings, event: dict, request_id: str, revision: int, refresh: in
     kind = event.get("kind")
     again = refresh + 1
     build_revision = (ctx or {}).get("build_revision", 0)
+    if kind in REFUSED_PRESS:
+        return no_update, no_update, no_update, REFUSED_PRESS[kind]
     if isinstance(kind, str) and kind.startswith(ENHANCE_PREFIX):
         return _dispatch_enhance(settings, event, request_id, again, ctx or {})
     if kind in ("build_facts", "rebuild_facts"):
