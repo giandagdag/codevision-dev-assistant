@@ -127,4 +127,22 @@ Close-out, no build step: the 5 test batches (run 1), ruff, smoke check, green G
 - After the code, G50-2 failed twice because of the test itself. First, Ready for handoff was not offered: before the write the app takes a file that the plan changes for his own edit, so at P3 this button is there only for a plan that adds files. The test now sets that. Second, the button stood under the mouse after the press, in its hover colour; the test now moves the mouse away. Then all 15 passed.
 - The test files of the callers: 301 and 98 passed. No existing test changed in this step. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
 
-**Step 3 (29 Dec, laptop).** The three documents have the new name; a search finds no "Reconnect" in `README.md`, `docs/` and `src/`. Only text changed, so the smoke check of step 2 still counts. The tests that read the documents: see the full run.
+**Step 3 (29 Dec, laptop).** The three documents have the new name; a search finds no "Reconnect" in `README.md`, `docs/` and `src/`. Only text changed, so the smoke check of step 2 still counts. The tests that read the documents: 30 passed.
+
+**Full run 1 (29 Dec, laptop, commit 5e8c8e7).** The batches are split as in G49.
+
+| Batch | Passed | Failed | Skipped |
+|---|---|---|---|
+| `tests/ops` | 774 | 0 | 0 |
+| `test_da_a*` | 931 | 0 | 1 |
+| `test_da_[b-f]*` | 1070 | 0 | 0 |
+| `test_da_g[1-2]*` | 827 | 0 | 0 |
+| `test_da_g3*` | 965 | 0 | 71 |
+| `test_da_g4*` | 1243 | 0 | 0 |
+| `test_da_g[5-9]*`, `test_da_g[_a-z]*`, `test_da_[h-q]*` | 560 | 0 | 0 |
+| `test_da_[r-s]*` | 1109 | 0 | 0 |
+| `test_da_[t-z]*` | 621 | 0 | 0 |
+| `test_db*` (no other names exist) | 120 | 0 | 0 |
+| **Total** | **8220** | **0** | **72** |
+
+That is the 8205 of G49 and the 15 new tests. GitHub at 5e8c8e7: push run 52463317984, success.
