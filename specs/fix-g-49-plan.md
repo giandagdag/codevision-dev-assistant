@@ -145,4 +145,8 @@ A run 2 is needed in any case, because the answer to #247 changes test files.
 - Should fix, `value_covered` can drop the limit question (A3): asked as point 2 of #247, written down as G49-a in `specs/parked-items.md` (not on the touch list; the house rules keep deferrals there), and it goes into the PR as a known gap. Nothing waits on it.
 - FYI for the PR: more than 5 gaps in one check are cut without a name (also G49-a); a check at Proceed can name cases and confirm in the same click; a question on "I need help" stays open until he answers its card, also when a typed correction covers it.
 
-**What is left, all of it waits on #247:** the change of the two browser test files, a green GitHub run, code review round 2 (these two files and the counts), run 2, and the PR.
+**Answer to #247 (Gian, 29 Dec): Option A on both.** The item is no longer waiting.
+- The earlier run that `test_da_g41_browser.py` and `test_da_g42_browser.py` save has set number 2. Nothing in the app changes. Both files are added to the list in section 5 of the spec. Red first: the 4 failures of push run 52389275632 at 9d23fc3 ("Not compared", expected "About the same"). After the change: 4 passed on the laptop. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+- G49-a stays a known gap. The Refine code is unchanged, and the PR body names the gap.
+
+**What is left:** a green GitHub run, code review round 2, run 2, and the PR.

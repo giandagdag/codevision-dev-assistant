@@ -41,7 +41,8 @@ def gate(admin_live, monkeypatch):  # noqa: F811
         return real_try(space, given, rulebook, item, attempt, stop)
 
     monkeypatch.setattr(sjob, "run_try", held_try)
-    earlier = make_run({4: 1}, day=-30, models={"generator": "made-up-model"})
+    # The set number of today: only runs of the same test set are compared.
+    earlier = make_run({4: 1}, day=-30, set_number=2, models={"generator": "made-up-model"})
     earlier.ended = earlier.started + timedelta(minutes=95)
     for t in earlier.tries:
         t.calls = 4

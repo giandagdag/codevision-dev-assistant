@@ -142,6 +142,8 @@ listed counts as stays. A listed item that does not exist: stop and write it in 
 - `test_da_g41_person.py`, `test_t3_the_limit_of_twelve_answers`: its AI finds a new gap each time, so it now ends after
   5. Keep the proof that 12 answers end a try, with questions that do not count as gaps. Its old AI goes to G49-11.
 - `test_da_g41_set.py` and `test_da_g41_job.py`: the set number is 2.
+- `test_da_g41_browser.py` and `test_da_g42_browser.py`: the earlier run they save gets set number 2, so the check
+  "About the same" stays (added 29 Dec, Gian's answer to issue #247, Option A).
 - The G45 prompt tests: the expected rule check prompt gets B1 and B2, and the new marker joins its list.
 - A test that compares the app version or the "Current phase" lines.
 
