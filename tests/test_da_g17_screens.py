@@ -108,7 +108,7 @@ def test_g17_24_after_his_failed_edit_the_five_buttons_and_one_line(settings):
     box = actions.get_refine_bar(settings, request_id)
     labels = labels_of(request_id)
 
-    assert [name for name in labels if name != "Reconnect"][:5] == [
+    assert [name for name in labels if name != "Allow folder access"][:5] == [
         "Re-scan", "Fix my edit", "My edit is right, the requirement was wrong",
         "Restore an earlier version", "Get help",
     ]

@@ -184,7 +184,7 @@ def test_5_31_p30_reconnect_is_hidden_until_the_browser_needs_your_ok_and_surviv
     page.evaluate(SEED_JS, FOLDER)
     button(page, "Choose workspace folder").click()
     wait_for_text(page, "passed the check")
-    reconnect = button(page, "Reconnect")
+    reconnect = button(page, "Allow folder access")  # its name since Fix G50
     needs = page.get_by_text("Needs your OK")
     page.wait_for_function("() => document.querySelector('#da-ws-chip') !== null")
     assert not reconnect.is_visible() and not needs.is_visible()  # permission is granted

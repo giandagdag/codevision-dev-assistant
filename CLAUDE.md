@@ -55,9 +55,9 @@ Stop, push the work so far to the phase branch, and tell Gian what you need when
   you did not see.
 
 ## Current phase
-- Fix G49 (at most 5 gap questions for one request): in progress, branch `phase-g-fix-49`.
+- Fix G50 ("Allow folder access", clear and steady): in progress, branch `phase-g-fix-50`.
+- Fix G49 (at most 5 gap questions for one request): merged, PR #248.
 - Fix G48 (one refused file never ends a scorecard run): merged, PR #246.
-- Fix G47 (the icon on the browser tab): merged, PR #244.
 "Review my code" (10b in the spec) comes later.
 Phases 10 (Handoff, Escalations inbox) and 11 (Admin console) are in `specs/redesign-2026-10-31.md`.
 

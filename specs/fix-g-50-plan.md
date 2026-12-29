@@ -114,3 +114,10 @@ Close-out, no build step: the 5 test batches (run 1), ruff, smoke check, green G
 - FYI: G50-4 checks the whole sentence of the spec, an error counts as Block, and the comments about the old way of hiding change in step 1. The 3 second limit of the red line goes into the PR.
 
 **A review without a fix (29 Dec).** The command that should have written these fixes into this file was refused by the safety hook, and the second review was started at the same time. So it read the old file and found the same 1 Must fix and 2 Should fix again, plus 2 FYI (name the event of a right pick; "there and not `start`"). It does not count as the fix round, because nothing had been fixed. The one fix round was made after it, and holds all points of both reviews.
+
+**Plan review of the fixed plan (29 Dec):** APPROVE, 0 Must fix, 0 Should fix, 5 FYI. The reviewer agrees that the cap is not passed. The FYI name more things to check in G50-3, G50-6 and G50-7 (done in step 2), and one more test that uses `WRITE_BODY` (`test_da_workspace_screen.py:435`, no change needed). The reading of "the key `reconnect` stays" goes into the PR.
+
+**Step 1 (29 Dec, laptop).**
+- Red first, the new tests before the code: **4 failed, 2 passed**. G50-1: "17 of 715 frames: [[False, False, True], ...]", so the button and "Needs your OK" were gone and the tick stood there instead. The other three failed on the old name. G50-5 passed from the start: it proves that something stays the same.
+- After the code: 6 passed. In between, the test of the state with permission failed because of the test itself: it opened the request with a new page load, and the stand-in then forgot the folder. It now changes the address without a page load.
+- The test files of the callers: 256 and 60 passed. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."

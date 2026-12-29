@@ -65,6 +65,8 @@ from layouts.da_refine_panels import (
     version_history_blocks,
 )
 from layouts.da_workspace_panel import (
+    ALLOW_LABEL,
+    FOLDER_NEEDS_CLASS,
     RECONNECT_KEY,
     USE_KEY,
     USE_LABEL,
@@ -977,12 +979,12 @@ def _approach_composer(
 
 
 def _hidden_reconnect(workspace: WorkspaceView | None):
-    """The Reconnect button, drawn hidden; the browser shows it only when it needs your OK again
-    (D-E, W4). It must exist whenever the workspace step is ws_ready: the browser script sets its
-    style on every redraw, and Dash refuses an Output on a button that is not on the page."""
+    """The button "Allow folder access", drawn hidden; its class shows it while the browser needs
+    your OK again (D-E, W4, Fix G50 P1)."""
     if workspace is None or workspace.step != "ws_ready" or workspace.mode != "picker":
         return None
-    button = parts.choice_button("Reconnect", ws_button_id(RECONNECT_KEY, "bar"), parts.NORMAL)
+    button = parts.choice_button(ALLOW_LABEL, ws_button_id(RECONNECT_KEY, "bar"), parts.NORMAL)
+    button.className = FOLDER_NEEDS_CLASS
     button.style = {"display": "none"}
     return button
 
@@ -1170,12 +1172,8 @@ def _workspace_buttons(workspace: WorkspaceView) -> dmc.Box:
         )
         for number, (key, label) in enumerate(workspace.buttons)
     ]
-    if workspace.step == "ws_ready" and workspace.mode == "picker":
-        # Drawn hidden; the browser shows it only when it needs your OK again (W4).
-        reconnect = parts.choice_button(
-            "Reconnect", ws_button_id(RECONNECT_KEY, "bar"), parts.NORMAL
-        )
-        reconnect.style = {"display": "none"}
+    reconnect = _hidden_reconnect(workspace)
+    if reconnect is not None:
         shown.append(reconnect)
     if workspace.step == "ws_ready":
         # Browser-run: the page re-scans your folder first (B1), then the server starts the build.

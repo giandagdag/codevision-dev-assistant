@@ -248,7 +248,7 @@
     return { kind: "facts", facts: await collectFacts(root, ctx) };
   }
 
-  // Reconnect (W4): the chip said "Needs your OK". Re-allow the remembered folder; with none
+  // The button "Allow folder access" (W4): the chip said "Needs your OK". Re-allow the remembered folder; with none
   // remembered, fall back to the picker. Returns "reconnected" so the screen only redraws.
   async function reconnect(ctx) {
     const remembered = await loadHandle();
@@ -328,6 +328,24 @@
     if (!remembered) { return { name: "", permission: "none" }; }
     return { name: remembered.name, permission: await permissionOf(remembered) };
   }
+
+  // Fix G50 P1: the last answer about the permission stands on the <html> element, outside the part
+  // of the page that is drawn again, so a redraw looks right at once. Until the first answer the
+  // page looks as if the folder is allowed. The class names are also in da_workspace_panel.py.
+  function showAnswer(granted) {
+    const answer = granted ? "ok" : "needs";
+    const page = document.documentElement;
+    if (page.dataset.daFolder !== answer) { page.dataset.daFolder = answer; }
+  }
+
+  async function markPage() { showAnswer((await chip()).permission === "granted"); }
+
+  const style = document.createElement("style");
+  style.textContent = `
+    html[data-da-folder="needs"] .da-folder-ok { display: none !important; }
+    html[data-da-folder="needs"] .da-folder-needs { display: revert !important; }
+  `;
+  document.head.appendChild(style);
 
   // --- fallback: upload a folder (spec section 7). Only planned files are read. ---
 
@@ -442,5 +460,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
-  window.daWorkspace = { fingerprint, normalise, pathProblem, handle, write, chip, download };
+  window.daWorkspace = {
+    fingerprint, normalise, pathProblem, handle, write, chip, markPage, download,
+  };
 })();

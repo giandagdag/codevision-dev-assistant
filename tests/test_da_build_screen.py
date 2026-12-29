@@ -104,7 +104,8 @@ def test_after_the_build_the_poll_is_off_and_the_page_asks_for_the_automatic_wri
     assert data["auto_write"] is True and data["build_step"] == "b_done"
     assert data["build_revision"] == flow.get_revision(settings, request_id)
     reconnect = by_id(tree, panel.ws_button_id("reconnect", "bar"))
-    assert reconnect.style == {"display": "none"}  # the browser shows it only when it must
+    assert reconnect.style == {"display": "none"}  # the browser shows it only when it must,
+    assert reconnect.className == panel.FOLDER_NEEDS_CLASS  # by this class (Fix G50 P1)
     assert "READY FOR REVIEW" in all_text(by_id(tree, "da-build-chat-status"))
 
 

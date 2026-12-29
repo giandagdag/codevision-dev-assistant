@@ -112,16 +112,17 @@ def test_5_31_a_ready_workspace_has_a_status_only_chip_the_build_tab_and_the_app
 
     chip = chip_text(tree)
     assert "codevision" in chip and "✅" in chip
-    # P30: the chip is status only. Pick a different folder and Reconnect are chat buttons.
+    # P30: the chip is status only. The folder buttons are under the chat.
     # F7: no manual Re-scan button; the Build button already re-scans by itself.
     assert [b for b in components(by_id(tree, "da-ws-chip"), "Button")] == []
     assert sorted(button_labels(tree, panel.WS_BTN_TYPE)) == [
+        "Allow folder access",
         "Build",
         "Pick a different folder",
-        "Reconnect",
     ]
     reconnect = by_id(tree, panel.ws_button_id("reconnect", "bar"))
-    assert reconnect.style == {"display": "none"}  # the browser shows it only when it must
+    assert reconnect.style == {"display": "none"}  # the browser shows it only when it must,
+    assert reconnect.className == panel.FOLDER_NEEDS_CLASS  # by this class (Fix G50 P1)
     assert by_id(tree, panel.WS_PERM_NEEDS_ID).style == {"display": "none"}
     assert not tab(tree, "Build").disabled
     text = all_text(by_id(tree, "da-ws-summary"))
@@ -200,12 +201,12 @@ def test_5_31_the_build_tab_has_no_re_scan_button(settings, request_id):
 
 
 def test_5_31_reconnect_is_drawn_only_at_ws_ready(settings, request_id):
-    assert "Reconnect" not in button_labels(draw(request_id), panel.WS_BTN_TYPE)
+    assert panel.ALLOW_LABEL not in button_labels(draw(request_id), panel.WS_BTN_TYPE)
     folder = good_folder()
     del folder.files["src/callbacks/da_calls.py"]
     pick(settings, request_id, folder)
 
-    assert "Reconnect" not in button_labels(draw(request_id), panel.WS_BTN_TYPE)
+    assert panel.ALLOW_LABEL not in button_labels(draw(request_id), panel.WS_BTN_TYPE)
 
 
 def test_a_workspace_step_has_no_typed_input(settings, request_id):

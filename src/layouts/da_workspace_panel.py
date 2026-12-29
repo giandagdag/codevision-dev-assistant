@@ -26,6 +26,11 @@ WS_PERM_NEEDS_ID = "da-ws-perm-needs"
 WS_BUSY_TEXT = "⏳ Checking your folder…"
 NOT_CODEVISION = "Not a CodeVision folder"
 RECONNECT_KEY = "reconnect"
+ALLOW_LABEL = "Allow folder access"  # Fix G50 P2: the button with the key above
+# Fix G50 P1: shown while the browser allows the folder, or while it wants to ask again. The rules
+# are in da_workspace.js. The second kind is drawn hidden, so without an answer it does not show.
+FOLDER_OK_CLASS = "da-folder-ok"
+FOLDER_NEEDS_CLASS = "da-folder-needs"
 USE_KEY = "use_remembered"
 USE_LABEL = "Use remembered folder"
 
@@ -104,7 +109,7 @@ def _blocked_by_folder(check: CheckResult | None) -> bool:
 
 def workspace_chip(view: WorkspaceView) -> dmc.Group:
     """The header chip (spec section 3). It shows STATUS ONLY: the folder name and its state. It
-    has no buttons; Pick a different folder and Reconnect are buttons under the chat (P30)."""
+    has no buttons; the folder buttons are under the chat (P30)."""
     if view.mode == "download" and view.step in ("ws_fallback", "ws_ready", "ws_blocked"):
         return dmc.Group([dmc.Text("📁 Download mode", size="sm", fw=600)], gap=6, id="da-ws-chip")
     if not view.folder_name or view.step == "start":
@@ -120,9 +125,10 @@ def workspace_chip(view: WorkspaceView) -> dmc.Group:
         )
     # The browser decides which of the next two is shown (it alone knows if permission is still
     # there; W4). Until it answers, the "needs your OK" variant stays hidden.
-    ready = dmc.Text("✅", size="sm", id=WS_PERM_OK_ID)
+    ready = dmc.Text("✅", size="sm", id=WS_PERM_OK_ID, className=FOLDER_OK_CLASS)
     needs = dmc.Text(
-        "Needs your OK", size="sm", c="orange", id=WS_PERM_NEEDS_ID, style={"display": "none"}
+        "Needs your OK", size="sm", c="orange", id=WS_PERM_NEEDS_ID,
+        className=FOLDER_NEEDS_CLASS, style={"display": "none"},
     )
     return dmc.Group([name, ready, needs], gap=6, id="da-ws-chip")
 
