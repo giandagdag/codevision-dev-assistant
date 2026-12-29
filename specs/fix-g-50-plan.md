@@ -146,3 +146,8 @@ Close-out, no build step: the 5 test batches (run 1), ruff, smoke check, green G
 | **Total** | **8220** | **0** | **72** |
 
 That is the 8205 of G49 and the 15 new tests. GitHub at 5e8c8e7: push run 52463317984, success.
+
+**Code review round 1 (29 Dec, ef0ab68):** PASS, 0 Must fix, 0 Should fix, 5 FYI. The reviewer ran 10 test files: 268 passed. Z5: no change in behaviour that the spec does not name; the reviewer names one side effect, that a Restore without permission now shows the button at once, which the design above says.
+Four FYI are written down as G50-a in `specs/parked-items.md` (not on the touch list; the house rules keep deferrals there). The fifth, one long comment line in `da_workspace.js:253`, stays, because it is within the limit and a change in `src/` would need a second full run for a comment.
+
+No change in `src/` or `tests/` after run 1 (5e8c8e7), so run 1 counts and there is no run 2.
