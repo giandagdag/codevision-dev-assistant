@@ -127,6 +127,8 @@
 
   // --- the facts (spec section 4): the browser collects, the server judges ---
 
+  function folderName(handle) { return handle.name || "folder"; }  // a top folder has no name
+
   async function collectFacts(root, ctx) {
     const markers = {};
     for (const marker of ctx.markers) { markers[marker] = !!(await dirAt(root, marker.split("/"))); }
@@ -134,7 +136,7 @@
     let aboveSrc = stripped.length > 0;
     for (const marker of stripped) { if (!(await dirAt(root, marker.split("/")))) { aboveSrc = false; } }
     const facts = {
-      folder_name: root.name || "folder",
+      folder_name: folderName(root),
       markers,
       looks_like_src: aboveSrc && !Object.values(markers).some(Boolean),
       has_git: await hasGit(root),
@@ -248,13 +250,34 @@
     return { kind: "facts", facts: await collectFacts(root, ctx) };
   }
 
-  // Reconnect (W4): the chip said "Needs your OK". Re-allow the remembered folder; with none
+  // The button "Allow folder access" (W4): the chip said "Needs your OK". Re-allow the remembered folder; with none
   // remembered, fall back to the picker. Returns "reconnected" so the screen only redraws.
   async function reconnect(ctx) {
+    if (ctx.build_step && ctx.build_step !== "start") { return reconnectForBuild(ctx); }
     const remembered = await loadHandle();
     if (!remembered) { return choose(ctx, false, false); }
     if (!(await ensurePermission(remembered))) { return { kind: "cancelled" }; }
-    root = remembered;
+    return connected(remembered);
+  }
+
+  // Fix G50 P7 and P8: once a build has started the folder is already linked, so a pick is only
+  // compared with it by name. Block, a closed picker or an error changes nothing.
+  async function reconnectForBuild(ctx) {
+    try {
+      const remembered = await loadHandle();
+      if (!remembered && !pickerAvailable()) { return { kind: "fallback", reason: "unsupported" }; }
+      const handle = remembered
+        || (await window.showDirectoryPicker({ id: "codevision", mode: "readwrite" }));
+      if (!remembered && folderName(handle) !== ctx.folder_name) { return { kind: "wrong_folder" }; }
+      if (!(await ensurePermission(handle))) { return { kind: "not_allowed" }; }
+      if (!remembered) { await saveHandle(handle); }
+      return connected(handle);
+    } catch (error) { return { kind: "not_allowed" }; }
+  }
+
+  function connected(handle) {
+    root = handle;
+    window.__daAutoWrite = null;  // P9: a write that was tried without permission is tried again
     return { kind: "reconnected" };
   }
 
@@ -272,6 +295,7 @@
   async function write(job) {
     const handle = root || (await loadHandle());
     if (!handle || (await permissionOf(handle)) !== "granted") {
+      showAnswer(false);  // no redraw follows, and the red line names the button (Fix G50 P9)
       return { written: [], stopped: null, not_connected: true };
     }
     root = handle;
@@ -328,6 +352,29 @@
     if (!remembered) { return { name: "", permission: "none" }; }
     return { name: remembered.name, permission: await permissionOf(remembered) };
   }
+
+  // Fix G50 P1: the last answer about the permission stands on the <html> element, outside the part
+  // of the page that is drawn again, so a redraw looks right at once. Until the first answer the
+  // page looks as if the folder is allowed. The class names are also in da_workspace_panel.py.
+  function showAnswer(granted) {
+    const answer = granted ? "ok" : "needs";
+    const page = document.documentElement;
+    if (page.dataset.daFolder !== answer) { page.dataset.daFolder = answer; }
+  }
+
+  async function markPage() { showAnswer((await chip()).permission === "granted"); }
+
+  const style = document.createElement("style");
+  style.textContent = `
+    html[data-da-folder="needs"] .da-folder-ok { display: none !important; }
+    html[data-da-folder="needs"] .da-folder-needs { display: revert !important; }
+    html[data-da-folder="needs"] .da-folder-light {
+      --button-bg: var(--mantine-color-blue-light) !important;
+      --button-hover: var(--mantine-color-blue-light-hover) !important;
+      --button-color: var(--mantine-color-blue-light-color) !important;
+    }
+  `;
+  document.head.appendChild(style);
 
   // --- fallback: upload a folder (spec section 7). Only planned files are read. ---
 
@@ -442,5 +489,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
-  window.daWorkspace = { fingerprint, normalise, pathProblem, handle, write, chip, download };
+  window.daWorkspace = {
+    fingerprint, normalise, pathProblem, handle, write, chip, markPage, download,
+  };
 })();

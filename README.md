@@ -452,7 +452,7 @@ What happens when you press **Build** (after your workspace is ready):
 8. **Result.** After Layers A and B pass, the independent Tester reviews the code (Layer C, Phase 7,
    see "How Phase 7 works"). The budget used up is **Not passing** (red). Never "Approved".
 9. **Write.** The page writes the code files by itself when the build is done and your folder is
-   allowed (otherwise press **Reconnect**). It is the Phase 5 write job: it creates **no** folders
+   allowed (otherwise press **Allow folder access**). It is the Phase 5 write job: it creates **no** folders
    and never overwrites a file you changed (the edit guard). **The tests are never written to your
    folder.** CodeVision has no automated tests today, so you test the change by hand on your
    laptop, as before; the tests and their results stay on the **Tests** tab.

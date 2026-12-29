@@ -97,15 +97,15 @@ set to blocked. (Skip this if the page does not open.)
 ## Step 4: there is no Re-scan button before Build
 
 The buttons under the chat at **Ready to build** are **Pick a different folder** and **Build** (and
-**Reconnect** when the browser needs your OK). There is no separate **Re-scan** button: **Build**
+**Allow folder access** when the browser needs your OK). There is no separate **Re-scan** button: **Build**
 re-scans your planned files by itself first. A Re-scan button after a build comes back in Phase 8
 (Refine). Do not edit the practice file now, or you must put it back (see the warning in step 1).
 
 ## Step 5: come back later
 
 1. Close the tab and open the request again from **My recent requests**.
-2. The header chip may say **Needs your OK**. If so, a **Reconnect** button appears under the
-   chat. Press it and allow the folder again. Expected: the chip shows the tick again.
+2. The header chip may say **Needs your OK**. If so, the button **Allow folder access** appears
+   under the chat. Press it and allow the folder again. Expected: the chip shows the tick again.
 
 ## Questions to answer
 

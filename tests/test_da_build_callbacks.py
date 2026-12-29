@@ -123,7 +123,7 @@ def test_6_23_with_no_folder_allowed_nothing_is_saved_and_the_page_says_reconnec
         settings, report, {"kind": "build_write", "nonce": 7}, ctx, 2
     )
 
-    assert refresh is no_update and "Reconnect" in message
+    assert refresh is no_update and "Allow folder access" in message  # its name since Fix G50
     state = flow.get_state(settings, request_id)
     assert (state.step, state.write_state) == ("b_done", "not_written")  # NOT a stopped write
 

@@ -1889,7 +1889,7 @@ class _Run:
                 return False
             elif self.check:
                 text = _passed_text(last.round, label, _counts(saved), zones, self._cases)
-                text = text.replace(" Writing your code files now.", " Nothing was written.")
+                text = text.replace(WRITE_SENTENCE, "Nothing was written.")
                 self._close(tx, True, 0, label, text)
             else:
                 text = _passed_text(last.round, label, _counts(saved), zones, self._cases)
@@ -2175,6 +2175,10 @@ def _counts(review: ReviewRecord) -> dict[str, int]:
     }
 
 
+# The end of the line below. A check run writes nothing, so it takes this sentence out again.
+WRITE_SENTENCE = "The files are written when your folder is connected."
+
+
 def _passed_text(round_number: int, label: str, counts: dict, zones: list, cases: int) -> str:
     """The chat line when the Tester review ends the build well (green, yellow or grey)."""
     if label == LABEL_UNABLE:
@@ -2188,7 +2192,7 @@ def _passed_text(round_number: int, label: str, counts: dict, zones: list, cases
             review += f" Touches the {', '.join(zones)} zone."
     return (
         f"All {cases} tests passed in round {round_number}. {review} Result: {label}. "
-        "Writing your code files now."
+        + WRITE_SENTENCE
     )
 
 

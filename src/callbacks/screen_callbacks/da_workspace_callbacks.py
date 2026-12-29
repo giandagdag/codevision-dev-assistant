@@ -32,14 +32,13 @@ from db_table_functions.db_tbl_da_build import BuildError
 from db_table_functions.db_tbl_da_understand import UnderstandError
 from layouts.da_developer_assistant_page import BUSY_ID, MESSAGE_ID, REFRESH_ID
 from layouts.da_workspace_panel import (
-    RECONNECT_KEY,
+    ALLOW_LABEL,
     USE_KEY,
     WS_BTN_TYPE,
     WS_CTX_ID,
     WS_EVENT_ID,
     WS_JOB_ID,
     WS_PACK_ID,
-    WS_PERM_NEEDS_ID,
     WS_PERM_OK_ID,
     WS_REPORT_ID,
     WS_SINK_ID,
@@ -51,7 +50,18 @@ from web.da_workspace_bridge import clientside_function
 SHOWN_ERRORS = (UnderstandError, DatabaseBusyError)
 ENHANCE_PREFIX = "enhance_"  # the event kinds of the Phase 9 freshness buttons
 UNEXPECTED = "The browser sent something unexpected. Nothing was saved. Please try again."
-NOT_CONNECTED = "Your folder is not connected right now. Press Reconnect, then the write runs."
+NOT_CONNECTED = (
+    f"Your folder is not connected right now. Press {ALLOW_LABEL}, then the write runs."
+)
+# Fix G50 P7 and P8: a press on Allow folder access after a build has started that did not work.
+# Nothing is saved and nothing is drawn again; the red line says what to do.
+REFUSED_PRESS = {
+    "not_allowed": (
+        f"The browser did not allow the folder. Nothing was written. Press {ALLOW_LABEL} and "
+        "choose Allow."
+    ),
+    "wrong_folder": "That is not the folder of this request. Nothing was written.",
+}
 
 # Hop 1. Called straight from the click, so the browser still allows the picker to open.
 CLICK_BODY = """
@@ -71,21 +81,10 @@ if (pack) { window.daWorkspace.download(pack); }
 return window.dash_clientside.no_update;
 """
 # W4: on a redraw only ASK whether permission is still there. Never prompt without a click.
-CHIP_BODY = f"""
-const ok = document.getElementById('{WS_PERM_OK_ID}');
-const needs = document.getElementById('{WS_PERM_NEEDS_ID}');
-const nothing = window.dash_clientside.no_update;
-if (!ok || !needs || !ctx || !ctx.folder_name) {{ return [nothing, nothing, nothing]; }}
-// The Reconnect button exists only at ws_ready; the chip text is status only.
-return window.daWorkspace.chip().then((chip) => {{
-    const granted = chip.permission === 'granted';
-    const reconnect = ctx.step === 'ws_ready'
-        ? (granted ? {{display: 'none'}} : {{}})
-        : nothing;
-    return granted
-        ? [{{}}, {{display: 'none'}}, reconnect]
-        : [{{display: 'none'}}, {{}}, reconnect];
-}});
+# Fix G50 P1: the answer goes on the <html> element and CSS does the rest, so nothing is returned.
+CHIP_BODY = """
+if (ctx && ctx.folder_name) { window.daWorkspace.markPage(); }
+return window.dash_clientside.no_update;
 """
 
 
@@ -144,6 +143,8 @@ def _dispatch(settings, event: dict, request_id: str, revision: int, refresh: in
     kind = event.get("kind")
     again = refresh + 1
     build_revision = (ctx or {}).get("build_revision", 0)
+    if kind in REFUSED_PRESS:
+        return no_update, no_update, no_update, REFUSED_PRESS[kind]
     if isinstance(kind, str) and kind.startswith(ENHANCE_PREFIX):
         return _dispatch_enhance(settings, event, request_id, again, ctx or {})
     if kind in ("build_facts", "rebuild_facts"):
@@ -323,7 +324,8 @@ def _finish_build_write(settings, report, ctx, refresh):
 
 
 # The automatic write (D-E): once a build is done and the page is open with the folder allowed,
-# ask the server for the write job. It never prompts: with no permission it waits for Reconnect.
+# ask the server for the write job. It never prompts: with no permission it waits for the
+# button "Allow folder access".
 #
 # The event is sent with set_props after a short delay, NOT returned from the callback. Why: a
 # returned value would continue the SAME Dash cascade (redraw, auto-write, save, redraw), and
@@ -410,10 +412,11 @@ def register_da_workspace_callbacks(app, current_settings) -> None:
         Output(ws_button_id(flow.CHOOSE_KEY, "bar"), "variant"),
         Input(WS_CTX_ID, "data"),
     )
+    # The Output is never written: Dash needs one, and the tick is on every page where the answer
+    # matters. Not the sink store: AUTO_WRITE_BODY has that one with the same Input, and two such
+    # callbacks stop the page from loading (Fix G50 F7).
     app.clientside_callback(
         clientside_function("ctx", CHIP_BODY),
         Output(WS_PERM_OK_ID, "style"),
-        Output(WS_PERM_NEEDS_ID, "style"),
-        Output(ws_button_id(RECONNECT_KEY, "bar"), "style"),
         Input(WS_CTX_ID, "data"),
     )

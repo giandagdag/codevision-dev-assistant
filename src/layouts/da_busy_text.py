@@ -24,7 +24,7 @@ BUSY_LINES = {
     "change the approach": "⏳ Going back to the approach…",
     "upload folder to check": "⏳ Checking your folder…",
     "upload folder to re-scan": "⏳ Re-scanning your folder…",
-    "reconnect": "⏳ Reconnecting to your folder…",
+    "allow folder access": "⏳ Connecting to your folder…",
     "build": "⏳ Starting the build…",
     "re-scan and build again": "⏳ Re-scanning your folder, then building again…",
     "run tests on my changes": "⏳ Running the tests on your changes…",

@@ -55,7 +55,7 @@ shows its rows under "Nobody is named for this capability".
 
 1. Build a request, then work in Refine for a while.
 2. Press **Ready for handoff**, then **Check my folder**.
-3. Write down whether Chrome asks for the folder again (Reconnect) every time.
+3. Write down whether Chrome asks for the folder again (Allow folder access) every time.
 
 ## The guidance reaches the Generator
 
