@@ -31,7 +31,8 @@ class RuleConflict:
 
 
 GAP_CASE_MAX, GAP_QUESTION_MAX, GAP_CRITERION_MAX = 120, 200, 250
-GAP_LIMIT = 5
+GAP_LIMIT = 5  # for one check
+REQUEST_GAP_LIMIT = 5  # Fix G49 A1: gap questions for one request, over all its checks
 
 
 @dataclass(frozen=True)

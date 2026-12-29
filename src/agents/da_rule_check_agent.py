@@ -9,7 +9,7 @@ from pathlib import Path
 
 from agents.da_cut_reply import ask_whole
 from agents.da_llm_client import LLMClient, LLMClientError
-from agents.da_prompt_fill import fill_template
+from agents.da_prompt_fill import fill_template, one_line
 from agents.da_rejected_reply_log import write_rejected_reply
 from agents.da_reply_reader import read_json_object
 from agents.da_rule_conflicts import (
@@ -46,8 +46,11 @@ class RuleCheckResult:
     gaps: list[Gap] = field(default_factory=list)
 
 
-def build_prompt(record: RequestRecord, rulebook: Rulebook) -> str:
+def build_prompt(
+    record: RequestRecord, rulebook: Rulebook, answered_gaps: tuple[str, ...] = ()
+) -> str:
     values = {
+        "asked_before": "\n".join(map(one_line, answered_gaps)) or "(none)",  # Fix G49 B1
         "purpose": rulebook.charter.purpose,
         "out_of_scope": "\n".join(
             f"{n}. {item}" for n, item in enumerate(rulebook.charter.out_of_scope, 1)
@@ -70,7 +73,7 @@ def run_rule_check(
     plain = plain_conflicts(record, rulebook)
     try:
         client = client or get_understand_client(settings, STEP)
-        prompt = build_prompt(record, rulebook)
+        prompt = build_prompt(record, rulebook, answered_gaps)
         reply = ask_whole(client, prompt, STEP, lambda text: _read(text) is not None)
     except (ConfigError, LLMClientError):
         logger.warning("Rule check: the AI call failed")

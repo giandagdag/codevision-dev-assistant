@@ -14,7 +14,7 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -51,7 +51,7 @@ from agents.da_purpose import (
 )
 from agents.da_question_popup import HELP_CHOICE, popup_questions
 from agents.da_rule_check_agent import RuleCheckResult, run_rule_check
-from agents.da_rule_conflicts import record_fingerprint, rulebook_text
+from agents.da_rule_conflicts import LIMIT_CASE, record_fingerprint, rulebook_text, same_case
 from agents.da_safety_check import (
     DECISION_P5,
     DECISION_STOP,
@@ -138,7 +138,7 @@ from pydantic_classes.da_request_record_models import (
     UnderstandSession,
     UnderstandView,
 )
-from pydantic_classes.da_rule_conflict_models import Gap, RuleConflict
+from pydantic_classes.da_rule_conflict_models import REQUEST_GAP_LIMIT, Gap, RuleConflict
 from pydantic_classes.da_rulebook_models import DEFAULT_MAX_MATERIAL_DECISIONS
 
 logger = get_logger(__name__)
@@ -211,6 +211,10 @@ EDIT_ASSUMPTION_PREFIX = "Edit assumption "  # B2 P34, then the number
 OLDER_REQUEST_NOTE = "Rule check: not run (older request)"
 FULL_LIST_GAPS = 2  # Fix G36 D1: gap questions in the one round with a full criteria list
 GAPS_LEFT_OUT = "The criteria list is full, so I did not ask about: {cases}."  # Fix G36 D2
+GAPS_OVER_LIMIT = (  # Fix G49 A5
+    f"I asked {REQUEST_GAP_LIMIT} questions about missing cases, so I did not ask about: "
+    "{cases}."
+)
 EXCEPTION_OFF_MESSAGE = "Exception requests are not routed to a senior at the moment."
 EDIT_ASSUMPTION_NEEDS_TEXT = (
     "Type the new sentence in the box (one line, up to 300 characters), "
@@ -1031,12 +1035,15 @@ def _ask_decision(turn: _Turn) -> None:
 def _check_rules(
     settings: Settings, session: UnderstandSession, client: LLMClient | None
 ) -> tuple[RuleCheckResult, str]:
-    """One rule check of the record as it is now, and the fingerprint of the text it read."""
+    """One rule check of the record as it is now, and the fingerprint of the text it read. A gap on
+    "I need help" stays in the result until it is answered, whatever the AI finds (Fix G49 A4)."""
     rulebook = get_rulebook_for_request(settings.db_path, session.request_id).rulebook
     result = run_rule_check(
         settings, session.record, rulebook, client, tuple(session.answered_gaps)
     )
-    return result, record_fingerprint(session.record)
+    waiting = session.helped_gaps if result.ran else []
+    new = [g for g in result.gaps if not same_case(g.case, [w.case for w in waiting])]
+    return replace(result, gaps=[*waiting, *new]), record_fingerprint(session.record)
 
 
 def _store_rule_check(turn: _Turn, result: RuleCheckResult, fingerprint: str) -> None:
@@ -1075,17 +1082,37 @@ def _store_rule_check(turn: _Turn, result: RuleCheckResult, fingerprint: str) ->
 
 
 def _gaps_to_ask(turn: _Turn, gaps: list[Gap]) -> list[Gap]:
-    """Fix G36 Part D: with a full criteria list, one round of at most FULL_LIST_GAPS questions.
-    After that round the chat names the cases that are left out, and they do not block Confirm."""
+    """Fix G49 Part A: at most REQUEST_GAP_LIMIT gap questions for one request. The limit question
+    comes on top, and a gap that waits for the senior keeps its place. Fix G36 Part D: with a full
+    criteria list, also one round of at most FULL_LIST_GAPS questions. The chat names the cases
+    that are left out, and they do not block Confirm."""
     session = turn.session
-    if not rules.criteria_full(session.record):
+    limit = [g for g in gaps if g.case == LIMIT_CASE]
+    waiting = [g for g in gaps if g in session.helped_gaps]
+    new = [g for g in gaps if g not in limit and g not in waiting]
+    answered = sum(case != LIMIT_CASE for case in session.answered_gaps)
+    places, line = REQUEST_GAP_LIMIT - answered, GAPS_OVER_LIMIT
+    if rules.criteria_full(session.record):
+        line = GAPS_LEFT_OUT
+        places = 0 if session.full_gap_round_done else min(places, FULL_LIST_GAPS)
+    else:
         session.full_gap_round_done = False  # D3: room again, so gaps are asked as normal
-        return gaps
-    if not session.full_gap_round_done:
-        return gaps[:FULL_LIST_GAPS]
-    if gaps:
-        turn.say("assistant", GAPS_LEFT_OUT.format(cases=", ".join(g.case for g in gaps)))
-    return []
+    places = max(places - len(waiting), 0)
+    asked = [*limit, *waiting, *new[:places]]
+    # A round with a full list has a check after it: that one names what is left (G36 D2).
+    in_round = line == GAPS_LEFT_OUT and not session.full_gap_round_done and asked
+    if not in_round:
+        _name_left_out(turn, line, [g.case for g in new[places:]])
+    return asked
+
+
+def _name_left_out(turn: _Turn, line: str, cases: list[str]) -> None:
+    """Fix G49 A5: one chat line for the cases that are not asked. A case is named only once."""
+    named = turn.session.named_gaps
+    cases = [case for case in cases if not same_case(case, named)]
+    if cases:
+        turn.say("assistant", line.format(cases=", ".join(cases)))
+        turn.session.named_gaps = [*named, *cases]
 
 
 def _store_advice(turn: _Turn, result: AdvisorResult, fingerprint: str) -> None:
@@ -1249,7 +1276,10 @@ def _rule_button(
     except ValueError as error:
         raise UnderstandError(str(error)) from error
     if conflict is not None or gap is not None or option == rules.TRY_AGAIN_OPTION:
-        checked = _check_rules(settings, session.model_copy(update={"record": record}), client)
+        after = session.model_copy(update={"record": record})
+        if gap is not None:
+            rules.remember_gap(after, gap.case)
+        checked = _check_rules(settings, after, client)
     with _turn(settings.db_path, request_id, base_revision, now) as turn:
         turn.say("developer", option)
         if conflict is not None:
@@ -1257,6 +1287,7 @@ def _rule_button(
             turn.session.last_changed_fields = [field]
             turn.audit("developer", "rule_wording_used", {"rule": conflict.rule})
         if gap is not None:
+            rules.remember_gap(turn.session, gap.case)
             turn.session.record = record
             turn.session.last_changed_fields = [field]
             number = option.removeprefix(rules.ADD_CRITERION_PREFIX)  # not the AI's words
@@ -1944,6 +1975,7 @@ def gap_not_needed(
         text = _accept_developer_text(text)
         turn.say("developer", f"{option}: {text}")
         session.record, field = rules.with_not_needed(session.record, gap, text, now)
+        rules.remember_gap(session, gap.case)
         session.gaps = [g for g in session.gaps if g != gap]
         if not session.gaps and rules.criteria_full(session.record):  # G36 D2: the round is over
             session.full_gap_round_done = True

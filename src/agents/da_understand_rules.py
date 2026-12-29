@@ -10,6 +10,7 @@ from datetime import datetime
 
 from agents.da_rule_check_agent import COULD_NOT_RUN
 from agents.da_rule_conflicts import (
+    LIMIT_CASE,
     LOGIC,
     SUMMARY,
     is_either_or,
@@ -137,6 +138,19 @@ def check_failed(session: UnderstandSession) -> bool:
 def open_gaps(session: UnderstandSession) -> list[Gap]:
     """F1c: the gaps that still count (only when the check read the text as it is now)."""
     return list(session.gaps) if session.rule_check_state == "ok" and _current(session) else []
+
+
+def remember_gap(session: UnderstandSession, case: str, helped: bool = False) -> None:
+    """Every answer to a gap comes here (Fix G49 A2): it counts once, and a later check does not
+    ask it again. "I need help" is no answer: the gap waits for the senior and does not count
+    (A4). Plain code finds the limit question again by itself, so it is not kept."""
+    session.answered_gaps = [c for c in session.answered_gaps if c != case]
+    session.helped_gaps = [g for g in session.helped_gaps if g.case != case]
+    if not helped:
+        session.answered_gaps = [*session.answered_gaps, case]
+    elif case != LIMIT_CASE:
+        waiting = [g for g in session.gaps if g.case == case]
+        session.helped_gaps = [*session.helped_gaps, *waiting]
 
 
 def gap_lines(gaps: list[Gap]) -> list[str]:

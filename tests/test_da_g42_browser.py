@@ -46,7 +46,9 @@ def gate(admin_live, monkeypatch):  # noqa: F811
         return real_build(space, given, rulebook, item, stop, waiting)
 
     monkeypatch.setattr(sjob, "run_build_try", held_build)
-    earlier = full_run(6, day=-30, attempts=1, models={"generator": "made-up-model"})
+    # The set number of today: only runs of the same test set are compared.
+    same = {"set_number": 2, "models": {"generator": "made-up-model"}}
+    earlier = full_run(6, day=-30, attempts=1, **same)
     earlier.ended = earlier.started + timedelta(minutes=95)
     for result in [*earlier.tries, *earlier.builds]:
         result.calls = 10
