@@ -7,6 +7,7 @@ callbacks (they import this file).
 
 from dash import dcc
 
+from agents import da_admin_job as job
 from agents.da_admin_diff import open_request_lines
 from agents.da_admin_forms import (
     RESULT_ASK_REPLACE,
@@ -17,7 +18,13 @@ from agents.da_admin_forms import (
     check_impact_from_form,
 )
 from agents.da_current_user import acting_id, require_admin
-from agents.da_rule_draft import STATE_OPEN, discard_draft, draft_report_state, read_draft
+from agents.da_rule_draft import (
+    STATE_OPEN,
+    discard_draft,
+    draft_report_state,
+    draft_rulebook,
+    read_draft,
+)
 from agents.da_rule_impact_job import check_stall, pdf_download_data, start_report
 from agents.da_rule_publish import (
     ASK_WITHOUT_REPORT,
@@ -41,6 +48,7 @@ from layouts.da_admin_draft import (
     PUBLISH_NOW_LABEL,
     REPLACE_LABEL,
     ask_notice,
+    draft_banner,
 )
 from layouts.da_admin_page import message_notice, problem_notice, saved_notice
 
@@ -149,3 +157,23 @@ def open_draft_for(settings, tab) -> dict:
     require_admin(settings)
     draft = read_draft(settings.db_path)
     return draft if draft.get("state") == STATE_OPEN and draft.get("tab") == tab else {}
+
+
+def draft_box(settings, tab, draft: dict):
+    """The banner of this open draft, as it is now."""
+    newest = get_active_version(settings.db_path).version_number
+    state = draft_report_state(draft)
+    pdf_ready = state == "ready" and pdf_download_data(settings.db_path, draft["report_id"])
+    return draft_banner(tab, draft, newest, state, bool(pdf_ready), job.read_status())
+
+
+def with_open_draft(settings, tab, version) -> tuple:
+    """(the version to draw, what tab_content needs to show the draft). Every way of drawing the
+    read view of a tab uses this, so none can forget a waiting draft (Upgrade H D4, Fix G52 D1).
+    Without a draft on this tab: the same version and nothing extra."""
+    check_stall(settings.db_path)  # Fix G14 I5: a dead job must not read as "running"
+    draft = open_draft_for(settings, tab)
+    if not draft:
+        return version, {}
+    shown = version.model_copy(update={"rulebook": draft_rulebook(draft)})
+    return shown, {"notice": [draft_box(settings, tab, draft)], "shown_draft": True}

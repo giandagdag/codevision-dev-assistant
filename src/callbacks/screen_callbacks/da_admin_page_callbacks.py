@@ -112,8 +112,8 @@ from agents.da_group_cards import (
 from agents.da_group_cards import (
     reject_card as reject_group_card,
 )
-from agents.da_rule_draft import draft_report_state, draft_rulebook, read_draft
-from agents.da_rule_impact_job import check_stall, pdf_download_data, reports_by_version
+from agents.da_rule_draft import draft_rulebook, read_draft
+from agents.da_rule_impact_job import check_stall, reports_by_version
 from agents.da_safety_release import ReleaseError, keep_stopped, release
 from agents.da_sandbox_try import SANDBOX_LOCK, sandbox_lock_state
 from agents.da_version_summary import summary_lines, summary_pdf
@@ -123,6 +123,7 @@ from callbacks.screen_callbacks.da_admin_draft_callbacks import (
     draft_action,
     impact_download,
     open_draft_for,
+    with_open_draft,
 )
 from configs.da_config import Settings, load_settings
 from db_table_functions.db_tbl_da_rulebook import (
@@ -201,7 +202,6 @@ from layouts.da_admin_draft import (
     IMPACT_DOWNLOAD_TYPE,
     IMPACT_FILE_ID,
     banner_line,
-    draft_banner,
 )
 from layouts.da_admin_index_panels import (
     REBUILD_BTN,
@@ -438,7 +438,8 @@ def admin_content(
         if tab == TAB_HISTORY:
             with part("timeline"):
                 data["history_rows"] = build_timeline(settings.db_path)
-        return admin_page(active, tab=tab, only=tab, **data)
+        version, draft_view = with_open_draft(settings, tab, active)
+        return admin_page(version, tab=tab, only=tab, draft_view=draft_view, **data)
 
 
 def _tab_data(settings: Settings, tab: str, view: str | None = None) -> dict:
@@ -476,7 +477,10 @@ def open_tab_body(settings: Settings, tab: str | None, waiting: list[str], goto:
                 return history_content(settings)
         data = _tab_data(settings, tab, VIEW_QUEUE if REVIEW_QUEUE_FILTER in goto else None)
         missing = MISSING_BACKUP_FILTER in goto
-        return _tab_content_body(tab, active, missing_backup=missing, **data).children
+        version, draft_view = with_open_draft(settings, tab, active)
+        return _tab_content_body(
+            tab, version, missing_backup=missing, draft_view=draft_view, **data
+        ).children
 
 
 def overview_content(settings: Settings):
@@ -739,16 +743,13 @@ def _content(settings: Settings, tab: str, version, **kwargs):
     queue = queue_data(settings) if tab == TAB_CAPABILITY else None
     server = server_settings_view(settings, wait=False) if tab in (TAB_REPO, TAB_BUILD) else None
     fires = fires_in(settings.db_path) if tab == TAB_CODING else None
-    check_stall(settings.db_path)  # Fix G14 I5, on every page draw
-    draft = open_draft_for(settings, tab)
-    if draft and not kwargs.get("editable"):  # Upgrade H D4: the banner and the draft's values
-        newest = get_active_version(settings.db_path).version_number
-        state = draft_report_state(draft)
-        pdf_ready = state == "ready" and pdf_download_data(settings.db_path, draft["report_id"])
-        banner = draft_banner(tab, draft, newest, state, bool(pdf_ready), job.read_status())
-        kwargs["notice"] = [banner, *(kwargs.get("notice") or [])]
-        kwargs["shown_draft"] = True
-        version = version.model_copy(update={"rulebook": draft_rulebook(draft)})
+    if kwargs.get("editable"):  # G52 D3: no banner while a form is open
+        check_stall(settings.db_path)  # Fix G14 I5, on every page draw
+    else:
+        version, draft_view = with_open_draft(settings, tab, version)
+        if draft_view:  # the banner comes before the other lines
+            notice = [*draft_view["notice"], *(kwargs.get("notice") or [])]
+            kwargs.update(draft_view, notice=notice)
     return tab_content(tab, version, cited=cited, queue=queue, server=server, fires=fires, **kwargs)
 
 

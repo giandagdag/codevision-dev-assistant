@@ -27,7 +27,7 @@ Built in a cloud workspace, because Gian's laptop is off. Commit subjects "G52 s
 
 Two points:
 - **The end of a job is also an input** (`DATA_VERSION_ID`), as for the job bars and the locked buttons. Without it a tick that reads the draft just before the report ends would leave "running" on the screen until the next slow tick, 15 seconds later. With it Dash also waits for `on_watch`, so the stall check has run before the box is compared.
-- **The box knows the draft, not only the report state** (the words of D4). When the draft was replaced by another one on this tab, the box shows the banner of the new draft. When this tab has no open draft any more (published or discarded in another window, or replaced by a draft on the other tab), the box becomes empty. This matters: Publish and Discard always take the one open draft (`da_rule_publish.py:52`, `da_admin_draft_callbacks.py:91`), so an old banner could publish a draft that it does not describe. The rule values on the tab are not drawn again, as the spec says; they are right again when the tab is opened the next time.
+- **The box knows the draft, not only the report state** (the words of D4). When the draft was replaced by another one on this tab, the box shows the banner of the new draft. When this tab has no open draft any more (published or discarded in another window, or replaced by a draft on the other tab), the box becomes empty. This matters: Publish and Discard always take the one open draft (`da_rule_publish.py:52`, `da_admin_draft_callbacks.py:91`), so an old banner could publish a draft that it does not describe. The `data-draft` of an empty box is always the empty text. The rule values on the tab are not drawn again, as the spec says: they stay until F5, or Edit and Cancel (see "For Gian"). The box follows at the next tick, at most 15 seconds later when no job runs; in that time Publish still takes the newer draft, as today.
 
 **D5.** `on_banner_line` is not touched. Its line is inside the box, with the same id.
 
@@ -100,6 +100,7 @@ The spec marks these as "stays", or they would be new. They are so today after C
 - **Coding standards, a draft waits, a click on a rule in the list:** the list and the card then show the active values, not the draft's (`pick_rule`, `da_admin_page_callbacks.py:1675`).
 - **Coding standards, a draft waits, "Refresh from SonarQube":** the sample is drawn with the severity map of the active version (`da_admin_page_callbacks.py:1446`).
 - **Coding standards has no "(draft)" mark** next to its rules (see "Checks at branch start").
+- **A draft was closed or replaced in another window or on the other tab:** its banner goes, but its rule values stay on the screen until F5. One line in the box could say so, for example "This draft was closed or replaced. Press F5 to see the current rules." That is a new text. A check inside Publish that the draft is still the one on the screen would be the complete cure.
 - `da_admin_index_panels.py:194` and the job times use the server's own clock (spec section 10).
 
 ## Results
@@ -108,3 +109,10 @@ The spec marks these as "stays", or they would be new. They are so today after C
 - Must fix: the "(draft)" mark does not exist on Coding standards (now under "Checks at branch start", and G52-1 follows it); `test_da_admin_card.py` was missing from the table of callers.
 - Should fix: both outputs of the watcher are named, and the tick after a redraw is tested; the first plan left an old banner on the screen after the draft was replaced, now the box follows the draft as D4 says; the Refresh from SonarQube is added to the list for Gian; the draft id is read with `.get`.
 - FYI, no change: one test uses a time without a zone; it does not look at the time.
+
+**Plan review round 2 (2 Jan):** APPROVE, 0 Must fix, 1 Should fix, 2 FYI, all worked in: the values of a closed draft stay until F5 (a wrong sentence under D4, now corrected and listed for Gian), the 15 seconds until the box follows, and the fixed `data-draft` of an empty box.
+
+**Step 1 (2 Jan, cloud).**
+- Red first: `test_da_g52_draft_banner.py` **10 failed, 19 passed**. The 19 check what must stay as it is (no draft on the other tabs, the header).
+- After the change: 29 passed. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+- All 101 test files that use the changed modules, browser tests included: 918 passed, 29 failed. The 29 are browser tests that want no console error, and this workspace blocks the icon website. The 11 files with those 29 were run again with a stand-in for that website (outside the repository): **103 passed, 0 failed**.
