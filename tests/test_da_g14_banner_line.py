@@ -16,7 +16,8 @@ def _status(tmp_path, done, now=T0):
     return job.read_status(tmp_path)
 
 
-def _line_of(banner) -> str:
+def _line_of(box) -> str:
+    banner = box.children  # Fix G52 D4: the banner sits in a box of its own
     for part in banner.children:
         if getattr(part, "id", None) == {"type": BANNER_LINE_TYPE, "tab": "ui"}:
             return part.children

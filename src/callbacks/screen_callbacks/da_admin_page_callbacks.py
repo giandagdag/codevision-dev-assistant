@@ -119,6 +119,7 @@ from agents.da_sandbox_try import SANDBOX_LOCK, sandbox_lock_state
 from agents.da_version_summary import summary_lines, summary_pdf
 from callbacks.screen_callbacks.da_admin_draft_callbacks import (
     DRAFT_ACTIONS,
+    banner_box_now,
     check_impact,
     draft_action,
     impact_download,
@@ -198,6 +199,7 @@ from layouts.da_admin_draft import (
     ACTION_PUBLISH_NOW,
     ACTION_PUBLISH_NOW_YES,
     ACTION_REPLACE,
+    BANNER_BOX_TYPE,
     BANNER_LINE_TYPE,
     IMPACT_DOWNLOAD_TYPE,
     IMPACT_FILE_ID,
@@ -2188,6 +2190,27 @@ def _register_watcher(app) -> None:
         settings = get_admin_settings()  # no check_stall here: on_watch does it (one audit)
         line = banner_line(read_draft(settings.db_path), job.read_status())
         return [line] * len(ctx.outputs_list)
+
+    banner_box = {"type": BANNER_BOX_TYPE, "tab": ALL}
+
+    @app.callback(
+        Output(banner_box, "children"),
+        Output(banner_box, "data-draft"),
+        Input(WATCH_ID, "n_intervals"),
+        # also when a job ended: a tick that came just before the end would leave the old state on
+        # the screen until the next slow tick. It makes this wait for on_watch and its stall check
+        Input(DATA_VERSION_ID, "data"),
+        State(banner_box, "id"),
+        State(banner_box, "data-draft"),
+        prevent_initial_call=True,
+    )
+    def on_banner_box(_ticks, _data, boxes, drawn):  # Fix G52 D4; an open form has no box
+        settings = get_admin_settings()
+        now = [
+            banner_box_now(settings, box["tab"], state)
+            for box, state in zip(boxes, drawn, strict=True)
+        ]
+        return [banner for banner, _ in now], [state for _, state in now]
 
     for group in LOCK_GROUPS:
         _register_lock_group(app, group)

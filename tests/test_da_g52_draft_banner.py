@@ -4,8 +4,12 @@ watcher draws the banner again only when the state of its report changed (G52-5)
 from datetime import datetime, timedelta
 
 import pytest
+from dash import no_update
+from dash.exceptions import PreventUpdate
 
 from agents import da_admin_job as job
+from agents import da_current_user
+from agents.da_admin_audit import read_admin_events
 from agents.da_rule_draft import (
     STATE_DISCARDED,
     STATE_PUBLISHED,
@@ -15,10 +19,11 @@ from agents.da_rule_draft import (
     set_report_state,
     write_draft,
 )
+from callbacks.screen_callbacks import da_admin_draft_callbacks as draft_cb
 from callbacks.screen_callbacks import da_admin_page_callbacks as page_cb
 from layouts.da_admin_address import TAB_KEYS
 from layouts.da_admin_common import ADMIN_TABS, body_id
-from layouts.da_admin_draft import DRAFT_MARK
+from layouts.da_admin_draft import BANNER_BOX_TYPE, DRAFT_MARK, banner_state
 from layouts.da_admin_page import ADMIN_PATH
 from tests.test_da_admin_page import all_text, walk
 
@@ -117,3 +122,77 @@ def test_g52_7_a_closed_draft_has_no_banner(settings, published_rulebook, state,
     text = all_text(opened(settings, "coding"))
 
     assert "Draft based on" not in text and NEW_TITLE not in text
+
+
+# --- Step 2: the box of the banner and the watcher ---
+
+
+def box_in(content):
+    """(the tab, the saved state) of the one banner box in this content."""
+    [box] = [
+        c for c in walk(content)
+        if isinstance(getattr(c, "id", None), dict) and c.id.get("type") == BANNER_BOX_TYPE
+    ]  # fmt: skip
+    return box.id["tab"], getattr(box, "data-draft")
+
+
+def test_g52_5_the_same_state_leaves_the_box_alone(settings, published_rulebook):
+    draft = draft_on(settings, published_rulebook.rulebook, "coding")
+    set_report_state(settings.db_path, "running", draft_id=draft["draft_id"])
+    tab, drawn = box_in(by_click(settings, "coding"))
+
+    assert (tab, drawn) == ("coding", banner_state(read_draft(settings.db_path)))
+    assert draft_cb.banner_box_now(settings, tab, drawn) == (no_update, no_update)
+
+
+def test_g52_5_another_state_draws_the_box_again_once(settings, published_rulebook):
+    draft = draft_on(settings, published_rulebook.rulebook, "coding")
+    set_report_state(settings.db_path, "running", draft_id=draft["draft_id"])
+    tab, drawn = box_in(by_click(settings, "coding"))
+    set_report_state(settings.db_path, "stopped", draft_id=draft["draft_id"])
+
+    banner, now_drawn = draft_cb.banner_box_now(settings, tab, drawn)
+
+    text = all_text(banner)
+    assert "Impact report: stopped" in text and "Run report" in text and "Publish as v2" in text
+    assert draft_cb.banner_box_now(settings, tab, now_drawn) == (no_update, no_update)
+
+
+def test_g52_5_another_draft_on_this_tab_gets_its_own_banner(settings, published_rulebook):
+    """Publish takes the one open draft, so the banner must be the banner of that draft."""
+    draft_on(settings, published_rulebook.rulebook, "coding")
+    tab, drawn = box_in(by_click(settings, "coding"))
+    draft = draft_on(settings, published_rulebook.rulebook, "coding", user="admin-0002")
+
+    banner, now_drawn = draft_cb.banner_box_now(settings, tab, drawn)
+
+    assert "Draft based on v1 by admin-0002" in all_text(banner)
+    assert now_drawn == f"{draft['draft_id']}:none"
+
+
+@pytest.mark.parametrize("closed_by", ["discard", "draft on the other tab"])
+def test_g52_5_without_an_open_draft_on_this_tab_the_box_is_empty(
+    settings, published_rulebook, closed_by
+):
+    draft_on(settings, published_rulebook.rulebook, "coding")
+    tab, drawn = box_in(by_click(settings, "coding"))
+    if closed_by == "discard":
+        close_draft(settings.db_path, STATE_DISCARDED)
+    else:
+        draft_on(settings, published_rulebook.rulebook, "ui")
+
+    assert draft_cb.banner_box_now(settings, tab, drawn) == ([], "")
+    assert draft_cb.banner_box_now(settings, tab, "") == (no_update, no_update)
+
+
+def test_g52_5_a_person_who_is_no_admin_gets_nothing_and_no_audit_line(
+    settings, published_rulebook, monkeypatch, tmp_path
+):
+    draft_on(settings, published_rulebook.rulebook, "coding")
+    monkeypatch.setattr(da_current_user, "SIGN_IN_OFF_FOR_TESTS", False)
+    person = {"lan_id": "DEV002", "name": "Dev Two", "role": "Developer"}
+    monkeypatch.setattr(da_current_user, "current_user", lambda *a, **k: person)
+
+    with pytest.raises(PreventUpdate):
+        draft_cb.banner_box_now(settings, "coding", "any")
+    assert read_admin_events(tmp_path / "index") == []

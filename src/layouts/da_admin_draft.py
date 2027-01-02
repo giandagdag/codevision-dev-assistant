@@ -8,10 +8,11 @@ callback of the page reads them.
 from datetime import datetime
 
 import dash_mantine_components as dmc
+from dash import html
 
 from agents.da_admin_job import progress_line, stalled_line
 from agents.da_admin_scheduler import sgt
-from agents.da_rule_draft import is_out_of_date, out_of_date_text
+from agents.da_rule_draft import draft_report_state, is_out_of_date, out_of_date_text
 from layouts.da_admin_common import act_id
 
 ACTION_PUBLISH = "publish"
@@ -30,6 +31,7 @@ FIND_PATTERN_HINT = (
 )
 DRAFT_MARK = "(draft)"
 BANNER_LINE_TYPE = "adm-draft-line"  # one per tab; the poll writes to all that are on the page
+BANNER_BOX_TYPE = "adm-draft-box"  # one per tab; holds the banner, see banner_state
 ACTION_RUN_REPORT = "run-report"
 RUN_REPORT_LABEL = "Run report"
 DOWNLOAD_LABEL = "Download report"
@@ -74,12 +76,20 @@ def banner_line(draft: dict, status: dict, now: datetime | None = None) -> str:
     return stalled_line(status, now) or progress_line(status, now)
 
 
+def banner_state(draft: dict) -> str:
+    """What the banner on the screen stands for: which draft, and the state of its report. The box
+    keeps it in `data-draft`, so the watcher draws the banner again only when it changed (Fix G52
+    D4). An empty text when there is no open draft."""
+    return f"{draft.get('draft_id', '')}:{draft_report_state(draft)}" if draft else ""
+
+
 def draft_banner(
     tab: str, draft: dict, active_number: int, report_state: str = "none", pdf_ready: bool = False,
     status: dict | None = None,
 ):
     """D4: who and when, the impact report state, and Publish and Discard. Out of date (D3):
-    the words of a stale save and no Publish. `pdf_ready`: the report's PDF can be downloaded."""
+    the words of a stale save and no Publish. `pdf_ready`: the report's PDF can be downloaded.
+    The banner sits in a box of its own, which the watcher of the page can fill again."""
     stale = is_out_of_date(draft, active_number)
     line = (
         f"Draft based on v{draft['base_version']} by {draft['created_by']}, {draft_time(draft)}. "
@@ -114,7 +124,11 @@ def draft_banner(
         )
     )
     parts.append(dmc.Group(buttons, mt="xs"))
-    return dmc.Alert(parts, color="red" if stale else "blue", mb="sm")
+    return html.Div(
+        dmc.Alert(parts, color="red" if stale else "blue", mb="sm"),
+        id={"type": BANNER_BOX_TYPE, "tab": tab},
+        **{"data-draft": banner_state(draft)},
+    )
 
 
 def ask_notice(tab: str, message: str, action: str, label: str):

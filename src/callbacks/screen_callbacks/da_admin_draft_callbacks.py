@@ -5,7 +5,8 @@ agents/da_admin_forms.py (checks and draft), agents/da_rule_publish.py and agent
 callbacks (they import this file).
 """
 
-from dash import dcc
+from dash import dcc, no_update
+from dash.exceptions import PreventUpdate
 
 from agents import da_admin_job as job
 from agents.da_admin_diff import open_request_lines
@@ -17,7 +18,7 @@ from agents.da_admin_forms import (
     RESULT_STALE,
     check_impact_from_form,
 )
-from agents.da_current_user import acting_id, require_admin
+from agents.da_current_user import NotAdmin, NotSignedIn, acting_id, require_admin
 from agents.da_rule_draft import (
     STATE_OPEN,
     discard_draft,
@@ -48,6 +49,7 @@ from layouts.da_admin_draft import (
     PUBLISH_NOW_LABEL,
     REPLACE_LABEL,
     ask_notice,
+    banner_state,
     draft_banner,
 )
 from layouts.da_admin_page import message_notice, problem_notice, saved_notice
@@ -177,3 +179,18 @@ def with_open_draft(settings, tab, version) -> tuple:
         return version, {}
     shown = version.model_copy(update={"rulebook": draft_rulebook(draft)})
     return shown, {"notice": [draft_box(settings, tab, draft)], "shown_draft": True}
+
+
+def banner_box_now(settings, tab, drawn: str) -> tuple:
+    """(the banner, its state) for a banner box on the page, at one tick of the watcher (Fix G52
+    D4). `drawn` is the state that is on the screen. The same state: nothing is drawn again, so the
+    buttons never move under the mouse. No open draft on this tab any more: an empty box, because
+    Publish and Discard always take the one open draft."""
+    try:
+        draft = open_draft_for(settings, tab)
+    except (NotAdmin, NotSignedIn):  # quiet: an audit line at every tick would fill the audit
+        raise PreventUpdate from None
+    state = banner_state(draft)
+    if state == drawn:
+        return no_update, no_update
+    return (draft_box(settings, tab, draft).children if draft else []), state

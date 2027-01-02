@@ -116,3 +116,8 @@ The spec marks these as "stays", or they would be new. They are so today after C
 - Red first: `test_da_g52_draft_banner.py` **10 failed, 19 passed**. The 19 check what must stay as it is (no draft on the other tabs, the header).
 - After the change: 29 passed. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
 - All 101 test files that use the changed modules, browser tests included: 918 passed, 29 failed. The 29 are browser tests that want no console error, and this workspace blocks the icon website. The 11 files with those 29 were run again with a stand-in for that website (outside the repository): **103 passed, 0 failed**.
+
+**Step 2 (2 Jan, cloud).** From here on all browser tests in this workspace run with the stand-in for the icon website.
+- Red first, on the code of step 1: `test_da_g52_banner_browser.py` **2 failed, 2 passed**. The two G52-4 tests still read "Impact report: running." after 20 seconds. G52-6 and the test of the unchanged button passed from the start: they prove that something stays the same. The new G52-5 tests could not be loaded, because `banner_state` did not exist.
+- After the change: both G52 files and `test_da_g14_banner_line.py`: 43 passed. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+- The 93 test files around the Admin page (`g14`, `g37`, `admin`, `rule`, `g12`, the watcher, the gates): **865 passed, 0 failed**.
