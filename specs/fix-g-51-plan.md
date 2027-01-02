@@ -1,11 +1,11 @@
 # Fix G51 plan: no wrong "Switch" offer, and no outdated "Phase" texts
 
-Spec: `specs/fix-g-51.md` (v1.0, 2 Jan 2027). Branch `phase-g-fix-51`, cut from `origin/main` at d4e664b (the merge of G50, PR #249).
+Spec: `specs/fix-g-51.md` (v1.0, 2 Jan 2027, with Part 0 that Gian added the same day). Branch `phase-g-fix-51`, cut from `origin/main` at d4e664b (the merge of G50, PR #249).
 Built in a cloud workspace, because Gian's laptop is off. Commit subjects "G51 step N". The PR goes into `main`, and Gian merges it himself. No new library, no change in `ops/` or `.claude/`.
 
 ## Checks at branch start
 
-**Green before the start.** The last merged PR is #249 (`phase-g-fix-50`) at d44dc10: pull_request run 52480250752 success, push run 52480238370 success. In this workspace, before any change: `ruff check .` says "All checks passed!" and the smoke check says "Smoke check passed."
+**Green before the start.** The last merged PR is #249 (`phase-g-fix-50`) at d44dc10: pull_request run 52480250752 success, push run 52480238370 success. Both ran on 29 December. Since 1 January three tests are red on the same code (Part 0). In this workspace, before any change: `ruff check .` says "All checks passed!" and the smoke check says "Smoke check passed."
 
 **The lists of the spec against the code.** Every listed item exists, at the lines the spec names:
 - The offer line: `da_enhance_flow.py:724`. The two buttons: `_switch_offer_buttons`, `da_developer_assistant_page.py:359`, drawn when `switch_offer` is True.
@@ -18,6 +18,10 @@ An `ast` search of the whole of `src/` finds 15 texts a person can read with "Ph
 
 ## Design
 
+**Part 0.** The app makes the year of a request ID from the clock in Singapore time (`_next_request_id` in `db_tbl_da_requests.py:241`). The three tests read the year the same way, with the app's own `SINGAPORE_TIME`, in one small helper in `test_da_smoke_check.py`. So they also agree with the app in the 8 hours in which GitHub (UTC) still has the old year. Nothing in `src/` changes.
+
+For Y2 the whole suite, browser tests included, runs once in the cloud on the untouched code of d4e664b. Every failure is looked at: a typed year is fixed in step 1, and a failure of the cloud workspace itself is left alone, as the spec says. The GitHub run of step 1 is the second check.
+
 **Part 1.** One small helper in `da_enhance_flow.py`, `_is_enhance_request(settings, request_id)`: True when `read_enhance_state` finds a state. `maybe_offer_switch` returns None for such a request (P1), before it searches. `has_open_offer` is False for it (P2). `submit_form` does not change (P3).
 
 A request that came from card 1 through "Switch to Enhance or fix" gets its Enhance state in that same click. It was never offered a second time, because its history already holds the first offer. So nothing changes for it.
@@ -28,6 +32,7 @@ A request that came from card 1 through "Switch to Enhance or fix" gets its Enha
 
 | Changed piece | Used at | Needs a change |
 |---|---|---|
+| `tests/test_da_smoke_check.py` (Part 0) | nothing imports its helpers | no |
 | `maybe_offer_switch` | `da_understand_flow.py:448`; `da_smoke_check.py:612`; tests `test_da_enhance_flow_find.py:367, 397, 409`, `test_da_b1_no_index.py:41` | no: same arguments and same result type. The smoke check and the tests use card 1 requests |
 | `has_open_offer` | `da_developer_assistant_page_callbacks.py:685, 699`; tests `test_da_enhance_switch_screen.py:49, 79, 90` | no: the page draws the buttons only when it is True |
 | `HELP_LINE` (T1) | `da_enhance_help.py:70`, `da_refine_help.py:116`; tests `test_da_enhance_help.py`, `test_da_refine_help.py`. `da_refine_questions.py:34` has its own constant of that name, which stays | no: they read the constant |
@@ -68,14 +73,16 @@ New file `tests/test_da_g51_offer_and_texts.py`. Made-up data, the fake AI, no b
 | Step | Files |
 |---|---|
 | 0 | `specs/fix-g-51.md`, this plan |
-| 1 | this plan, `src/agents/da_enhance_flow.py`, `tests/test_da_g51_offer_and_texts.py` (new) |
-| 2 | this plan, `CLAUDE.md`, `src/agents/`: `da_app_version.py`, `da_approach_flow.py`, `da_build_flow.py`, `da_enhance_help.py`, `da_refine_help.py`, `da_workspace_flow.py`, `da_discover_flow.py`, `da_approach_checks.py`, `da_understand_flow.py`, `da_admin_metrics.py`; `src/layouts/da_developer_assistant_page.py`; `tests/`: `test_da_g51_offer_and_texts.py`, `test_da_approach_checks.py`, `test_da_workspace_flow_rescan.py`, `test_da_phase_10_admin.py`, `test_da_request_header_browser.py` |
+| 1 | this plan, `tests/test_da_smoke_check.py`, and any other test with a typed year that the full run finds (named under Results) |
+| 2 | this plan, `src/agents/da_enhance_flow.py`, `tests/test_da_g51_offer_and_texts.py` (new) |
+| 3 | this plan, `CLAUDE.md`, `src/agents/`: `da_app_version.py`, `da_approach_flow.py`, `da_build_flow.py`, `da_enhance_help.py`, `da_refine_help.py`, `da_workspace_flow.py`, `da_discover_flow.py`, `da_approach_checks.py`, `da_understand_flow.py`, `da_admin_metrics.py`; `src/layouts/da_developer_assistant_page.py`; `tests/`: `test_da_g51_offer_and_texts.py`, `test_da_approach_checks.py`, `test_da_workspace_flow_rescan.py`, `test_da_phase_10_admin.py`, `test_da_request_header_browser.py` |
 | Close-out | this plan, two pictures for the PR in `docs/` (`g51-home-1366.png`, `g51-after-form-1366.png`), findings of the review |
 
 ## Steps
 
-1. **Part 1** with G51-1 to G51-3. Proof: the new file, `test_da_enhance_*`, `test_da_b1_no_index.py`, `test_da_understand*`.
-2. **Part 2** with G51-4, the changed tests, `APP_VERSION` "G51" and "Current phase". "Current phase" comes here and not first, because the spec puts it here and `test_da_g41_set.py` wants the two to agree. The lines are then: G51 in progress, G50 merged (PR #249), G49 merged (PR #248); G48 goes. Proof: the new file, the changed tests, `test_da_g41_set.py`, `tests/ops/test_ops_status.py`, and the test files of every changed module and caller.
+1. **Part 0**, in its own commit, before anything else. Red: the 3 tests, today. Proof: the same file green, and no typed year left that depends on today's date.
+2. **Part 1** with G51-1 to G51-3. Proof: the new file, `test_da_enhance_*`, `test_da_b1_no_index.py`, `test_da_understand*`.
+3. **Part 2** with G51-4, the changed tests, `APP_VERSION` "G51" and "Current phase". "Current phase" comes here and not first, because the spec puts it here and `test_da_g41_set.py` wants the two to agree. The lines are then: G51 in progress, G50 merged (PR #249), G49 merged (PR #248); G48 goes. Proof: the new file, the changed tests, `test_da_g41_set.py`, `tests/ops/test_ops_status.py`, and the test files of every changed module and caller.
 
 After each step: its tests, `ruff check .`, the smoke check, commit, push.
 
@@ -92,3 +99,5 @@ Close-out, no build step: the pictures, `git diff --stat origin/main...HEAD`, co
 **Plan review round 1 (2 Jan):** CHANGES NEEDED, 1 Must fix, 0 Should fix, 5 FYI.
 - Must fix: the table of callers missed the functions that hold the texts, and some rows had no line numbers. All were searched again and added. None of them needs a change, apart from the tests that the spec names.
 - FYI, all taken over: the place of T3, the lines of "Current phase", `test_ops_status.py` in the proof, why G51-4 reads `.py` files only, and the old open page (under "Seen, not changed", and it goes into the PR).
+
+**New Part 0 (2 Jan).** Gian added Part 0 to the spec while round 2 of the plan review was running. That review was stopped without a verdict. Round 2 below covers the corrected plan and the new step.

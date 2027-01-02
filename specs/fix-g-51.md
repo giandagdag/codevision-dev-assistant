@@ -4,7 +4,7 @@ Version 1.0, 2 Jan 2027. Handoff note and spec for another thread. Gian picked t
 `claude/user-guide-requirements.md` (items 2 and 4). Points marked **(chat)** were added by Claude chat after reading the
 code and trying the fix in a cloud copy. Gian can change them before the build.
 
-**Lane: full, small (2 steps).** Not the quick fix lane: it changes logic and about 11 files.
+**Lane: full, small (3 steps).** Not the quick fix lane: it changes logic and about 11 files.
 **Branch `phase-g-fix-51`, cut from the newest `origin/main`** (checked at d4e664b, G50 is merged there).
 Commit this spec as `specs/fix-g-51.md` first. Commit subjects "G51 step N". PR into `main`.
 Z2, Z3 and Z5 of G13 Part 0 apply. **Protected folders:** no step changes `ops/` or `.claude/`.
@@ -21,6 +21,22 @@ Z2, Z3 and Z5 of G13 Part 0 apply. **Protected folders:** no step changes `ops/`
 | Questions | Ask Gian in the thread, not through a needs-gian issue. Nobody on the laptop reads them now |
 | Merge | `CLAUDE.md` lets only the chief merge. With the laptop off, **Gian merges the green PR himself** on github.com. Do not merge for him unless he says so in that thread |
 | Laptop back on | Do not add G51 to the laptop's queue. If the PR is still open then, tell Gian: the chief may pick it up |
+
+## Part 0. Do this first: tests that broke on 1 January 2027
+
+Added 2 Jan 2027, after the full test run. Three tests have the year 2026 typed in, and new requests are now called
+`CVDA-2027-...`. They fail on **unchanged** `main` too, so GitHub is red for every PR until this is fixed:
+
+- `tests/test_da_smoke_check.py::test_fake_provider_prints_the_first_four_items`
+- `tests/test_da_smoke_check.py::test_fake_provider_prints_the_four_rulebook_items`
+- `tests/test_da_smoke_check.py::test_fake_provider_prints_the_four_understand_items`
+
+| # | Piece |
+|---|---|
+| Y1 | These tests take the year from the clock, the same way the app makes the ID. Never type 2027 |
+| Y2 | The browser and e2e tests were not run with this check. Look at the first GitHub run for more tests of this kind, and fix them the same way. Only tests change, never `src/` |
+
+This is step 1, in its own commit, so it can be merged on its own if the rest waits.
 
 ## Part 1. The wrong offer
 
@@ -110,15 +126,22 @@ also keep it. A saved open offer on a "change a program" request no longer shows
 
 ## Trial in a cloud copy (2 Jan, d4e664b)
 
-P1, P2 and T1 to T9 were tried. Of the 612 closest tests, 608 passed. Three failed because of the new texts (the first
-three above). The fourth, `test_da_enhance_e2e.py::test_9_50...`, **fails the same way without the change**: that
-workspace blocks the icon website, and the test wants no console error. Do not "fix" that test. Check it on the GitHub run.
+P1, P2 and T1 to T9 were tried with all tests except the files named `*browser*` and `*e2e*`: 7,333 passed, 13 failed.
+- **3** because of the new texts: the first three in the list above.
+- **10 fail the same way without the change.** Three are the year tests of Part 0. Six want a browser without console
+  errors or need something that the cloud workspace blocks (the icon website): `test_da_g37_packages.py` (2),
+  `test_da_g39_admin_line.py`, `test_da_g39_build_tab.py::test_t7`, `test_da_g41_tab.py`, `test_da_g42_tab.py`. One is
+  `test_da_g39_build_tab.py::test_c6_an_ordinary_memory_error_says_the_same`; its cause was not looked into.
+- `test_da_enhance_e2e.py::test_9_50...` also fails with and without the change, because of the icon website.
+
+Do not "fix" the seven others (or test_9_50) in the cloud. Look at the GitHub run: that is the one that counts.
 The trial was not pushed. G51-1 to G51-4 are not written yet.
 
 ## Steps
 
-1. Part 1 with G51-1 to G51-3.
-2. Part 2 with G51-4 and the changed tests. `APP_VERSION` to "G51" and "Current phase" in `CLAUDE.md`. Checks, code
+1. Part 0, in its own commit.
+2. Part 1 with G51-1 to G51-3.
+3. Part 2 with G51-4 and the changed tests. `APP_VERSION` to "G51" and "Current phase" in `CLAUDE.md`. Checks, code
    review, PR.
 
 ## Acceptance
