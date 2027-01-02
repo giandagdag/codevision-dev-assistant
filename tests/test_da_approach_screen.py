@@ -9,6 +9,7 @@ from callbacks.screen_callbacks import da_developer_assistant_page_callbacks as 
 from layouts import da_developer_assistant_page as page
 from tests.da_approach_play import at_review, at_tests, discovery_confirmed_id, proposed
 from tests.da_tree import all_text, by_id, components
+from tests.da_year import request_year
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
 
@@ -89,7 +90,7 @@ def test_the_approach_tab_shows_each_section_in_order(settings, request_id):
     assert "src/agents/excel_processor.py" in plan and "New" in plan and "Change" in plan
     # 9a.3: since Q11 test files are never written to the workspace, so the Approach tab must not
     # show a tests/<id>/ line.
-    assert "tests/cvda_2026_0001/" not in plan and "written by the Tester" not in plan
+    assert f"tests/cvda_{request_year()}_0001/" not in plan and "written by the Tester" not in plan
     assert "Tests" not in [b.children for b in components(by_id(tree, "da-file-plan"), "Badge")]
     assert "2 code files, limit 5" in plan
     assert "Not found in Discover" in plan  # the modify path no hit has

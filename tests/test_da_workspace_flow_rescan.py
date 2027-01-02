@@ -7,10 +7,11 @@ from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_workspace import WorkspaceError, read_file_versions
 from tests.da_approach_play import event_types, events_of
 from tests.da_workspace_play import MODIFY, facts_of, good_folder, pick, ready_to_build_id, texts
+from tests.da_year import request_year
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
 
-TESTS = "tests/cvda_2026_0001"
+TESTS = f"tests/cvda_{request_year()}_0001"
 
 
 @pytest.fixture
@@ -49,7 +50,7 @@ def test_5_17_an_edited_planned_file_is_changed_by_you_and_saved_as_scanned(
         kinds = [v.kind for v in read_file_versions(conn, request_id, MODIFY)]
     assert kinds == ["baseline", "scanned"]
     assert texts(after, "assistant")[-1] == (
-        "1 file changed by you. It will be checked when the build runs (Phase 6 onwards)."
+        "1 file changed by you. It will be checked when the build runs."
     )
     assert events_of(settings, request_id, "workspace_rescanned")[0].details["changed"] == 1
 

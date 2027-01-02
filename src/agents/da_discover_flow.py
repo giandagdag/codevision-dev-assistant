@@ -232,7 +232,7 @@ def escalate_discovery(
                 conn,
                 request_id,
                 "assistant",
-                "A senior developer will pick this up. (The escalations inbox comes in Phase 8.)",
+                "A senior developer will pick this up.",
                 now,
             )
     logger.info("Discovery escalated for %s", request_id)

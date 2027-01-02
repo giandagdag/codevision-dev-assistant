@@ -26,7 +26,7 @@ from pydantic_classes.da_models import (
 )
 
 ESCALATED_PREFIX = "Escalated in Enhance: "
-HELP_LINE = "A senior developer will pick this up. (The escalations inbox comes in Phase 10.)"
+HELP_LINE = "A senior developer will pick this up."
 # Where Get help is offered, and the statuses the request can have at that step. The safety net
 # being written (s_writing) is left out: a run is in progress, and "Try again" appears if it stops.
 # A request switched from card 1 keeps card 1's status; a re-check of main (section 5 step 8) can

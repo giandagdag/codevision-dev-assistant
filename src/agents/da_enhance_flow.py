@@ -699,8 +699,11 @@ def maybe_offer_switch(
 ) -> Candidate | None:
     """Called after the card 1 form is submitted. Plain code only, no AI call. Offers once, and
     only for a Best match; never again after an offer or a decline. Never raises for a missing or
-    unreadable index: the offer is a convenience."""
+    unreadable index: the offer is a convenience. Never on a request that already is a change to an
+    existing program (Fix G51)."""
     now = now or datetime.now(UTC)
+    if _is_enhance_request(settings, request_id):
+        return None
     if _offer_history(settings, request_id) or (index is None and no_index_at_work(settings)):
         return None
     text = _developer_text(settings, request_id)
@@ -903,6 +906,13 @@ def _confirmed_message(targets: list[TargetChoice]) -> str:
     return "\n".join(lines)
 
 
+def _is_enhance_request(settings: Settings, request_id: str) -> bool:
+    """True when the request already is a change to an existing program, so there is nothing to
+    switch to."""
+    with _read(settings.db_path) as conn:
+        return read_enhance_state(conn, request_id) is not None
+
+
 def _offer_history(settings: Settings, request_id: str) -> list[str]:
     """The switch events of this request, oldest first: offered, switched, declined."""
     wanted = {OFFER_EVENT, SWITCHED_EVENT, DECLINED_EVENT}
@@ -911,7 +921,10 @@ def _offer_history(settings: Settings, request_id: str) -> list[str]:
 
 
 def has_open_offer(settings: Settings, request_id: str) -> bool:
-    """True while a switch offer waits for "Switch to Enhance or fix" or "No, this is new"."""
+    """True while a switch offer waits for "Switch to Enhance or fix" or "No, this is new". An offer
+    that was saved on an Enhance request before Fix G51 does not count."""
+    if _is_enhance_request(settings, request_id):
+        return False
     return _offer_history(settings, request_id) == [OFFER_EVENT]
 
 

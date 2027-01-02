@@ -243,7 +243,7 @@ def test_4_9_modify_of_a_path_no_hit_has_is_a_warning(policy, discovery):
 
     assert warnings == [
         "src/agents/upload_check.py: Not found in Discover. It will be checked against your "
-        "workspace in Phase 5."
+        "workspace folder before the build."
     ]
     assert zones == []
 

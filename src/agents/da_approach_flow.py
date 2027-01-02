@@ -724,7 +724,7 @@ def request_help(
             turn.move_to(STATUS_ESCALATION)
             turn.say(
                 "assistant",
-                "A senior developer will pick this up. (The escalations inbox comes in Phase 10.)",
+                "A senior developer will pick this up.",
             )
     return get_approach_view(settings, request_id)
 
@@ -1012,7 +1012,7 @@ def _ask_for_help(
         turn.say(
             "assistant",
             "Help requested. This request will wait here. You can come back and choose at any "
-            "time. (A senior escalation inbox comes in a later phase.)",
+            "time.",
         )
 
 

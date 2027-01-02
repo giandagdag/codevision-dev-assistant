@@ -104,7 +104,6 @@ NOT_MATCHING_LINE = "This folder doesn't match the plan yet:"
 # Blockers about a planned file (B3 to B6). "Change the approach" can fix these; B1 and B2 (wrong
 # folder, picked src) are about the folder itself, so the plan is not the problem.
 PLANNED_FILE_BLOCKERS = ("B3", "B4", "B5", "B6")
-BUILD_LABEL = "Build (coming in Phase 6)"
 
 ESCALATED_PREFIX = "Escalated in Workspace: "
 DOWNLOAD_ADVICE = (
@@ -463,7 +462,7 @@ def request_help(
         tx.move_to(STATUS_ESCALATION)
         tx.say(
             "assistant",
-            "A senior developer will pick this up. (The escalations inbox comes in Phase 10.)",
+            "A senior developer will pick this up.",
         )
         save_approach_state(conn, approach_state, approach_revision, now)
         save_workspace_state(conn, snap.state, base_revision, now)
@@ -689,7 +688,7 @@ def _scan_text(result) -> str:
     pronoun = "It" if total == 1 else "They"
     return (
         ", ".join(parts).capitalize()
-        + f". {pronoun} will be checked when the build runs (Phase 6 onwards)."
+        + f". {pronoun} will be checked when the build runs."
     )
 
 

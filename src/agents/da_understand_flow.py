@@ -1445,7 +1445,7 @@ def _record_decision(turn: _Turn, choice: str, custom: bool) -> bool:
         turn.say(
             "assistant",
             "Help requested. This request will wait here. You can come back and choose at any "
-            "time. (A senior escalation inbox comes in a later phase.)",
+            "time.",
         )
         _help_to_senior(turn, "decision")
         return False

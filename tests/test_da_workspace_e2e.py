@@ -17,11 +17,12 @@ from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_workspace import read_file_versions
 from tests.da_browser import HAS_DIR_JS, READ_JS, SEED_JS
 from tests.da_workspace_play import MODIFY, ORIGINAL, ready_to_build_id
+from tests.da_year import request_year
 from web import da_home_web_server as server_module
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
 
-INIT = "tests/cvda_2026_0001/__init__.py"
+INIT = f"tests/cvda_{request_year()}_0001/__init__.py"
 FOLDER = {
     "src/web/da_page.py": "# web\n",
     "src/callbacks/da_calls.py": "# callbacks\n",

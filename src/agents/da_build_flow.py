@@ -350,7 +350,7 @@ def escalate(
     tx.move_to(STATUS_ESCALATION)
     tx.say(
         "assistant",
-        "A senior developer will pick this up. (The escalations inbox comes in Phase 10.)",
+        "A senior developer will pick this up.",
     )
     save_approach_state(tx.conn, approach_state, approach_revision, tx.now)
     tx.set(step="escalated")
@@ -1078,7 +1078,7 @@ def _wrong_status_message(status: str) -> str:
     if status in (STATUS_BUILDING,):
         return "A build is already running for this request."
     if status in (STATUS_READY_FOR_REVIEW, STATUS_NOT_PASSING):
-        return "This request has already been built. Changing it again is a later phase (Refine)."
+        return "This request has already been built. To change it, type what you need in the chat."
     return "Build can only start when the request is READY TO BUILD."
 
 

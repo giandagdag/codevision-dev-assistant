@@ -4,6 +4,7 @@ import anthropic
 import pytest
 
 from da_smoke_check import main, run_smoke_check
+from tests.da_year import request_year
 from tests.test_da_llm_client import FakeAnthropic, claude_settings
 
 _KEPT_RUN: list[tuple[int, str]] = []  # filled by the first test that uses fake_run
@@ -58,7 +59,7 @@ def test_fake_provider_prints_the_first_four_items(fake_run):
     assert exit_code == 0
     assert "1. Active AI provider: fake" in output
     assert "2. New request created: CVDA-" in output
-    assert "3. Audit events recorded for CVDA-2026-0001: 2" in output
+    assert f"3. Audit events recorded for CVDA-{request_year()}-0001: 2" in output
     assert "developer  request_created" in output
     assert "system  smoke_check_ran" in output
     assert "4. AI reply from fake (fake-generator): [fake reply]" in output
@@ -69,7 +70,7 @@ def test_fake_provider_prints_the_four_rulebook_items(fake_run):
     exit_code, output = fake_run
     assert exit_code == 0
     assert "5. Rulebook v1 published from the seed file" in output
-    assert "6. Request CVDA-2026-0001 is pinned to v1" in output
+    assert f"6. Request CVDA-{request_year()}-0001 is pinned to v1" in output
     assert "7. v2 saved with CV-PY-002 changed to must_fix; request is still pinned to v1" in output
     assert '8. v1 restored as v3 ("Restored from v1"); versions, newest first: v3, v2, v1' in output
 
@@ -175,7 +176,8 @@ def test_fake_provider_prints_the_four_understand_items(fake_run):
         "9. Loader: Rulebook v1 published. "
         "Second run: Rulebook already published (active v1). Nothing changed."
     ) in output
-    assert "10. Request CVDA-2026-0001 created (status CLARIFICATION_IN_PROGRESS)" in output
+    created = f"10. Request CVDA-{request_year()}-0001 created"
+    assert f"{created} (status CLARIFICATION_IN_PROGRESS)" in output
     assert "- 4-box form submitted: status DECISION_REQUIRED" in output
     assert "(status DECISION_REQUIRED); chose \"Visible worksheets only\"" in output
     assert "(status CLARIFICATION_IN_PROGRESS)" in output
