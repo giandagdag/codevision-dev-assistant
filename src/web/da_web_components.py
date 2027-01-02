@@ -95,6 +95,11 @@ def format_singapore_time(moment: datetime) -> str:
     return moment.astimezone(SINGAPORE_TIME).strftime("%d %b %Y %H:%M")
 
 
+def format_singapore_date(moment: datetime) -> str:
+    """The date alone, in Singapore time: before 08:00 that is a day later than the UTC date."""
+    return moment.astimezone(SINGAPORE_TIME).strftime("%d %b %Y")
+
+
 def status_pill(status: str, note: str = "") -> dmc.Badge:
     """`note` (Phase 10): "with <label>" after ESCALATION REQUIRED, or "Closed by senior"."""
     if note == CLOSED_BY_SENIOR:

@@ -20,7 +20,8 @@ def test_the_header_shows_version_date_who_and_no_history_button(published_ruleb
     header = all_text(header_version(version))
 
     assert f"Active rulebook v{version.version_number}" in header
-    assert f"Published {version.saved_at:%Y-%m-%d %H:%M}, {version.saved_by}" in header
+    # saved at 09:00 UTC, shown in Singapore time (Fix G52 T1)
+    assert f"Published 01 Oct 2026 17:00, {version.saved_by}" in header
     assert "View history" not in text  # the Version history tab is right there
     assert text.count("Active rulebook") == 1  # once, in the header, not per tab
 

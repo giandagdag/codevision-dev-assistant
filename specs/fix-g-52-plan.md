@@ -121,3 +121,8 @@ The spec marks these as "stays", or they would be new. They are so today after C
 - Red first, on the code of step 1: `test_da_g52_banner_browser.py` **2 failed, 2 passed**. The two G52-4 tests still read "Impact report: running." after 20 seconds. G52-6 and the test of the unchanged button passed from the start: they prove that something stays the same. The new G52-5 tests could not be loaded, because `banner_state` did not exist.
 - After the change: both G52 files and `test_da_g14_banner_line.py`: 43 passed. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
 - The 93 test files around the Admin page (`g14`, `g37`, `admin`, `rule`, `g12`, the watcher, the gates): **865 passed, 0 failed**.
+
+**Step 3 (2 Jan, cloud).**
+- Red first: `test_da_g52_singapore_time.py` **7 failed, 1 passed**. The one that passed proves that the check of G52-9 can find both ways of writing a time.
+- After the change: 273 test files that use a changed module, plus `test_ops_status.py`, browser tests included: **3458 passed, 1 skipped, 0 failed**. `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+- Only the existing tests that the spec names were changed: one line in `test_da_admin_header.py` and the helper in `test_da_g14_banner_line.py`.

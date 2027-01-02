@@ -103,6 +103,7 @@ from layouts.da_tagger_try_panel import tagger_try_panel
 from pydantic_classes.da_rulebook_models import RulebookVersion
 from styles import da_admin_styles as admin_styles
 from styles import da_styles
+from web.da_web_components import format_singapore_date, format_singapore_time
 
 # --- Capability catalog and the Unassigned queue (Phase 11b) ---
 
@@ -500,7 +501,7 @@ def _patterns_text(row: dict) -> str:
 
 
 def _waiting_text(row) -> str:
-    return row.waiting_since.strftime("%Y-%m-%d") if row.waiting_since else ""
+    return format_singapore_date(row.waiting_since) if row.waiting_since else ""
 
 
 def queue_block(queue: dict | None, capability_names: list[str], disabled: bool = False):
@@ -1053,7 +1054,7 @@ def _resolved_table(rows):
     header = ("Path", "State", "By", "When", "Moved to")
     body = []
     for row in rows:
-        when = row.resolved_at.strftime("%Y-%m-%d %H:%M") if row.resolved_at else ""
+        when = format_singapore_time(row.resolved_at) if row.resolved_at else ""
         values = (row.path, row.state, row.resolved_by, when, row.resolved_capability)
         body.append(dmc.TableTr([dmc.TableTd(dmc.Text(v, size="sm")) for v in values]))
     return dmc.Table(

@@ -14,6 +14,7 @@ from layouts.da_admin_common import version_pill
 from layouts.da_admin_draft import HISTORY_REPORT_LABEL, download_button
 from styles import da_admin_styles as admin_styles
 from styles import da_styles
+from web.da_web_components import format_singapore_time
 
 HIST_TYPE = "adm-hist"
 HIST_PICK_TYPE = "adm-hist-pick"
@@ -96,7 +97,7 @@ def _side_panel(row, changes, impact_reports):
     if row is None:
         return dmc.Text("Pick a version to see what changed.", style=da_styles.EMPTY_TEXT)
     number = row.version_number
-    saved = row.saved_at.strftime("%Y-%m-%d %H:%M")
+    saved = format_singapore_time(row.saved_at)
     parts = [dmc.Text(f"What changed in v{number}", fw=600, size="sm", c=da_styles.NAVY)]
     parts.extend(dmc.Text(line, size="xs") for line in changes or [NO_CHANGES_LINE])
     parts.append(dmc.Text(f"Saved by {row.saved_by} on {saved}", size="xs", c=da_styles.MUTED))
@@ -139,7 +140,7 @@ def _timeline_row(row, selected: bool = False):
         if row.is_active
         else {**_DOT, "border": f"2px solid {da_styles.MUTED}"}
     )
-    saved = row.saved_at.strftime("%Y-%m-%d %H:%M")
+    saved = format_singapore_time(row.saved_at)
     tags = []
     if row.is_active:
         tags.append(dmc.Badge("Active", color="green", variant="light", tt="none"))
