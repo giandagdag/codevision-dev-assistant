@@ -43,6 +43,7 @@ from pydantic_classes.da_rulebook_models import (
     RulebookVersion,
     check_charter_size,
 )
+from web.da_web_components import format_singapore_date
 
 # The six areas on the Overview, in tab order (tabs 2 to 7 of the console).
 AREA_ORDER = (AREA_CHARTER, AREA_REPOSITORY, AREA_CATALOG, AREA_UI, AREA_CODING, AREA_BUILD)
@@ -78,7 +79,7 @@ class AreaRow:
     area: str
     summary: str
     status: str  # green, amber or red
-    last_changed: str  # "v3 by admin-0001 on 2026-11-02" or NEVER_CHANGED
+    last_changed: str  # "v3 by admin-0001 on 02 Nov 2026" or NEVER_CHANGED
 
 
 @dataclass(frozen=True)
@@ -394,6 +395,7 @@ def last_changed(timeline: list[TimelineRow]) -> dict[str, str]:
     for row in timeline:
         for area in row.areas:
             found.setdefault(
-                area, f"v{row.version_number} by {row.saved_by} on {row.saved_at:%Y-%m-%d}"
+                area,
+                f"v{row.version_number} by {row.saved_by} on {format_singapore_date(row.saved_at)}",
             )
     return found

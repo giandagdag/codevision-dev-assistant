@@ -15,6 +15,7 @@ from agents.da_admin_diff import (
 from agents.da_pdf_writer import PdfReport
 from db_table_functions.db_tbl_da_requests import list_pinned_request_ids
 from db_table_functions.db_tbl_da_rulebook import get_version
+from web.da_web_components import format_singapore_time
 
 SUMMARY_PDF_TITLE = "Rulebook version summary"
 DETAIL_TITLE = "Detail"
@@ -66,7 +67,7 @@ def summary_pdf(db_path: Path, number: int) -> tuple[bytes, str] | None:
     diff = diff_rulebooks(older.rulebook, version.rulebook) if older else RulebookDiff()
     pdf = PdfReport(f"{SUMMARY_PDF_TITLE} v{number}")
     pdf.heading(f"{SUMMARY_PDF_TITLE}: v{number}")
-    saved = version.saved_at.strftime("%Y-%m-%d %H:%M")
+    saved = format_singapore_time(version.saved_at)
     pdf.paragraph(f"Saved by {version.saved_by} on {saved}.")
     pdf.paragraph(f"Note: {version.change_note}")
     for line in summary_lines(diff) or [NO_CHANGES_LINE]:

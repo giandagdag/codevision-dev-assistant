@@ -4,14 +4,13 @@ Tab files (da_admin_*_tab.py) import this file and never da_admin_page.py, so th
 for each other to load (a circular import). Presentation only, like the rest of layouts/.
 """
 
-from datetime import datetime
-
 import dash_mantine_components as dmc
 from dash import html
 from dash_iconify import DashIconify
 
 from styles import da_admin_styles as admin_styles
 from styles import da_styles
+from web.da_web_components import format_singapore_time
 
 TAB_OVERVIEW = "overview"
 TAB_CHARTER = "charter"
@@ -126,7 +125,6 @@ HEADER_VERSION_ID = "da-admin-header-version"
 
 def _version_text(version, active: bool) -> html.Span:
     """Dot, "Active rulebook vN" and "Published <when>, <who>" on one quiet line."""
-    saved: datetime = version.saved_at
     dot = admin_styles.GREEN if active else da_styles.MUTED
     title = (
         f"Active rulebook v{version.version_number}"
@@ -146,7 +144,7 @@ def _version_text(version, active: bool) -> html.Span:
             ),
             dmc.Text(title, size="sm", fw=600, c=da_styles.NAVY),
             dmc.Text(
-                f"Published {saved:%Y-%m-%d %H:%M}, {version.saved_by}",
+                f"Published {format_singapore_time(version.saved_at)}, {version.saved_by}",
                 size="xs",
                 c=da_styles.MUTED,
             ),

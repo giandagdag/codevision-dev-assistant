@@ -112,17 +112,19 @@ from agents.da_group_cards import (
 from agents.da_group_cards import (
     reject_card as reject_group_card,
 )
-from agents.da_rule_draft import draft_report_state, draft_rulebook, read_draft
-from agents.da_rule_impact_job import check_stall, pdf_download_data, reports_by_version
+from agents.da_rule_draft import draft_rulebook, read_draft
+from agents.da_rule_impact_job import check_stall, reports_by_version
 from agents.da_safety_release import ReleaseError, keep_stopped, release
 from agents.da_sandbox_try import SANDBOX_LOCK, sandbox_lock_state
 from agents.da_version_summary import summary_lines, summary_pdf
 from callbacks.screen_callbacks.da_admin_draft_callbacks import (
     DRAFT_ACTIONS,
+    banner_box_now,
     check_impact,
     draft_action,
     impact_download,
     open_draft_for,
+    with_open_draft,
 )
 from configs.da_config import Settings, load_settings
 from db_table_functions.db_tbl_da_rulebook import (
@@ -197,11 +199,14 @@ from layouts.da_admin_draft import (
     ACTION_PUBLISH_NOW,
     ACTION_PUBLISH_NOW_YES,
     ACTION_REPLACE,
+    BANNER_BOX_TYPE,
     BANNER_LINE_TYPE,
+    BANNER_NEWS_ID,
+    CLICK_OPEN_ID,
+    DRAW_BANNER_JS,
     IMPACT_DOWNLOAD_TYPE,
     IMPACT_FILE_ID,
     banner_line,
-    draft_banner,
 )
 from layouts.da_admin_index_panels import (
     REBUILD_BTN,
@@ -438,7 +443,8 @@ def admin_content(
         if tab == TAB_HISTORY:
             with part("timeline"):
                 data["history_rows"] = build_timeline(settings.db_path)
-        return admin_page(active, tab=tab, only=tab, **data)
+        version, draft_view = with_open_draft(settings, tab, active)
+        return admin_page(version, tab=tab, only=tab, draft_view=draft_view, **data)
 
 
 def _tab_data(settings: Settings, tab: str, view: str | None = None) -> dict:
@@ -476,7 +482,10 @@ def open_tab_body(settings: Settings, tab: str | None, waiting: list[str], goto:
                 return history_content(settings)
         data = _tab_data(settings, tab, VIEW_QUEUE if REVIEW_QUEUE_FILTER in goto else None)
         missing = MISSING_BACKUP_FILTER in goto
-        return _tab_content_body(tab, active, missing_backup=missing, **data).children
+        version, draft_view = with_open_draft(settings, tab, active)
+        return _tab_content_body(
+            tab, version, missing_backup=missing, draft_view=draft_view, **data
+        ).children
 
 
 def overview_content(settings: Settings):
@@ -739,16 +748,13 @@ def _content(settings: Settings, tab: str, version, **kwargs):
     queue = queue_data(settings) if tab == TAB_CAPABILITY else None
     server = server_settings_view(settings, wait=False) if tab in (TAB_REPO, TAB_BUILD) else None
     fires = fires_in(settings.db_path) if tab == TAB_CODING else None
-    check_stall(settings.db_path)  # Fix G14 I5, on every page draw
-    draft = open_draft_for(settings, tab)
-    if draft and not kwargs.get("editable"):  # Upgrade H D4: the banner and the draft's values
-        newest = get_active_version(settings.db_path).version_number
-        state = draft_report_state(draft)
-        pdf_ready = state == "ready" and pdf_download_data(settings.db_path, draft["report_id"])
-        banner = draft_banner(tab, draft, newest, state, bool(pdf_ready), job.read_status())
-        kwargs["notice"] = [banner, *(kwargs.get("notice") or [])]
-        kwargs["shown_draft"] = True
-        version = version.model_copy(update={"rulebook": draft_rulebook(draft)})
+    if kwargs.get("editable"):  # G52 D3: no banner while a form is open
+        check_stall(settings.db_path)  # Fix G14 I5, on every page draw
+    else:
+        version, draft_view = with_open_draft(settings, tab, version)
+        if draft_view:  # the banner comes before the other lines
+            notice = [*draft_view["notice"], *(kwargs.get("notice") or [])]
+            kwargs.update(draft_view, notice=notice)
     return tab_content(tab, version, cited=cited, queue=queue, server=server, fires=fires, **kwargs)
 
 
@@ -1859,6 +1865,7 @@ def _register_history(app) -> None:
     @app.callback(
         Output(IMPACT_FILE_ID, "data"),
         Input({"type": IMPACT_DOWNLOAD_TYPE, "report": ALL}, "n_clicks"),
+        running=[(Output(CLICK_OPEN_ID, "data"), True, False)],  # Fix G52 D4, as on_click
         prevent_initial_call=True,
     )
     def download_impact_report(_clicks):
@@ -2188,6 +2195,39 @@ def _register_watcher(app) -> None:
         line = banner_line(read_draft(settings.db_path), job.read_status())
         return [line] * len(ctx.outputs_list)
 
+    banner_box = {"type": BANNER_BOX_TYPE, "tab": ALL}
+
+    @app.callback(
+        Output(BANNER_NEWS_ID, "data"),
+        Input(WATCH_ID, "n_intervals"),
+        # also when a job ended: a tick that came just before the end would leave the old state on
+        # the screen until the next slow tick. It makes this wait for on_watch and its stall check
+        Input(DATA_VERSION_ID, "data"),
+        State(banner_box, "id"),
+        State(banner_box, "data-draft"),
+        prevent_initial_call=True,
+    )
+    def on_banner_news(ticks, _data, boxes, drawn):  # Fix G52 D4; an open form has no box
+        settings = get_admin_settings()
+        news = []
+        for box, old in zip(boxes, drawn, strict=True):
+            banner, state = banner_box_now(settings, box["tab"], old)
+            if state is not no_update:
+                news.append({"tab": box["tab"], "drawn": old, "banner": banner, "state": state})
+        # the tick makes every offer a new value, also when the page could not use the last one
+        return {"tick": ticks, "banners": news} if news else no_update
+
+    app.clientside_callback(
+        DRAW_BANNER_JS,
+        Output(banner_box, "children"),
+        Output(banner_box, "data-draft"),
+        Input(BANNER_NEWS_ID, "data"),
+        State(CLICK_OPEN_ID, "data"),
+        State(banner_box, "id"),
+        State(banner_box, "data-draft"),
+        prevent_initial_call=True,
+    )
+
     for group in LOCK_GROUPS:
         _register_lock_group(app, group)
 
@@ -2313,6 +2353,7 @@ def _register_tab(app, tab: str) -> None:
         State({"type": MOD_TYPE, "name": ALL}, "value"),
         State({"type": MAP_UPLOAD_TYPE, "tab": tab, "name": ALL}, "contents"),
         State({"type": MAP_UPLOAD_TYPE, "tab": tab, "name": ALL}, "filename"),
+        running=[(Output(CLICK_OPEN_ID, "data"), True, False)],  # Fix G52 D4, see DRAW_BANNER_JS
         prevent_initial_call=True,
     )
     def on_click(

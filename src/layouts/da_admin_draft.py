@@ -8,10 +8,11 @@ callback of the page reads them.
 from datetime import datetime
 
 import dash_mantine_components as dmc
+from dash import html
 
 from agents.da_admin_job import progress_line, stalled_line
 from agents.da_admin_scheduler import sgt
-from agents.da_rule_draft import is_out_of_date, out_of_date_text
+from agents.da_rule_draft import draft_report_state, is_out_of_date, out_of_date_text
 from layouts.da_admin_common import act_id
 
 ACTION_PUBLISH = "publish"
@@ -30,6 +31,27 @@ FIND_PATTERN_HINT = (
 )
 DRAFT_MARK = "(draft)"
 BANNER_LINE_TYPE = "adm-draft-line"  # one per tab; the poll writes to all that are on the page
+BANNER_BOX_TYPE = "adm-draft-box"  # one per tab; holds the banner, see banner_state
+BANNER_NEWS_ID = "adm-draft-news"  # new banners from the watcher, on their way to the boxes
+CLICK_OPEN_ID = "adm-draft-click-open"  # True while a click on these tabs is being answered
+# Fix G52 D4: new buttons on the page make Dash start the click callback again, and it then throws
+# away the answer to a click that is still open. So a new banner is only drawn when no click is
+# open, and only in the box it was made for. One that is not drawn comes again at the next tick.
+DRAW_BANNER_JS = """
+function(news, clickOpen, boxes, drawn) {
+    var same = window.dash_clientside.no_update;
+    var fresh = boxes.map(function (box, i) {
+        if (!news || clickOpen) { return undefined; }
+        return news.banners.find(function (n) {
+            return n.tab === box.tab && n.drawn === drawn[i];
+        });
+    });
+    return [
+        fresh.map(function (n) { return n ? n.banner : same; }),
+        fresh.map(function (n) { return n ? n.state : same; })
+    ];
+}
+"""
 ACTION_RUN_REPORT = "run-report"
 RUN_REPORT_LABEL = "Run report"
 DOWNLOAD_LABEL = "Download report"
@@ -46,6 +68,10 @@ DRAFT_SAVED = (
 )
 DISCARDED = "The draft was discarded. Nothing changed for developers."
 REPLACE_LABEL = "Replace draft"
+UNREADABLE_DRAFT = (
+    "This draft was made with another version of the app and cannot be opened. "
+    "Discard it and redo your change. The rules below are the active ones."
+)
 
 
 def publish_label(active_number: int) -> str:
@@ -74,13 +100,23 @@ def banner_line(draft: dict, status: dict, now: datetime | None = None) -> str:
     return stalled_line(status, now) or progress_line(status, now)
 
 
+def banner_state(draft: dict) -> str:
+    """What the banner on the screen stands for: which draft, and the state of its report. The box
+    keeps it in `data-draft`, so the watcher draws the banner again only when it changed (Fix G52
+    D4). An empty text when there is no open draft."""
+    return f"{draft.get('draft_id', '')}:{draft_report_state(draft)}" if draft else ""
+
+
 def draft_banner(
     tab: str, draft: dict, active_number: int, report_state: str = "none", pdf_ready: bool = False,
-    status: dict | None = None,
+    status: dict | None = None, unreadable: bool = False,
 ):
     """D4: who and when, the impact report state, and Publish and Discard. Out of date (D3):
-    the words of a stale save and no Publish. `pdf_ready`: the report's PDF can be downloaded."""
+    the words of a stale save and no Publish. `pdf_ready`: the report's PDF can be downloaded.
+    `unreadable`: the rules in the draft do not fit this version of the app, so only Discard
+    is left. The banner sits in a box of its own, which the watcher of the page can fill again."""
     stale = is_out_of_date(draft, active_number)
+    only_discard = stale or unreadable
     line = (
         f"Draft based on v{draft['base_version']} by {draft['created_by']}, {draft_time(draft)}. "
         f"Impact report: {REPORT_WORDS.get(report_state, report_state)}."
@@ -93,18 +129,20 @@ def draft_banner(
     ))
     if report_state == "waiting" and draft.get("report_reason"):
         parts.append(dmc.Text(draft["report_reason"], size="sm"))
-    if stale:
+    if unreadable:
+        parts.append(dmc.Text(UNREADABLE_DRAFT, size="sm"))
+    elif stale:
         parts.append(dmc.Text(out_of_date_text(draft, active_number), size="sm"))
     buttons = []
     if pdf_ready and draft.get("report_id"):
         buttons.append(download_button(draft["report_id"]))
-    if not stale and report_state in ("waiting", "failed", "stopped"):
+    if not only_discard and report_state in ("waiting", "failed", "stopped"):
         buttons.append(
             dmc.Button(
                 RUN_REPORT_LABEL, id=act_id(tab, ACTION_RUN_REPORT), size="xs", variant="default"
             )
         )
-    if not stale:
+    if not only_discard:
         buttons.append(
             dmc.Button(publish_label(active_number), id=act_id(tab, ACTION_PUBLISH), size="xs")
         )
@@ -114,7 +152,11 @@ def draft_banner(
         )
     )
     parts.append(dmc.Group(buttons, mt="xs"))
-    return dmc.Alert(parts, color="red" if stale else "blue", mb="sm")
+    return html.Div(
+        dmc.Alert(parts, color="red" if only_discard else "blue", mb="sm"),
+        id={"type": BANNER_BOX_TYPE, "tab": tab},
+        **{"data-draft": banner_state(draft)},
+    )
 
 
 def ask_notice(tab: str, message: str, action: str, label: str):

@@ -5,8 +5,11 @@ agents/da_admin_forms.py (checks and draft), agents/da_rule_publish.py and agent
 callbacks (they import this file).
 """
 
-from dash import dcc
+from dash import dcc, no_update
+from dash.exceptions import PreventUpdate
+from pydantic import ValidationError
 
+from agents import da_admin_job as job
 from agents.da_admin_diff import open_request_lines
 from agents.da_admin_forms import (
     RESULT_ASK_REPLACE,
@@ -16,8 +19,14 @@ from agents.da_admin_forms import (
     RESULT_STALE,
     check_impact_from_form,
 )
-from agents.da_current_user import acting_id, require_admin
-from agents.da_rule_draft import STATE_OPEN, discard_draft, draft_report_state, read_draft
+from agents.da_current_user import NotAdmin, NotSignedIn, acting_id, require_admin
+from agents.da_rule_draft import (
+    STATE_OPEN,
+    discard_draft,
+    draft_report_state,
+    draft_rulebook,
+    read_draft,
+)
 from agents.da_rule_impact_job import check_stall, pdf_download_data, start_report
 from agents.da_rule_publish import (
     ASK_WITHOUT_REPORT,
@@ -41,6 +50,8 @@ from layouts.da_admin_draft import (
     PUBLISH_NOW_LABEL,
     REPLACE_LABEL,
     ask_notice,
+    banner_state,
+    draft_banner,
 )
 from layouts.da_admin_page import message_notice, problem_notice, saved_notice
 
@@ -149,3 +160,52 @@ def open_draft_for(settings, tab) -> dict:
     require_admin(settings)
     draft = read_draft(settings.db_path)
     return draft if draft.get("state") == STATE_OPEN and draft.get("tab") == tab else {}
+
+
+def _rules_of(draft: dict):
+    """The rulebook in the draft, or None when it does not fit this version of the app."""
+    try:
+        return draft_rulebook(draft)
+    except ValidationError:
+        return None
+
+
+def draft_box(settings, tab, draft: dict):
+    """The banner of this open draft, as it is now."""
+    newest = get_active_version(settings.db_path).version_number
+    state = draft_report_state(draft)
+    pdf_ready = state == "ready" and pdf_download_data(settings.db_path, draft["report_id"])
+    return draft_banner(
+        tab, draft, newest, state, bool(pdf_ready), job.read_status(),
+        unreadable=_rules_of(draft) is None,
+    )  # fmt: skip
+
+
+def with_open_draft(settings, tab, version) -> tuple:
+    """(the version to draw, what tab_content needs to show the draft). Every way of drawing the
+    read view of a tab uses this, so none can forget a waiting draft (Upgrade H D4, Fix G52 D1).
+    Without a draft on this tab: the same version and nothing extra."""
+    check_stall(settings.db_path)  # Fix G14 I5: a dead job must not read as "running"
+    draft = open_draft_for(settings, tab)
+    if not draft:
+        return version, {}
+    notice, rulebook = [draft_box(settings, tab, draft)], _rules_of(draft)
+    if rulebook is None:  # the active values, and a banner that says why
+        return version, {"notice": notice}
+    shown = version.model_copy(update={"rulebook": rulebook})
+    return shown, {"notice": notice, "shown_draft": True}
+
+
+def banner_box_now(settings, tab, drawn: str) -> tuple:
+    """(the banner, its state) for a banner box on the page, at one tick of the watcher (Fix G52
+    D4). `drawn` is the state that is on the screen. The same state: nothing is drawn again, so the
+    buttons never move under the mouse. No open draft on this tab any more: an empty box, because
+    Publish and Discard always take the one open draft."""
+    try:
+        draft = open_draft_for(settings, tab)
+    except (NotAdmin, NotSignedIn):  # quiet: an audit line at every tick would fill the audit
+        raise PreventUpdate from None
+    state = banner_state(draft)
+    if state == drawn:
+        return no_update, no_update
+    return (draft_box(settings, tab, draft).children if draft else []), state

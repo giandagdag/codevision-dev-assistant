@@ -115,7 +115,9 @@ from layouts.da_admin_common import (  # noqa: F401 (some are re-exported for th
 )
 from layouts.da_admin_draft import (  # noqa: F401 (callbacks and tests import these)
     ACTION_PUBLISH_NOW,
+    BANNER_NEWS_ID,
     CHECK_IMPACT_LABEL,
+    CLICK_OPEN_ID,
     DRAFT_MARK,
     EDIT_BAR_DRAFT_TEXT,
     FIND_PATTERN_HINT,
@@ -215,17 +217,21 @@ def admin_page(
     fires: dict[str, int] | None = None,
     tab: str = TAB_OVERVIEW,
     only: str | None = None,
+    draft_view: dict | None = None,
 ) -> html.Div:
     """The console: 10 tabs, Overview first.
     `overview` and `report` (Phase 11c) fill the Overview tab; without them it says so.
     `tab` is the tab the address asked for (Fix G5 N5). With `only`, just that tab is built and the
-    others say "Opening..." until their first click (Fix G37 B2); without it every tab is built."""
+    others say "Opening..." until their first click (Fix G37 B2); without it every tab is built.
+    `draft_view` is the banner of an open rule draft for the tab `only` (Fix G52 D1)."""
     return html.Div(
         [
             dcc.Store(id=GOTO_STORE_ID),
             dcc.Store(id=DATA_VERSION_ID, data=START_STATE),
             dcc.Download(id=IMPACT_FILE_ID),
             dcc.Interval(id=WATCH_ID, interval=IDLE_MS),
+            dcc.Store(id=BANNER_NEWS_ID),
+            dcc.Store(id=CLICK_OPEN_ID, data=False),
             dmc.Group(
                 [
                     dmc.Title("Admin console", order=3, c=da_styles.NAVY),
@@ -255,6 +261,7 @@ def admin_page(
                                 server,
                                 fires,
                                 waiting=only not in (None, tab),
+                                draft_view=draft_view,
                             ),
                             value=tab,
                             pt="md",
@@ -289,6 +296,7 @@ def _tab_body(
     server=None,
     fires=None,
     waiting: bool = False,
+    draft_view: dict | None = None,
 ):
     """The page title (V1) over the tab body; the title stays outside the body div, so the
     callbacks that redraw the body never touch it. `waiting`: the tab is not built yet."""
@@ -296,7 +304,10 @@ def _tab_body(
     if waiting:
         body = html.Div(_opening_box(tab), id=body_id(tab))
     else:
-        body = _tab_content_body(tab, version, rows, cited, queue, overview, report, server, fires)
+        body = _tab_content_body(
+            tab, version, rows, cited, queue, overview, report, server, fires,
+            draft_view=draft_view,
+        )  # fmt: skip
     return html.Div([page_title(name, TAB_PURPOSE[tab]), body])
 
 
@@ -315,13 +326,14 @@ def _tab_content_body(
     server=None,
     fires=None,
     missing_backup: bool = False,
+    draft_view: dict | None = None,
 ):
     if tab == TAB_OVERVIEW and overview is not None and report is not None:
         return html.Div(overview_view(version, overview, report), id=body_id(TAB_OVERVIEW))
     if tab in EDITABLE_TABS:
         content = tab_content(
             tab, version, cited=cited, queue=queue, server=server, fires=fires,
-            missing_backup=missing_backup,
+            missing_backup=missing_backup, **(draft_view or {}),
         )  # fmt: skip
         return html.Div(content, id=body_id(tab))
     if tab == TAB_HISTORY:
