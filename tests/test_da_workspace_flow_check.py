@@ -14,10 +14,12 @@ from tests.da_workspace_play import (
     ready_to_build_id,
     texts,
 )
+from tests.da_year import request_year
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
 
-TESTS_INIT = "tests/cvda_2026_0001/__init__.py"
+TESTS = f"tests/cvda_{request_year()}_0001"  # the folder Phase 5 made for this request
+TESTS_INIT = f"{TESTS}/__init__.py"
 
 
 @pytest.fixture
@@ -126,7 +128,7 @@ def test_6_38_an_old_tests_folder_from_the_phase_5_work_test_does_not_block_or_g
     settings, request_id
 ):
     folder = good_folder(
-        files={"tests/cvda_2026_0001/__init__.py": "# old\n", "tests/cvda_2026_0001/t.py": "x\n"}
+        files={TESTS_INIT: "# old\n", f"{TESTS}/t.py": "x\n"}
     )
     folder.reads.clear()
 

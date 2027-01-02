@@ -7,10 +7,11 @@ from db_table_functions.da_db import open_db
 from db_table_functions.db_tbl_da_workspace import WorkspaceError, read_file_versions
 from tests.da_approach_play import event_types, events_of
 from tests.da_workspace_play import MODIFY, facts_of, good_folder, pick, ready_to_build_id, texts
+from tests.da_year import request_year
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
 
-TESTS = "tests/cvda_2026_0001"
+TESTS = f"tests/cvda_{request_year()}_0001"
 
 
 @pytest.fixture
