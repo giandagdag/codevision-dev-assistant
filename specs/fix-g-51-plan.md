@@ -11,6 +11,7 @@ Built in a cloud workspace, because Gian's laptop is off. Commit subjects "G51 s
 - The offer line: `da_enhance_flow.py:724`. The two buttons: `_switch_offer_buttons`, `da_developer_assistant_page.py:359`, drawn when `switch_offer` is True.
 - T1 to T10: all found with a search for "Phase" and a number, and for "later phase".
 - Health numbers, Escalations line: `da_admin_metrics.py:301`.
+- T3 is a warning of the plan, shown in "Libraries and zones" on the Approach tab (`da_approach_panel.py`), not a chat line. The words change as the spec says.
 - T10: `BUILD_LABEL` of `da_workspace_flow.py` is used nowhere. `da_build_flow.py:133` and `da_developer_assistant_page.py:177` each have their own constant of the same name, which stay.
 
 An `ast` search of the whole of `src/` finds 15 texts a person can read with "Phase" and a number, or "later phase": the 14 of T1 to T3 and T5 to T10, and "Coming in a later phase" on the card "Review my code", which stays. So the table of the spec is complete.
@@ -29,9 +30,19 @@ A request that came from card 1 through "Switch to Enhance or fix" gets its Enha
 |---|---|---|
 | `maybe_offer_switch` | `da_understand_flow.py:448`; `da_smoke_check.py:612`; tests `test_da_enhance_flow_find.py:367, 397, 409`, `test_da_b1_no_index.py:41` | no: same arguments and same result type. The smoke check and the tests use card 1 requests |
 | `has_open_offer` | `da_developer_assistant_page_callbacks.py:685, 699`; tests `test_da_enhance_switch_screen.py:49, 79, 90` | no: the page draws the buttons only when it is True |
-| `HELP_LINE` in `da_enhance_help.py` and `da_refine_help.py` | the same two files | no: they read the constant |
-| `NO_CRITERION_MESSAGE` | read by name in `src/` and `tests/` | no |
-| `_wrong_status_message`, `_scan_text`, `compute_warnings`, `_escalations` line | their own flows | no: the same type of answer, other words |
+| `HELP_LINE` (T1) | `da_enhance_help.py:70`, `da_refine_help.py:116`; tests `test_da_enhance_help.py`, `test_da_refine_help.py`. `da_refine_questions.py:34` has its own constant of that name, which stays | no: they read the constant |
+| `da_build_flow.escalate` (T1) | `da_build_flow.py:325` (Get help), `da_tester_flow.py:165` (Dispute, so its chat line changes too); tests `test_da_build_flow_exits.py:215, 230`, `test_da_build_loop.py:399`, `test_da_load_errors.py:273`, `test_da_handoff_flow.py:195`, `test_da_tester_*` | no |
+| `da_workspace_flow.request_help` (T1) | `da_developer_assistant_page_callbacks.py:1192`; tests `test_da_workspace_flow_exits.py:89, 101, 137`, `test_da_workspace_flow_write.py:161` | no |
+| `da_approach_flow.request_help` (T1) | `da_developer_assistant_page_callbacks.py:1229`; tests `test_da_approach_flow_gate.py:68, 103, 117, 154`, `test_da_approach_flow_tests.py:261`, `test_da_approach_flow_choices.py:234`, `test_da_approach_screen.py:333`, `test_da_admin_metrics.py:289` | no |
+| `escalate_discovery` (T2) | `da_developer_assistant_page_callbacks.py:1258`; tests `test_da_discover_flow_finish.py:75, 90, 111, 140, 152, 161, 190`, `test_da_approach_screen.py:348`, `test_da_developer_assistant_page.py:421` | no: line 83 of the first test looks for "senior developer will pick this up", which stays |
+| `compute_warnings` (T3) | `da_approach_flow.py:1471`; tests `test_da_approach_checks.py:242` to `306`, `test_da_g30_approach.py:41`, `test_da_enhance_discover.py:185, 199` | only the test at 242 (on the list of the spec). `da_approach_panel.py:111, 284` look for the start of the warning, "Not found in Discover", which stays |
+| `render_home` (T4) | `da_developer_assistant_page_callbacks.py:787, 788`; tests `test_da_developer_assistant_page.py:40, 56, 66` | no |
+| `da_approach_flow._ask_for_help` (T5) | `da_approach_flow.py:331, 438, 481` | no |
+| `da_understand_flow._record_decision` (T5) | `da_understand_flow.py:1406` | no |
+| `NO_CRITERION_MESSAGE` of `da_approach_checks.py` (T6) | `da_approach_flow.py:34, 1276`; tests `test_da_approach_checks.py:402`, `test_da_approach_flow_tests.py:173`. `da_understand_rules.py:51` has its own constant of that name, which stays | no |
+| `_scan_text` (T7) | `da_workspace_flow.py:289`; test `test_da_workspace_flow_rescan.py:52` | only the test (on the list of the spec) |
+| `_wrong_status_message` (T8) | `da_build_flow.py:1064` | no |
+| `_escalations` (T9) | `da_admin_metrics.py:156`; test `test_da_phase_10_admin.py:124` | only the test (on the list of the spec) |
 | `BUILD_LABEL` in `da_workspace_flow.py` | nowhere | goes |
 | `APP_VERSION` | `da_scorecard_job.py:157`, `test_da_g41_set.py:215`, `test_da_g41_job.py:87` | no: they read the constant |
 
@@ -44,7 +55,7 @@ New file `tests/test_da_g51_offer_and_texts.py`. Made-up data, the fake AI, no b
 | G51-1 | A "Change an existing program" request goes through find, confirm, freshness and the form, with a search index that does find the program by name. After Submit: no `switch_offered` event, `has_open_offer` is False, no offer line in the chat |
 | G51-2 | The same request gets a `switch_offered` event as the old version saved it. The page as the callback draws it has neither button. The saved event is still there |
 | G51-3 | A card 1 request that names the program: the event is there once and the page as the callback draws it has both buttons. This also proves that the check of G51-2 can see buttons. The existing tests of the buttons stay unchanged |
-| G51-4 | `ast` over every `.py` file in `src/`: no string constant, docstrings left out, says "Phase" and a number. It also looks for "later phase" (T5, T6 and T8 use these words). One text is allowed, with its reason next to it: "Coming in a later phase" |
+| G51-4 | `ast` over every `.py` file in `src/`: no string constant, docstrings left out, says "Phase" and a number. It also looks for "later phase" (T5, T6 and T8 use these words). One text is allowed, with its reason next to it: "Coming in a later phase". Only `.py` files: `da_workspace.js` and the two JSON scripts of the fake AI name phases in comments and notes only, which no screen shows |
 
 **Z2, today's behaviour pinned first.** The card 1 offer is already held by `test_da_enhance_flow_find.py` (9-2, 9-3, 9-4) and `test_da_enhance_switch_screen.py`. G51-3 is green before the change and must stay green.
 
@@ -64,7 +75,7 @@ New file `tests/test_da_g51_offer_and_texts.py`. Made-up data, the fake AI, no b
 ## Steps
 
 1. **Part 1** with G51-1 to G51-3. Proof: the new file, `test_da_enhance_*`, `test_da_b1_no_index.py`, `test_da_understand*`.
-2. **Part 2** with G51-4, the changed tests, `APP_VERSION` "G51" and "Current phase". "Current phase" comes here and not first, because the spec puts it here and `test_da_g41_set.py` wants the two to agree. Proof: the new file, the changed tests, and the test files of every changed module.
+2. **Part 2** with G51-4, the changed tests, `APP_VERSION` "G51" and "Current phase". "Current phase" comes here and not first, because the spec puts it here and `test_da_g41_set.py` wants the two to agree. The lines are then: G51 in progress, G50 merged (PR #249), G49 merged (PR #248); G48 goes. Proof: the new file, the changed tests, `test_da_g41_set.py`, `tests/ops/test_ops_status.py`, and the test files of every changed module and caller.
 
 After each step: its tests, `ruff check .`, the smoke check, commit, push.
 
@@ -77,3 +88,7 @@ Close-out, no build step: the pictures, `git diff --stat origin/main...HEAD`, co
 - Docstrings and comments still name phases. Nobody reads them on a screen.
 
 ## Results
+
+**Plan review round 1 (2 Jan):** CHANGES NEEDED, 1 Must fix, 0 Should fix, 5 FYI.
+- Must fix: the table of callers missed the functions that hold the texts, and some rows had no line numbers. All were searched again and added. None of them needs a change, apart from the tests that the spec names.
+- FYI, all taken over: the place of T3, the lines of "Current phase", `test_ops_status.py` in the proof, why G51-4 reads `.py` files only, and the old open page (under "Seen, not changed", and it goes into the PR).
