@@ -298,7 +298,7 @@ def _escalations(help_rows, request_total: int, rows=(), with_rows=frozenset()) 
         average = sum(_hours_open(row) for row in closed) / len(closed)
         parts.append(f"closed ones stayed open {average:.1f} hours on average")
     if old_help or old_dispute:
-        parts.append(f"{len(old_help) + len(old_dispute)} from before Phase 10")
+        parts.append(f"{len(old_help) + len(old_dispute)} from before the Inbox")
     items = tuple((TRIGGER_WORDS.get(name, name), count) for name, count in counts.items())
     return Metric(label, total, f"{total} ({', '.join(parts)})", items)
 

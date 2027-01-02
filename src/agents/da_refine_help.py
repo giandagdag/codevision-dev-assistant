@@ -35,7 +35,7 @@ from pydantic_classes.da_refine_models import RefineState
 
 ESCALATED_PREFIX = "Escalated in Refine: "
 STEP_ESCALATED = "escalated"
-HELP_LINE = "A senior developer will pick this up. (The escalations inbox comes in Phase 10.)"
+HELP_LINE = "A senior developer will pick this up."
 
 
 def request_help(

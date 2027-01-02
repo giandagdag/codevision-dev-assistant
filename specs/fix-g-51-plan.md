@@ -64,6 +64,7 @@ New file `tests/test_da_g51_offer_and_texts.py`. Made-up data, the fake AI, no b
 | G51-1 | A "Change an existing program" request goes through find, confirm, freshness and the form, with a search index that does find the program by name. After Submit: no `switch_offered` event, `has_open_offer` is False, no offer line in the chat |
 | G51-2 | The same request gets a `switch_offered` event as the old version saved it. The page as the callback draws it has neither button. The saved event is still there |
 | G51-3 | A card 1 request that names the program: the event is there once and the page as the callback draws it has both buttons. This also proves that the check of G51-2 can see buttons. The existing tests of the buttons stay unchanged |
+| T4 | Home says "Start a new change, or change an existing program." Added while building: `HOME_SUBTITLE` is only used to prove that the line is absent on a request page |
 | G51-4 | `ast` over every `.py` file in `src/`: no string constant, docstrings left out, says "Phase" and a number. It also looks for "later phase" (T5, T6 and T8 use these words). One text is allowed, with its reason next to it: "Coming in a later phase". Only `.py` files: `da_workspace.js` and the two JSON scripts of the fake AI name phases in comments and notes only, which no screen shows |
 
 **Z2, today's behaviour pinned first.** The card 1 offer is already held by `test_da_enhance_flow_find.py` (9-2, 9-3, 9-4) and `test_da_enhance_switch_screen.py`. G51-3 is green before the change and must stay green.
@@ -116,3 +117,10 @@ Close-out, no build step: the pictures, `git diff --stat origin/main...HEAD`, co
 - Red first: **2 failed, 1 passed**. G51-1: one `switch_offered` event was saved. G51-2: two events instead of the one old one. G51-3 passed from the start: it proves that something stays the same.
 - With P1 only: **1 failed, 2 passed**. G51-2: `has_open_offer` was still True for the old offer, so P2 is needed on its own. With P2: 3 passed.
 - The test files of the callers: 587 passed, 2 failed. Both are in `test_da_g38_enhance_browser.py` and want no console error, but the cloud workspace blocks the icon website (`ERR_TUNNEL_CONNECTION_FAILED`). To be checked on the GitHub run. `ruff check .`: all checks passed. Smoke check: "Smoke check passed.", and its line 30 still offers the switch to a card 1 request.
+
+**Step 3 (2 Jan, cloud).**
+- Red first: **4 failed, 66 passed**. G51-4 found the old texts, and the tests of T3, T7 and T9 still got the old words.
+- After the change: the new file, the changed tests, `test_da_g41_set.py` and `tests/ops/test_ops_status.py`: 229 passed.
+- The test files of every changed module and caller, without the browser and e2e files: **2757 passed, 1 failed**. The one is `test_da_g41_tab.py::test_the_clicks_work_in_a_browser`, on the list of the spec: the cloud workspace blocks the icon website (`ERR_TUNNEL_CONNECTION_FAILED`). To be checked on the GitHub run.
+- `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
+- Pictures of the real page, with made-up data: `docs/g51-home-1366.png` and `docs/g51-after-form-1366.png`. They have no icons, for the same reason as above.

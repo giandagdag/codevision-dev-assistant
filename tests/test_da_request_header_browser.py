@@ -14,7 +14,7 @@ from web import da_home_web_server as server_module
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
 
-HOME_SUBTITLE = "Start a new change, or get your own code reviewed."
+HOME_SUBTITLE = "Start a new change, or change an existing program."
 
 
 @pytest.fixture

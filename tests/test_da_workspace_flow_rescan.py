@@ -50,7 +50,7 @@ def test_5_17_an_edited_planned_file_is_changed_by_you_and_saved_as_scanned(
         kinds = [v.kind for v in read_file_versions(conn, request_id, MODIFY)]
     assert kinds == ["baseline", "scanned"]
     assert texts(after, "assistant")[-1] == (
-        "1 file changed by you. It will be checked when the build runs (Phase 6 onwards)."
+        "1 file changed by you. It will be checked when the build runs."
     )
     assert events_of(settings, request_id, "workspace_rescanned")[0].details["changed"] == 1
 

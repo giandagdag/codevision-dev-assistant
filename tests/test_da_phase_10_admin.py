@@ -121,7 +121,7 @@ def test_10_49_an_old_escalation_without_a_row_is_counted_as_get_help_from_the_a
 
     assert report.escalations.value == 1
     assert dict(report.escalations.items)["Get help"] == 1
-    assert "1 from before Phase 10" in report.escalations.text
+    assert "1 from before the Inbox" in report.escalations.text
 
 
 def test_a_request_with_a_row_is_not_counted_twice(db_path):

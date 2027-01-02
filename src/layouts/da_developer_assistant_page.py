@@ -250,7 +250,7 @@ def render_home(
     table) replace the plain list when given."""
     return [
         dmc.Title("Developer Assistant", order=2, c=da_styles.NAVY),
-        dmc.Text("Start a new change, or get your own code reviewed.", c=da_styles.MUTED, mb="md"),
+        dmc.Text("Start a new change, or change an existing program.", c=da_styles.MUTED, mb="md"),
         dmc.SimpleGrid(
             [
                 dcc.Link(

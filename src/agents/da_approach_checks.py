@@ -49,7 +49,7 @@ _DRIVE_LETTER = re.compile(r"^[A-Za-z]:")
 
 NO_CRITERION_MESSAGE = (
     "This does not match any acceptance criterion. If it is a new requirement, the "
-    "requirement has to change first (a later phase)."
+    "requirement has to change first."
 )
 CUSTOM_TOO_LONG = (
     f"Please keep your own answer under {CUSTOM_ANSWER_LIMIT} characters, or choose a button."
@@ -306,7 +306,7 @@ def compute_warnings(
         if item.action == "modify" and normalise_path(item.path).lower() not in hit_paths:
             warnings.append(
                 f"{normalise_path(item.path)}: Not found in Discover. It will be checked "
-                "against your workspace in Phase 5."
+                "against your workspace folder before the build."
             )
     if len(reply.files) > policy.max_files:
         warnings.append(

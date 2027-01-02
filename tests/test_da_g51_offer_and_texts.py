@@ -1,7 +1,10 @@
 """Fix G51: a "Change an existing program" request never gets the card 1 offer to switch to Enhance,
 and no text on the screen names a build phase. Made-up data, the fake AI, no browser."""
 
+import ast
+import re
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
@@ -15,10 +18,11 @@ from db_table_functions.db_tbl_da_understand import get_session, list_messages
 from layouts import da_developer_assistant_page as page
 from pydantic_classes.da_workspace_models import FileFact
 from tests import da_play
-from tests.da_tree import by_id
+from tests.da_tree import all_text, by_id
 
 pytestmark = pytest.mark.usefixtures("published_rulebook")
 
+SRC = Path(__file__).resolve().parents[1] / "src"
 LIMITS = "src/agents/limits_expiry_report.py"
 OFFER_WORDS = "This sounds like a change to"
 
@@ -97,3 +101,51 @@ def test_g51_3_a_start_a_change_request_still_gets_the_offer_once(settings):
     assert len(offers_saved(settings, request_id)) == 1
     assert len(offer_lines(settings, request_id)) == 1
     assert buttons_on_the_page(request_id) == [page.SWITCH_ID, page.DECLINE_ID]
+
+
+# --- G51-4: no text names a build phase ---
+
+PHASE_WORDS = re.compile(r"\bphase\s*\d|\blater phase\b", re.IGNORECASE)
+ALLOWED_TEXTS = {
+    # The card "Review my code" on Home: it is not built yet, so this is still true.
+    ("layouts/da_developer_assistant_page.py", "Coming in a later phase"),
+}
+
+
+def texts_a_person_can_read(source: str) -> list[str]:
+    """Every string constant of a file, also the fixed parts of f-strings, without docstrings."""
+    tree = ast.parse(source)
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
+        and ast.get_docstring(node, clean=False) is not None
+    }
+    return [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docstrings
+    ]
+
+
+def test_g51_4_the_search_sees_texts_and_skips_docstrings():
+    source = '"""Phase 1."""\ndef f(n):\n    """Phase 2."""\n    return f"{n} in Phase 3"\n'
+    assert texts_a_person_can_read(source) == [" in Phase 3"]
+
+
+def test_g51_4_no_text_in_the_app_names_a_phase():
+    found = {
+        (path.relative_to(SRC).as_posix(), text)
+        for path in SRC.rglob("*.py")
+        for text in texts_a_person_can_read(path.read_text(encoding="utf-8"))
+        if PHASE_WORDS.search(text)
+    }
+    assert found == ALLOWED_TEXTS
+
+
+def test_t4_home_says_what_can_be_started_today():
+    home = all_text(page.render_home([]))
+    assert "Start a new change, or change an existing program." in home
+    assert "get your own code reviewed" not in home
