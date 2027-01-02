@@ -14,7 +14,7 @@ Built in a cloud workspace, because Gian's laptop is off. Commit subjects "G51 s
 - T3 is a warning of the plan, shown in "Libraries and zones" on the Approach tab (`da_approach_panel.py`), not a chat line. The words change as the spec says.
 - T10: `BUILD_LABEL` of `da_workspace_flow.py` is used nowhere. `da_build_flow.py:133` and `da_developer_assistant_page.py:177` each have their own constant of the same name, which stay.
 
-An `ast` search of the whole of `src/` finds 15 texts a person can read with "Phase" and a number, or "later phase": the 14 of T1 to T3 and T5 to T10, and "Coming in a later phase" on the card "Review my code", which stays. So the table of the spec is complete.
+An `ast` search of the whole of `src/` finds 15 texts a person can read with "Phase" and a number, or "later phase": the 14 of T1 to T3 and T5 to T10, and "Coming in a later phase" on the card "Review my code", which stays. So the table of the spec is complete for these two wordings. Three texts with "in this phase" were found later, see "Seen, not changed".
 
 ## Design
 
@@ -97,6 +97,7 @@ Close-out, no build step: the pictures, `git diff --stat origin/main...HEAD`, co
 
 - A page that was opened before the update still has the two buttons. A press on "No, this is new" there still saves the untrue chat line, because `decline_switch` checks the saved history only. The spec does not name it. Opening the page again removes the buttons.
 - `README.md` (lines 69, 132, 343, 372, 522, 530), `docs/tester-work-test.md:68` and `docs/workspace-work-test.md:101` still say that something "comes in Phase N". The spec is about `src/` only.
+- Three texts still say "It cannot be changed in this phase.": `da_developer_assistant_page.py:1479`, `da_understand_flow.py:1807`, `da_approach_flow.py:1390` (found by the code review). The spec does not list them and gives no new words, so Gian decides.
 - Docstrings and comments still name phases. Nobody reads them on a screen.
 
 ## Results
@@ -113,10 +114,13 @@ Close-out, no build step: the pictures, `git diff --stat origin/main...HEAD`, co
 - Red first, on unchanged code: `test_da_smoke_check.py` **3 failed, 13 passed**. Example: the test wants "6. Request CVDA-2026-0001 is pinned to v1", the app says CVDA-2027-0001.
 - After the change: the six changed test files together 81 passed. `ruff check .`: all checks passed.
 
+- Y2, GitHub: push run 53242033472 at 66f9f60, success. That is the whole suite with the browser tests, so no other test of this kind is red.
+- Y2, cloud: the whole suite on the untouched code of d4e664b: 8248 passed, 37 failed, 9 skipped. The 3 year tests are the only ones with a typed year. 33 want a browser without console errors, and the cloud workspace blocks the icon website. The last is `test_da_g39_build_tab.py::test_c6_an_ordinary_memory_error_says_the_same`; its cause was not looked into. All 34 pass on GitHub.
+
 **Step 2 (2 Jan, cloud).**
 - Red first: **2 failed, 1 passed**. G51-1: one `switch_offered` event was saved. G51-2: two events instead of the one old one. G51-3 passed from the start: it proves that something stays the same.
 - With P1 only: **1 failed, 2 passed**. G51-2: `has_open_offer` was still True for the old offer, so P2 is needed on its own. With P2: 3 passed.
-- The test files of the callers: 587 passed, 2 failed. Both are in `test_da_g38_enhance_browser.py` and want no console error, but the cloud workspace blocks the icon website (`ERR_TUNNEL_CONNECTION_FAILED`). To be checked on the GitHub run. `ruff check .`: all checks passed. Smoke check: "Smoke check passed.", and its line 30 still offers the switch to a card 1 request.
+- The test files of the callers: 587 passed, 2 failed. Both are in `test_da_g38_enhance_browser.py` and want no console error, but the cloud workspace blocks the icon website (`ERR_TUNNEL_CONNECTION_FAILED`). On GitHub they pass: push run 53242220775 at d9dc577, success. `ruff check .`: all checks passed. Smoke check: "Smoke check passed.", and its line 30 still offers the switch to a card 1 request.
 
 **Step 3 (2 Jan, cloud).**
 - Red first: **4 failed, 66 passed**. G51-4 found the old texts, and the tests of T3, T7 and T9 still got the old words.
@@ -124,3 +128,8 @@ Close-out, no build step: the pictures, `git diff --stat origin/main...HEAD`, co
 - The test files of every changed module and caller, without the browser and e2e files: **2757 passed, 1 failed**. The one is `test_da_g41_tab.py::test_the_clicks_work_in_a_browser`, on the list of the spec: the cloud workspace blocks the icon website (`ERR_TUNNEL_CONNECTION_FAILED`). To be checked on the GitHub run.
 - `ruff check .`: all checks passed. Smoke check: "Smoke check passed."
 - Pictures of the real page, with made-up data: `docs/g51-home-1366.png` and `docs/g51-after-form-1366.png`. They have no icons, for the same reason as above.
+
+**Code review round 1 (2 Jan, 737b7f2):** PASS, 0 Must fix, 2 Should fix, 4 FYI. Z5: no change in behaviour that the spec does not name.
+- Should fix, both in this plan only: the results of Y2 were missing, and the three texts with "in this phase" had to be named. Both done.
+- FYI: the old open page and the documents (already under "Seen, not changed"), the pattern of G51-4 does not look for "in this phase", and the form answers in the test do not name the program (it comes from the find step). No change.
+- No source or test changed after the review. The GitHub run of the last push and of the PR is the full run that counts; its result goes into the PR.
