@@ -137,3 +137,9 @@ The spec marks these as "stays", or they would be new. They are so today after C
 - Added: a click that fails on the server does not stop the banner from following the report.
 - After the change: 273 test files that use a changed module, browser tests included: **3421 passed, 1 skipped, 0 failed**. The 9 tests of `test_da_g52_banner_browser.py` passed in 4 more runs in a row. `ruff check .`: all checks passed. Smoke check: "Smoke check passed." The four checks of Gian (spec section 9) were done in a real browser with the real report job: no console error.
 - GitHub: push run 53288741818 of step 1 (bd527ac): success. Steps 2 and 3 were still running.
+
+**Code review round 2 (2 Jan, e24ff2e):** PASS, 0 Must fix, 2 Should fix, 2 FYI. The reviewer took the click check out in memory: the four tests of the slow click failed, so they do test the fix.
+- Should fix, both parked as G52-a in `specs/parked-items.md` (rare, no data lost, F5 repairs the screen): two clicks that overlap on a slow server, and a connection that drops during a click.
+- FYI: one more place that reads a draft without protection, older than G52 (also in G52-a); a banner that was not drawn waits for the next tick.
+- GitHub: push runs of step 1 (53288741818), step 2 (53289560415) and step 3 (53290347536): success.
+- No source or test changed after this review. The GitHub run of the PR is the full run that counts.
