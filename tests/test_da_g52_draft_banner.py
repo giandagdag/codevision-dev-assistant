@@ -1,6 +1,7 @@
 """Fix G52 Part D: an open rule draft shows on every way a tab is opened (G52-1, 2, 3, 7), and the
 watcher draws the banner again only when the state of its report changed (G52-5)."""
 
+import json
 from datetime import datetime, timedelta
 
 import pytest
@@ -11,6 +12,7 @@ from agents import da_admin_job as job
 from agents import da_current_user
 from agents.da_admin_audit import read_admin_events
 from agents.da_rule_draft import (
+    DRAFT_NAME,
     STATE_DISCARDED,
     STATE_PUBLISHED,
     close_draft,
@@ -23,7 +25,12 @@ from callbacks.screen_callbacks import da_admin_draft_callbacks as draft_cb
 from callbacks.screen_callbacks import da_admin_page_callbacks as page_cb
 from layouts.da_admin_address import TAB_KEYS
 from layouts.da_admin_common import ADMIN_TABS, body_id
-from layouts.da_admin_draft import BANNER_BOX_TYPE, DRAFT_MARK, banner_state
+from layouts.da_admin_draft import (
+    BANNER_BOX_TYPE,
+    DRAFT_MARK,
+    UNREADABLE_DRAFT,
+    banner_state,
+)
 from layouts.da_admin_page import ADMIN_PATH
 from tests.test_da_admin_page import all_text, walk
 
@@ -122,6 +129,23 @@ def test_g52_7_a_closed_draft_has_no_banner(settings, published_rulebook, state,
     text = all_text(opened(settings, "coding"))
 
     assert "Draft based on" not in text and NEW_TITLE not in text
+
+
+@WAYS
+def test_a_draft_that_no_longer_fits_the_app_can_be_discarded(
+    settings, published_rulebook, opened
+):
+    """A draft file of another app version: the tab opens with the active values, says so, and
+    offers Discard but no Publish (code review round 1)."""
+    draft = draft_on(settings, published_rulebook.rulebook, "coding")
+    draft["rulebook"]["rules"][0]["severity"] = "no longer known"
+    draft_file = settings.db_path.parent / DRAFT_NAME
+    draft_file.write_text(json.dumps(draft), encoding="utf-8")
+
+    text = all_text(opened(settings, "coding"))
+
+    assert UNREADABLE_DRAFT in text and "Discard draft" in text and "Publish as" not in text
+    assert NEW_TITLE not in text and "CV-PY-001" in text
 
 
 # --- Step 2: the box of the banner and the watcher ---

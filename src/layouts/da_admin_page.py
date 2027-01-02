@@ -115,7 +115,9 @@ from layouts.da_admin_common import (  # noqa: F401 (some are re-exported for th
 )
 from layouts.da_admin_draft import (  # noqa: F401 (callbacks and tests import these)
     ACTION_PUBLISH_NOW,
+    BANNER_NEWS_ID,
     CHECK_IMPACT_LABEL,
+    CLICK_OPEN_ID,
     DRAFT_MARK,
     EDIT_BAR_DRAFT_TEXT,
     FIND_PATTERN_HINT,
@@ -228,6 +230,8 @@ def admin_page(
             dcc.Store(id=DATA_VERSION_ID, data=START_STATE),
             dcc.Download(id=IMPACT_FILE_ID),
             dcc.Interval(id=WATCH_ID, interval=IDLE_MS),
+            dcc.Store(id=BANNER_NEWS_ID),
+            dcc.Store(id=CLICK_OPEN_ID, data=False),
             dmc.Group(
                 [
                     dmc.Title("Admin console", order=3, c=da_styles.NAVY),

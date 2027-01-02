@@ -201,6 +201,9 @@ from layouts.da_admin_draft import (
     ACTION_REPLACE,
     BANNER_BOX_TYPE,
     BANNER_LINE_TYPE,
+    BANNER_NEWS_ID,
+    CLICK_OPEN_ID,
+    DRAW_BANNER_JS,
     IMPACT_DOWNLOAD_TYPE,
     IMPACT_FILE_ID,
     banner_line,
@@ -1862,6 +1865,7 @@ def _register_history(app) -> None:
     @app.callback(
         Output(IMPACT_FILE_ID, "data"),
         Input({"type": IMPACT_DOWNLOAD_TYPE, "report": ALL}, "n_clicks"),
+        running=[(Output(CLICK_OPEN_ID, "data"), True, False)],  # Fix G52 D4, as on_click
         prevent_initial_call=True,
     )
     def download_impact_report(_clicks):
@@ -2194,8 +2198,7 @@ def _register_watcher(app) -> None:
     banner_box = {"type": BANNER_BOX_TYPE, "tab": ALL}
 
     @app.callback(
-        Output(banner_box, "children"),
-        Output(banner_box, "data-draft"),
+        Output(BANNER_NEWS_ID, "data"),
         Input(WATCH_ID, "n_intervals"),
         # also when a job ended: a tick that came just before the end would leave the old state on
         # the screen until the next slow tick. It makes this wait for on_watch and its stall check
@@ -2204,13 +2207,26 @@ def _register_watcher(app) -> None:
         State(banner_box, "data-draft"),
         prevent_initial_call=True,
     )
-    def on_banner_box(_ticks, _data, boxes, drawn):  # Fix G52 D4; an open form has no box
+    def on_banner_news(ticks, _data, boxes, drawn):  # Fix G52 D4; an open form has no box
         settings = get_admin_settings()
-        now = [
-            banner_box_now(settings, box["tab"], state)
-            for box, state in zip(boxes, drawn, strict=True)
-        ]
-        return [banner for banner, _ in now], [state for _, state in now]
+        news = []
+        for box, old in zip(boxes, drawn, strict=True):
+            banner, state = banner_box_now(settings, box["tab"], old)
+            if state is not no_update:
+                news.append({"tab": box["tab"], "drawn": old, "banner": banner, "state": state})
+        # the tick makes every offer a new value, also when the page could not use the last one
+        return {"tick": ticks, "banners": news} if news else no_update
+
+    app.clientside_callback(
+        DRAW_BANNER_JS,
+        Output(banner_box, "children"),
+        Output(banner_box, "data-draft"),
+        Input(BANNER_NEWS_ID, "data"),
+        State(CLICK_OPEN_ID, "data"),
+        State(banner_box, "id"),
+        State(banner_box, "data-draft"),
+        prevent_initial_call=True,
+    )
 
     for group in LOCK_GROUPS:
         _register_lock_group(app, group)
@@ -2337,6 +2353,7 @@ def _register_tab(app, tab: str) -> None:
         State({"type": MOD_TYPE, "name": ALL}, "value"),
         State({"type": MAP_UPLOAD_TYPE, "tab": tab, "name": ALL}, "contents"),
         State({"type": MAP_UPLOAD_TYPE, "tab": tab, "name": ALL}, "filename"),
+        running=[(Output(CLICK_OPEN_ID, "data"), True, False)],  # Fix G52 D4, see DRAW_BANNER_JS
         prevent_initial_call=True,
     )
     def on_click(

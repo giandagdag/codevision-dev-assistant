@@ -79,7 +79,7 @@ class AreaRow:
     area: str
     summary: str
     status: str  # green, amber or red
-    last_changed: str  # "v3 by admin-0001 on 2026-11-02" or NEVER_CHANGED
+    last_changed: str  # "v3 by admin-0001 on 02 Nov 2026" or NEVER_CHANGED
 
 
 @dataclass(frozen=True)

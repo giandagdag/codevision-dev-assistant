@@ -7,6 +7,7 @@ callbacks (they import this file).
 
 from dash import dcc, no_update
 from dash.exceptions import PreventUpdate
+from pydantic import ValidationError
 
 from agents import da_admin_job as job
 from agents.da_admin_diff import open_request_lines
@@ -161,12 +162,23 @@ def open_draft_for(settings, tab) -> dict:
     return draft if draft.get("state") == STATE_OPEN and draft.get("tab") == tab else {}
 
 
+def _rules_of(draft: dict):
+    """The rulebook in the draft, or None when it does not fit this version of the app."""
+    try:
+        return draft_rulebook(draft)
+    except ValidationError:
+        return None
+
+
 def draft_box(settings, tab, draft: dict):
     """The banner of this open draft, as it is now."""
     newest = get_active_version(settings.db_path).version_number
     state = draft_report_state(draft)
     pdf_ready = state == "ready" and pdf_download_data(settings.db_path, draft["report_id"])
-    return draft_banner(tab, draft, newest, state, bool(pdf_ready), job.read_status())
+    return draft_banner(
+        tab, draft, newest, state, bool(pdf_ready), job.read_status(),
+        unreadable=_rules_of(draft) is None,
+    )  # fmt: skip
 
 
 def with_open_draft(settings, tab, version) -> tuple:
@@ -177,8 +189,11 @@ def with_open_draft(settings, tab, version) -> tuple:
     draft = open_draft_for(settings, tab)
     if not draft:
         return version, {}
-    shown = version.model_copy(update={"rulebook": draft_rulebook(draft)})
-    return shown, {"notice": [draft_box(settings, tab, draft)], "shown_draft": True}
+    notice, rulebook = [draft_box(settings, tab, draft)], _rules_of(draft)
+    if rulebook is None:  # the active values, and a banner that says why
+        return version, {"notice": notice}
+    shown = version.model_copy(update={"rulebook": rulebook})
+    return shown, {"notice": notice, "shown_draft": True}
 
 
 def banner_box_now(settings, tab, drawn: str) -> tuple:
