@@ -111,3 +111,8 @@ Close-out, no build step: the pictures, `git diff --stat origin/main...HEAD`, co
 **Step 1 (2 Jan, cloud).**
 - Red first, on unchanged code: `test_da_smoke_check.py` **3 failed, 13 passed**. Example: the test wants "6. Request CVDA-2026-0001 is pinned to v1", the app says CVDA-2027-0001.
 - After the change: the six changed test files together 81 passed. `ruff check .`: all checks passed.
+
+**Step 2 (2 Jan, cloud).**
+- Red first: **2 failed, 1 passed**. G51-1: one `switch_offered` event was saved. G51-2: two events instead of the one old one. G51-3 passed from the start: it proves that something stays the same.
+- With P1 only: **1 failed, 2 passed**. G51-2: `has_open_offer` was still True for the old offer, so P2 is needed on its own. With P2: 3 passed.
+- The test files of the callers: 587 passed, 2 failed. Both are in `test_da_g38_enhance_browser.py` and want no console error, but the cloud workspace blocks the icon website (`ERR_TUNNEL_CONNECTION_FAILED`). To be checked on the GitHub run. `ruff check .`: all checks passed. Smoke check: "Smoke check passed.", and its line 30 still offers the switch to a card 1 request.
